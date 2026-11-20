@@ -11,7 +11,7 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql   # PG18은 /data 말고 여기
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-jeve} -d ${DB_NAME:-jeve}"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "${DB_USERNAME:-jeve}", "-d", "${DB_NAME:-jeve}"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -27,7 +27,7 @@ services:
     volumes:
       - neo4jdata:/data
     healthcheck:
-      test: ["CMD-SHELL", "cypher-shell -u ${NEO4J_USERNAME:-neo4j} -p ${NEO4J_PASSWORD:-jeve-password} 'RETURN 1' || exit 1"]
+      test: ["CMD", "cypher-shell", "-u", "${NEO4J_USERNAME:-neo4j}", "-p", "${NEO4J_PASSWORD:-jeve-password}", "RETURN 1"]
       interval: 10s
       timeout: 10s
       retries: 10
