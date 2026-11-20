@@ -120,6 +120,7 @@ com.jevexplore.server
 3. 작게 나눠 커밋한다. 커밋 전에 `./gradlew build`가 통과하는지, `git status`에 `.idea`, `.env`, `build/`, `HELP.md` 같은 파일이 섞여 있지 않은지 확인한다. `git add .` 대신 파일을 지정해서 add한다.
 4. push 하고 `develop`을 base로 PR을 연다.
 5. PR 링크를 알려주고 거기서 멈춘다. merge는 내가 하라고 할 때만 한다.
+6. 머지되면 이슈를 직접 닫고(`gh issue close 번호 --comment "#PR번호 develop 머지로 완료"`), 원격·로컬 작업 브랜치를 지운다. 브랜치 삭제는 먼저 물어본다.
 
 본문은 임시 파일에 쓰고 `--body-file`로 넘긴다. 라벨은 아래 표의 이름을 그대로 쓴다.
 ```bash
@@ -253,7 +254,7 @@ Jev 호출 코드가 NormalizationService 안에 바로 들어가 있어서 대�
 - [ ] Reviewer를 추가했나요?
 - [x] Convention을 준수했나요?
 ```
-- Related Issues는 `- close #번호`로 쓴다. 머지될 때 이슈가 자동으로 닫힌다
+- Related Issues는 `- close #번호`로 쓴다. 단 GitHub은 기본 브랜치(`main`)로 머지될 때만 close를 처리해서, `develop` base PR은 머지돼도 이슈가 자동으로 안 닫힌다. 머지 후 이슈는 직접 닫는다
 - `close`는 **그 PR이 이슈의 할 일을 전부 끝낼 때만** 쓴다. 일부만 하면 `- #번호`로 링크만 걸고 이슈는 열어둔다
 - 이슈 번호는 기억에 의존하지 말고 `gh issue list`나 이슈 페이지에서 확인한 뒤 쓴다. 브랜치명, 커밋의 `(#번호)`도 같은 번호
 - 작업 결과(선택)는 스크린샷이나 응답 예시가 있을 때만 남기고, 없으면 헤더째 지운다
