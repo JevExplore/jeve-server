@@ -1,0 +1,27 @@
+services:
+  postgres:
+    image: postgres:18
+    container_name: jeve-postgres
+    environment:
+      POSTGRES_DB: ${DB_NAME:-jeve}
+      POSTGRES_USER: ${DB_USERNAME:-jeve}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-jeve}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql   # PG18은 /data 말고 여기
+
+  neo4j:
+    image: neo4j:5.26-community
+    container_name: jeve-neo4j
+    environment:
+      NEO4J_AUTH: ${NEO4J_USERNAME:-neo4j}/${NEO4J_PASSWORD:-jeve-password}
+    ports:
+      - "7474:7474"
+      - "7687:7687"
+    volumes:
+      - neo4jdata:/data
+
+volumes:
+  pgdata:
+  neo4jdata:
