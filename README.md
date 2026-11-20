@@ -12,4 +12,7 @@ docker compose up -d --wait  # DB가 준비될 때까지 기다림
 ./gradlew bootRun
 ```
 
+- `.env`가 없으면 DB 주소를 못 읽어서 실행이 안 됨
+- `./gradlew build`도 테스트가 로컬 DB에 붙으므로 `docker compose up -d --wait` 후에 실행
+
 헬스체크: http://localhost:8080/actuator/health
