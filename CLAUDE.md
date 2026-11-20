@@ -1,0 +1,284 @@
+# jeve-server 작업 지침
+
+Jev 결정 모델로 엔티티를 정규화하고, 그 결과로 인재 지식 그래프를 만드는 서비스의 백엔드 레포.
+팀원 여러 명이 같이 쓰는 레포라서 이슈, 브랜치, PR 기록이 그대로 협업 이력으로 남는다.
+코드는 Claude가 같이 짜더라도 이슈, PR, 커밋은 **팀원이 직접 템플릿을 채워 쓴 글처럼** 보여야 한다.
+
+
+## 프로젝트 정보
+
+- Java 21 / Spring Boot 4.1 / Gradle
+- PostgreSQL 18 (AWS RDS): `work`(정규화 작업 영역), `final`(확정 영역) 스키마
+- Neo4j: 사람-프로젝트-고객사-기술 관계
+- S3: 원본 프로필
+- 배포: EKS
+- 정규화 파이프라인(jev_loop)은 Python API(FastAPI)로 따로 뜨고, 이 서버는 HTTP로 호출만 한다
+- 흐름: S3 원본 → 원천 적재 → Python 정규화 API → 확신도 구간별 분기(자동 확정 / 검토 카드) → User2 검토 → final 승격 → Neo4j 적재 → User1 관계 검색
+- 대규모 처리 성능, 사내 플랫폼 연동은 범위 밖
+
+
+## 프로젝트 기초 세팅 기준
+
+레포를 처음 세팅하거나 세팅을 고칠 때는 이 기준을 따른다. API는 이 단계에서 만들지 않는다.
+
+### 완료 기준
+- `docker compose up -d` → `./gradlew clean build` → `./gradlew bootRun` 이 순서로 에러 없이 뜬다
+- `curl localhost:8080/actuator/health` 가 `{"status":"UP"}`
+- PostgreSQL에 `work`, `final` 스키마가 생겨 있다
+
+### 프로젝트 생성 값
+| 항목 | 값 |
+|---|---|
+| Build | Gradle - Groovy |
+| Spring Boot | 4.1.x 최신 패치 (SNAPSHOT, M, RC 금지) |
+| Group / Artifact | `com.jevexplore` / `jeve-server` |
+| Package | `com.jevexplore.server` |
+| Java | 21 (toolchain) |
+| Config | YAML |
+
+### 의존성
+Spring Web, Validation, Spring Data JPA, PostgreSQL Driver, Flyway Migration(+ `flyway-database-postgresql`),
+Spring Data Neo4j, Spring Security, Spring Boot Actuator, Lombok.
+그 외(springdoc, S3 SDK, HTTP 클라이언트 등)는 필요한 이슈에서 추가한다. 세팅 단계에서 미리 넣지 않는다.
+
+### 패키지 구조
+```
+com.jevexplore.server
+├── global
+│   ├── config        설정 클래스
+│   ├── exception     에러 코드, 전역 예외 처리
+│   ├── response      공통 응답
+│   └── security      Security 설정
+└── domain
+    ├── master          master·사전 (WBS 3.4, 3.10)
+    ├── ingest          원천 적재 (3.5)
+    ├── review          User2 검토 (3.7~3.9)
+    ├── search          User1 검색 (3.11)
+    ├── normalization   Python 정규화 API 호출
+    └── graph           Neo4j
+```
+빈 패키지는 `.gitkeep`으로 유지한다.
+
+### 설정 파일
+- `application.yml`: 공통. `spring.profiles.active: ${SPRING_PROFILES_ACTIVE:local}`, `spring.config.import: optional:file:.env[.properties]`
+- `application-local.yml`: 로컬 docker DB
+- `application-dev.yml`: EKS + RDS. 값은 전부 환경변수(Secret)로만
+- JPA `ddl-auto: validate`, `open-in-view: false`
+- Flyway `schemas: work,final`, `create-schemas: true`. 테이블은 `src/main/resources/db/migration/V{n}__설명.sql`
+- Actuator는 `health`, `info`만 노출, `health.probes.enabled: true`
+- 값이 바뀌는 건 전부 `${ENV_NAME}`으로. 하드코딩 금지
+
+### 로컬 실행 환경
+- `docker-compose.yml`: `postgres:18`(볼륨은 `/var/lib/postgresql`), `neo4j:5.26-community`
+- `.env.example`은 커밋, `.env`는 커밋 금지. 새 설정값이 생기면 `.env.example`에 키 이름 추가
+- `.gitignore`에 `.env`, `.env.*`(`!.env.example`), `logs/`, `*.log`, `.DS_Store`, `.idea`
+
+### Security
+- 세팅 단계에서는 전체 허용(`anyRequest().permitAll()`) + CORS만 연다
+- csrf, formLogin, httpBasic 끄고 세션은 STATELESS
+- CORS 허용 origin은 `app.cors.allowed-origins`(환경변수 `CORS_ALLOWED_ORIGINS`)
+- 로그인·역할별 권한은 인증 작업(3.6)에서 같은 파일에 추가
+
+### 나중에 따로 이슈로 하는 것
+공통 응답·에러 코드·전역 예외 처리, Swagger, JPA/Neo4j 트랜잭션 매니저 분리(Neo4j repository를 처음 만들 때), S3·Python API 클라이언트, CI, Dockerfile
+
+
+## 작업 순서
+
+작업을 받으면 아래 순서대로 한다. 중간을 건너뛰지 않는다.
+
+1. `gh issue list`로 관련 이슈가 있는지 본다. 없으면 아래 템플릿대로 이슈부터 만든다.
+2. `develop`을 최신으로 받고 브랜치를 판다. (`develop`이 없으면 먼저 물어본다)
+   ```bash
+   git switch develop && git pull origin develop
+   git switch -c feat/#12-profile-extraction
+   ```
+3. 작게 나눠 커밋한다. 커밋 전에 `./gradlew build`가 통과하는지 확인한다.
+4. push 하고 `develop`을 base로 PR을 연다.
+5. PR 링크를 알려주고 거기서 멈춘다. merge는 내가 하라고 할 때만 한다.
+
+본문은 임시 파일에 쓰고 `--body-file`로 넘긴다. 라벨은 아래 표의 이름을 그대로 쓴다.
+```bash
+gh issue create --title "[Feat] 프로필 항목 추출 API" --label ":sparkles: Feature" --body-file /tmp/issue.md
+gh pr create --base develop --title "[Feat] 프로필 항목 추출 API" --body-file /tmp/pr.md
+```
+
+
+## 커밋 타입
+
+| 타입 | 언제 |
+|---|---|
+| `feat:` | 새로운 기능 추가. 기존 코드에 새로운 동작이 생긴 경우 |
+| `fix:` | 버그 수정 |
+| `style:` | 포맷팅, 세미콜론 누락, 들여쓰기 등 동작에 영향 없는 변경 |
+| `refactor:` | 기능 변화 없이 구조만 바꾸는 리팩토링 |
+| `chore:` | 빌드, 패키지 설정, 기타 자잘한 작업 |
+| `docs:` | 문서 수정 |
+| `perf:` | 성능 개선 |
+| `design:` | UI 디자인 관련 작업 (백엔드 레포라 거의 안 씀) |
+
+- `feat:`와 `feature:` 중에서는 **`feat:`로 통일**한다
+- 형식: `타입: 한글 요약 (#이슈번호)`. 예: `feat: 프로필 항목 추출 서비스 추가 (#12)`
+- 한 줄 요약만 쓴다. 이유를 설명해야 할 때만 본문 1~2줄
+- 커밋 하나에는 한 가지 변경만. "여러 기능 추가 및 수정" 같은 커밋은 만들지 않는다
+- 테스트 코드는 기능과 같이 짰으면 그 기능 커밋에 넣고, 테스트만 따로 추가하면 `chore:`로 한다
+
+
+## 이슈 템플릿, 라벨, 브랜치 대응표
+
+`.github/ISSUE_TEMPLATE`에 있는 템플릿만 쓴다. 새 템플릿이나 라벨은 만들지 않는다.
+
+| 작업 | 이슈 템플릿 | 제목 | 라벨 | 브랜치 | 주로 쓰는 커밋 |
+|---|---|---|---|---|---|
+| 기능 | ✨ Feature | `[Feat] ` | `:sparkles: Feature` | `feat/#번호-설명` | feat |
+| 버그 | 🐛 Fix / Bug | `[Fix/Bug] ` | `:bug: Bug` | `fix/#번호-설명` | fix |
+| 리팩토링, 성능 | ♻️ Refactor | `[Refactor] ` | `:recycle: Refactor` | `refactor/#번호-설명` | refactor, perf |
+| 설정, 빌드, 포맷팅 | 🧹 Chore | `[Chore] ` | `:broom: Chore`, `D-3` | `chore/#번호-설명` | chore, style |
+| 테스트 | ✅ Test | `[Test] ` | `:pencil2: Test` | `test/#번호-설명` | chore |
+| 문서 | 📝 Docs | `[Docs] ` | `:memo: Docs` | `docs/#번호-설명` | docs |
+
+- 브랜치 설명은 영문 kebab-case: `feat/#12-profile-extraction`
+- PR 제목은 이슈 제목과 똑같이 쓴다
+- 라벨이 레포에 없다고 나오면 만들지 말고 알려준다
+- `claude-review` 라벨은 붙이지 않는다. 붙이면 Claude 이슈 리뷰 Action이 돌아가니 내가 요청할 때만
+
+
+## 템플릿 채우는 법
+
+템플릿의 헤더(`### ✅ 해결하고자 하는 것` 같은 것)와 `---` 구분선은 **그대로 둔다.**
+헤더 아래 안내 문구, `>` 인용 설명, `(여기에 ~ 작성해주세요.)` 괄호 문구는 **지우고** 그 자리에 내용을 쓴다.
+선택 항목인데 쓸 게 없으면 헤더째 지운다. "없음", "-"만 남겨두지 않는다.
+
+### ✨ Feature
+```markdown
+### ✅ 해결하고자 하는 것
+
+프로필 자유기술에서 프로젝트명, 고객사, 역할, 기술, 기간을 뽑아야 정규화 단계로 넘길 수 있음.
+일단 가상 프로필 5개 기준으로 돌아가게 만들고 정확도는 정답 세트 나오면 확인 예정.
+
+---
+
+### 🔗 관련된 것
+
+- ERD(JevE_ERD_NoAward.ver_1118) profile_history 테이블
+- #3 로컬 개발 환경 구성
+
+---
+
+### 작업 내용
+
+- [ ] 추출 결과 DTO 정의 (ExtractedProfileItem)
+- [ ] POST /api/profiles/extract
+- [ ] 가상 프로필 5개로 테스트
+```
+
+### 🐛 Fix / Bug
+```markdown
+### 🧨 발생 원인 (추정)
+
+ThresholdRouter에서 확신도를 `>`로 비교하고 있어서 딱 0.9인 판정이 자동 반영이 아니라 재검토로 감.
+
+---
+
+### 🧪 발생 상황
+
+정답 세트 돌리다가 확신도 0.90인 "A은행 차세대 PJT" 판정이 재검토 목록에 들어가 있는 걸 발견.
+
+---
+
+### 기타 참고사항
+
+0.6 경계도 같은 방식이라 같이 확인 필요.
+```
+
+### ♻️ Refactor
+```markdown
+### 📝 리팩토링 이유
+
+Jev 호출 코드가 NormalizationService 안에 바로 들어가 있어서 대체 모델로 바꿔 끼우기가 어려움.
+
+---
+
+### 작업 내용
+
+- [ ] JudgeClient 인터페이스 분리
+- [ ] 기존 호출부는 JevJudgeClient 구현체로 이동
+```
+
+### 🧹 Chore / ✅ Test / 📝 Docs
+같은 방식으로, 헤더는 두고 내용만 채운다. Chore는 `### 작업 내용` 하나에 짧게 쓰면 된다.
+
+### PR (`.github/pull_request_template.md`)
+```markdown
+## #️⃣ Related Issues
+
+- close #20
+
+## 🧑‍💻 작업 내용
+
+- 확신도 기준값을 application.yml로 뺌 (auto-accept 0.9, review 0.6)
+- 경계값 비교를 `>=`로 바꿔서 0.9인 판정도 자동 반영되도록 수정
+- ThresholdRouterTest에 경계값 케이스 3개 추가
+
+## 💬 리뷰 시 요청사항 (선택)
+
+기준값 0.9 / 0.6은 임시값입니다. 구간별 정답률 재보고 다시 정할 예정이라 일단 이대로 두려고 하는데 의견 부탁드려요.
+
+## 📝 Checklist
+
+- [ ] Reviewer를 추가했나요?
+- [x] Convention을 준수했나요?
+```
+- Related Issues는 `- close #번호`로 쓴다. 머지될 때 이슈가 자동으로 닫힌다
+- 작업 결과(선택)는 스크린샷이나 응답 예시가 있을 때만 남기고, 없으면 헤더째 지운다
+- Checklist는 실제로 한 것만 체크한다. 리뷰어는 누구로 할지 물어보고 `--reviewer`로 추가한 뒤에 체크한다
+
+
+## 글 쓰는 말투
+
+AI가 쓴 티가 나면 안 된다.
+
+이렇게 쓴다
+- 팀원한테 슬랙으로 설명하듯 짧게. 개조식 위주
+- 끝맺음은 `~함`, `~추가`, `~수정`, `~예정`, `~확인 필요`. 리뷰 요청처럼 부탁하는 부분만 `~요`, `~습니다`체
+- 왜 했는지를 실제 상황, 파일명, 클래스명, 데이터 예시로 구체적으로
+- 안 한 것, 애매한 것, 나중에 할 것도 솔직하게 ("경계값 테스트는 아직 안 함")
+- 분량은 작업 크기에 맞춘다. 설정 하나 바꾼 PR이면 작업 내용 2~3줄로 끝
+
+이렇게 쓰지 않는다
+- 템플릿 헤더 말고 본문 안에 이모지 추가
+- "이 PR은 ~을 목표로 합니다", "~을 통해 ~을 개선했습니다" 같은 보고서 말투
+- "효율적인", "강력한", "체계적으로", "원활한", "견고한" 같은 꾸밈말
+- 굵은 글씨 남발, 템플릿에 없는 헤더 추가, 3단 이상 중첩 목록
+- diff 보면 아는 내용을 파일마다 한 줄씩 다시 나열
+- 마지막에 "요약하면", "결론적으로" 정리 문단
+- AI 서명이나 생성 표시 (`Generated with Claude Code`, `Co-Authored-By: Claude` 등). 커밋 메시지에도 넣지 않는다
+
+
+## 지켜야 할 것
+
+- `main`, `develop`에 직접 push 하지 않는다
+- 이슈 없이 코드를 작성하지 않는다. 한 PR은 한 이슈만 다룬다. 범위 밖 수정이 보이면 새 이슈로 따로 제안한다
+- `.env`, API 키, AWS 자격증명, 실제 인물 프로필은 커밋하지 않는다. 새 설정값은 `.env.example`에 키 이름만 추가
+- force push, `reset --hard`, 브랜치 삭제는 먼저 물어본다
+- 리뷰 반영은 새 커밋으로 한다. 리뷰 코멘트에 Pn 규칙(P1~P5)이 붙어 있으면 P1, P2는 반드시 반영하고 나머지는 반영 여부를 답글로 남긴다
+- `.github/workflows`의 Claude Action 설정은 건드리지 않는다
+
+
+## 코드 규칙
+
+- API 응답은 `ApiResponse`로 감싸고 예외는 `GlobalExceptionHandler`에서 처리
+- 설정값은 `application-{local,dev}.yml` + 환경변수. 하드코딩 금지
+- 스키마 변경은 Flyway(`db/migration/V{n}__설명.sql`)로만
+- Jev 호출은 `JudgeClient` 인터페이스 뒤에 둔다. Jev 접근이 늦어지면 대체 구현으로 먼저 잇고 나중에 바꾼다
+- 확신도 기준값은 코드에 박지 않고 설정으로
+- 새 기능에는 테스트를 최소 하나 붙인다
+
+
+## 먼저 물어볼 것
+
+아래는 혼자 정하지 말고 구현 전에 확인받는다.
+- 같은 실체로 볼지 애매한 기준 (같은 고객사의 단계별 사업, 그룹사와 계열사)
+- ERD, 테이블 구조 변경
+- 외부 API 키가 필요하거나 비용이 드는 작업
+- 이슈 범위를 넘어가는 리팩토링
