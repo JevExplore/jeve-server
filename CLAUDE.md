@@ -22,7 +22,7 @@ Jev 결정 모델로 엔티티를 정규화하고, 그 결과로 인재 지식 �
 레포를 처음 세팅하거나 세팅을 고칠 때는 이 기준을 따른다. API는 이 단계에서 만들지 않는다.
 
 ### 완료 기준
-- `docker compose up -d` → `./gradlew clean build` → `./gradlew bootRun` 이 순서로 에러 없이 뜬다
+- `docker compose up -d --wait` → `./gradlew clean build` → `./gradlew bootRun` 이 순서로 에러 없이 뜬다
 - `curl localhost:8080/actuator/health` 가 `{"status":"UP"}`
 - PostgreSQL에 `work`, `final` 스키마가 생겨 있다
 
@@ -59,6 +59,23 @@ com.jevexplore.server
 ```
 빈 패키지는 `.gitkeep`으로 유지한다.
 
+### 도메인 내부 구조
+기능을 만들 때 필요한 것만 아래 이름으로 만든다. 쓰지 않을 빈 폴더를 미리 만들지 않는다.
+폴더에 실제 파일이 생기면 그 도메인의 `.gitkeep`은 지운다.
+
+| 폴더 | 내용 | 이름 규칙 |
+|---|---|---|
+| `controller` | API 진입점 | `ReviewController` |
+| `service` | 비즈니스 로직, 트랜잭션 | `ReviewService` |
+| `repository` | DB 접근. JPA는 `JpaRepository`, Neo4j는 `Neo4jRepository` | `ReviewCardRepository` |
+| `entity` | JPA 엔티티. Neo4j는 `node` 폴더에 `@Node` 클래스 | `ReviewCard` |
+| `dto` | 요청/응답 객체. record 사용 | `ReviewCardResponse`, `ReviewProcessRequest` |
+| `client` | 외부 API 호출 (Python 정규화 API 등) | `NormalizationClient` |
+
+- controller는 entity를 직접 반환하지 않고 dto로 바꿔서 반환한다
+- 다른 도메인의 repository를 직접 부르지 않고 그 도메인의 service를 통한다
+- 여러 도메인이 같이 쓰는 것(공통 응답, 예외, 설정)만 `global`에 둔다
+
 ### 설정 파일
 - `application.yml`: 공통. `spring.profiles.active: ${SPRING_PROFILES_ACTIVE:local}`, `spring.config.import: optional:file:.env[.properties]`
 - `application-local.yml`: 로컬 docker DB
@@ -70,8 +87,15 @@ com.jevexplore.server
 
 ### 로컬 실행 환경
 - `docker-compose.yml`: `postgres:18`(볼륨은 `/var/lib/postgresql`), `neo4j:5.26-community`
+- 포트는 `127.0.0.1:5432:5432`처럼 **반드시 127.0.0.1에만 연다.** 호스트 IP를 빼면 0.0.0.0으로 열려서 같은 네트워크의 다른 사람이 접속할 수 있다
+- 각 서비스에 `healthcheck`를 넣고, 실행은 `docker compose up -d --wait`로 DB가 준비될 때까지 기다린다. 그냥 `up -d`는 DB가 뜨기 전에 끝나서 Flyway가 먼저 붙다가 실패할 수 있다
 - `.env.example`은 커밋, `.env`는 커밋 금지. 새 설정값이 생기면 `.env.example`에 키 이름 추가
-- `.gitignore`에 `.env`, `.env.*`(`!.env.example`), `logs/`, `*.log`, `.DS_Store`, `.idea`
+- `.env`를 만드는 안내는 덮어쓰지 않게 `cp -n .env.example .env`로 쓴다
+- `.gitignore`에 `.env`, `.env.*`(`!.env.example`), `logs/`, `*.log`, `.DS_Store`, `.idea`, `HELP.md`
+- `.gitignore`는 이미 커밋된 파일에는 적용되지 않는다. 프로젝트를 만들면 **첫 커밋 전에** `.gitignore`부터 채운다. 이미 올라갔으면 `git rm -r --cached <경로>`로 추적만 끊는다
+
+### README
+- 명령어는 반드시 ```bash 코드 블록으로 감싼다. 일반 문단으로 쓰면 한 줄로 합쳐져서 복사가 안 된다
 
 ### Security
 - 세팅 단계에서는 전체 허용(`anyRequest().permitAll()`) + CORS만 연다
@@ -93,7 +117,7 @@ com.jevexplore.server
    git switch develop && git pull origin develop
    git switch -c feat/#12-profile-extraction
    ```
-3. 작게 나눠 커밋한다. 커밋 전에 `./gradlew build`가 통과하는지 확인한다.
+3. 작게 나눠 커밋한다. 커밋 전에 `./gradlew build`가 통과하는지, `git status`에 `.idea`, `.env`, `build/`, `HELP.md` 같은 파일이 섞여 있지 않은지 확인한다. `git add .` 대신 파일을 지정해서 add한다.
 4. push 하고 `develop`을 base로 PR을 연다.
 5. PR 링크를 알려주고 거기서 멈춘다. merge는 내가 하라고 할 때만 한다.
 
@@ -230,6 +254,8 @@ Jev 호출 코드가 NormalizationService 안에 바로 들어가 있어서 대�
 - [x] Convention을 준수했나요?
 ```
 - Related Issues는 `- close #번호`로 쓴다. 머지될 때 이슈가 자동으로 닫힌다
+- `close`는 **그 PR이 이슈의 할 일을 전부 끝낼 때만** 쓴다. 일부만 하면 `- #번호`로 링크만 걸고 이슈는 열어둔다
+- 이슈 번호는 기억에 의존하지 말고 `gh issue list`나 이슈 페이지에서 확인한 뒤 쓴다. 브랜치명, 커밋의 `(#번호)`도 같은 번호
 - 작업 결과(선택)는 스크린샷이나 응답 예시가 있을 때만 남기고, 없으면 헤더째 지운다
 - Checklist는 실제로 한 것만 체크한다. 리뷰어는 누구로 할지 물어보고 `--reviewer`로 추가한 뒤에 체크한다
 
@@ -256,6 +282,8 @@ AI가 쓴 티가 나면 안 된다.
 
 
 ## 지켜야 할 것
+
+- IDE 설정(`.idea/`, `*.iml`, `.vscode/`), `HELP.md`, `build/`는 커밋하지 않는다. 개인 계정 정보가 들어가고 팀원끼리 계속 충돌한다
 
 - `main`, `develop`에 직접 push 하지 않는다
 - 이슈 없이 코드를 작성하지 않는다. 한 PR은 한 이슈만 다룬다. 범위 밖 수정이 보이면 새 이슈로 따로 제안한다
