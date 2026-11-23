@@ -16,3 +16,13 @@ docker compose up -d --wait  # DB가 준비될 때까지 기다림
 - `./gradlew build`도 테스트가 로컬 DB에 붙으므로 `docker compose up -d --wait` 후에 실행
 
 헬스체크: http://localhost:8080/actuator/health
+
+## 로그인 (로컬)
+- `.env`를 예전에 만들었다면 `.env.example`의 `JWT_SECRET`, `JWT_ACCESS_TOKEN_VALIDITY`를 `.env`에 추가해야 실행됨
+- local 프로필에서는 테스트 계정이 자동으로 들어감 (`user` / `admin`, 비밀번호 둘 다 `jeve1234!`)
+
+```bash
+curl -X POST localhost:8080/api/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"loginId":"admin","password":"jeve1234!"}'
+```
