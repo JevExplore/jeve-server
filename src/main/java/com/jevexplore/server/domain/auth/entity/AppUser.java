@@ -66,4 +66,9 @@ public class AppUser {
         this.active = false;
         this.updatedAt = Instant.now();
     }
+
+    public void changeRole(UserRole userRole) {
+        this.userRole = userRole;
+        this.updatedAt = Instant.now();
+    }
 }
