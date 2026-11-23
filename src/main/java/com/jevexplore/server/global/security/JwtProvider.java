@@ -1,6 +1,5 @@
 package com.jevexplore.server.global.security;
 
-import com.jevexplore.server.domain.auth.entity.UserRole;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
@@ -22,14 +21,15 @@ public class JwtProvider {
     private final JwtEncoder jwtEncoder;
     private final JwtProperties jwtProperties;
 
-    public String createAccessToken(UUID userId, UserRole role) {
+    /** role: USER / ADMIN. ROLE_ 접두어 없이 넘김 (SecurityConfig에서 붙임) */
+    public String createAccessToken(UUID userId, String role) {
         Instant now = Instant.now();
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer(ISSUER)
                 .subject(userId.toString())
                 .issuedAt(now)
                 .expiresAt(now.plus(jwtProperties.accessTokenValidity()))
-                .claim(ROLE_CLAIM, role.name())
+                .claim(ROLE_CLAIM, role)
                 .build();
         JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
         return jwtEncoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();

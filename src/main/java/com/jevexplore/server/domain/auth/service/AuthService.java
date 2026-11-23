@@ -43,7 +43,7 @@ public class AuthService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "아이디 또는 비밀번호가 올바르지 않습니다."));
 
         return new LoginResponse(
-                jwtProvider.createAccessToken(user.getUserId(), user.getUserRole()),
+                jwtProvider.createAccessToken(user.getUserId(), user.getUserRole().name()),
                 jwtProvider.accessTokenValiditySeconds(),
                 user.getUserRole(),
                 user.getDisplayName()
