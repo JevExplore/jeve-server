@@ -11,10 +11,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 
 @Service
 public class AuthService {
+
+    /** BCrypt는 72바이트까지만 씀. 지금 버전(7.1.2) matches는 넘으면 false지만 버전에 따라 예외를 던지기도 해서 직접 막음 */
+    private static final int BCRYPT_MAX_BYTES = 72;
 
     private final AppUserRepository appUserRepository;
     private final PasswordEncoder passwordEncoder;
@@ -33,9 +37,13 @@ public class AuthService {
     public LoginResponse login(LoginRequest request) {
         Optional<AppUser> found = appUserRepository.findByLoginId(request.loginId().trim());
 
+        // 72바이트 넘는 비밀번호는 저장될 수 없으니 무조건 실패. 비교는 빈 값으로 한 번 돌려서 시간만 맞춤
+        boolean tooLong = request.password().getBytes(StandardCharsets.UTF_8).length > BCRYPT_MAX_BYTES;
+        String rawPassword = tooLong ? "" : request.password();
+
         // 아이디 유무, 활성 여부와 상관없이 비밀번호 비교는 항상 한 번 함
         boolean passwordMatches = passwordEncoder.matches(
-                request.password(), found.map(AppUser::getPasswordHash).orElse(dummyPasswordHash));
+                rawPassword, found.map(AppUser::getPasswordHash).orElse(dummyPasswordHash)) && !tooLong;
 
         // 아이디 없음 / 비밀번호 틀림 / 비활성 계정 모두 같은 401 (어느 쪽이 틀렸는지 알려주지 않음)
         AppUser user = found
