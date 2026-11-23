@@ -15,8 +15,8 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class JwtProvider {
 
-    static final String ISSUER = "jeve-server";
-    static final String ROLE_CLAIM = "role";
+    public static final String ISSUER = "jeve-server";
+    public static final String ROLE_CLAIM = "role";
 
     private final JwtEncoder jwtEncoder;
     private final JwtProperties jwtProperties;
