@@ -10,3 +10,5 @@ spring:
       password: ${NEO4J_PASSWORD}
   jpa:
     show-sql: true
+  flyway:
+    locations: classpath:db/migration,classpath:db/seed/local   # 로컬 테스트 계정

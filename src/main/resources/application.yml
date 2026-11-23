@@ -13,7 +13,7 @@ spring:
 
   flyway:
     enabled: true
-    schemas: work,final         # 정규화 작업 영역 / 확정 영역
+    schemas: work,final,identity   # 정규화 작업 영역 / 확정 영역 / 계정
     create-schemas: true
 
 management:
