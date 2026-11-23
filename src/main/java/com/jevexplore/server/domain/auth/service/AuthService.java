@@ -8,7 +8,6 @@ import com.jevexplore.server.global.security.JwtProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.nio.charset.StandardCharsets;
@@ -33,7 +32,7 @@ public class AuthService {
         this.dummyPasswordHash = passwordEncoder.encode("dummy-password-for-timing");
     }
 
-    @Transactional(readOnly = true)
+    // @Transactional 안 붙임. 조회는 repository 기본 트랜잭션에서 끝나고, BCrypt 비교 동안 DB 커넥션을 잡고 있지 않게 함
     public LoginResponse login(LoginRequest request) {
         Optional<AppUser> found = appUserRepository.findByLoginId(request.loginId().trim());
 
