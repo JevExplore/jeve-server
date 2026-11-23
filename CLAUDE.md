@@ -103,7 +103,9 @@ com.jevexplore.server
 - CORS 허용 origin은 `app.cors.allowed-origins`(환경변수 `CORS_ALLOWED_ORIGINS`)
 - 인증은 JWT(HS256) access token. `Authorization: Bearer <token>`으로 받고 `oauth2ResourceServer().jwt()`가 검증한다
   - 서명키 `JWT_SECRET`(32바이트 이상), 유효 시간 `JWT_ACCESS_TOKEN_VALIDITY`(기본 `PT1H`). dev는 Secret으로 주입
-  - 토큰 `role` 클레임(USER/ADMIN)이 `ROLE_USER`/`ROLE_ADMIN` 권한이 된다. USER = User1(검색), ADMIN = User2(검토·관리)
+  - 서명·만료가 맞아도 요청마다 계정을 DB에서 다시 본다(`JwtUserAuthenticationConverter` → auth 도메인의 `TokenUserLookup` 구현). 비활성 계정이면 401, 권한은 토큰 클레임이 아니라 DB의 현재 `user_role`로 `ROLE_USER`/`ROLE_ADMIN`을 준다. 비활성화·역할 변경이 토큰 만료를 기다리지 않고 바로 먹게 하려는 것. USER = User1(검색), ADMIN = User2(검토·관리)
+  - global은 domain을 import하지 않는다. global에서 계정 정보가 필요하면 `TokenUserLookup`처럼 global에 인터페이스를 두고 domain에서 구현한다
+  - 로그인 요청(`POST /api/auth/login`)에 붙은 Bearer 헤더는 읽지 않는다. 만료 토큰을 가진 채 다시 로그인할 때 401이 나지 않게
 - 경로 규칙은 `SecurityConfig` 한 곳에서 관리한다
   - 토큰 없이 허용: `POST /api/auth/login`, `/actuator/health/**`, `/actuator/info`, `/error`
   - `/api/admin/**`은 ADMIN만. User2 전용 API는 이 경로 아래에 만든다
@@ -111,6 +113,10 @@ com.jevexplore.server
 - 계정은 `identity.app_user`. 회원가입 없이 관리자가 발급한다. 비밀번호는 BCrypt(`password_hash`)로만 저장
 - 계정을 지우지 않고 `is_active = false`로 막는다. 검토 이력(`assignee_id`, `actor_id`, `approved_by`)이 계정을 가리키기 때문
 - 로그인 실패는 아이디 없음 / 비밀번호 틀림 / 비활성 모두 같은 401. 어느 쪽이 틀렸는지 응답에 넣지 않는다
+  - 응답 시간도 맞춘다. 아이디가 없어도 더미 해시로 BCrypt 비교를 한 번 돌린다
+  - BCrypt는 72바이트까지만 쓴다. 비밀번호는 바이트 기준으로 72를 넘으면 401, 글자 수 100을 넘으면 400
+- 비밀번호, 토큰이 들어가는 DTO는 `toString()`을 재정의해서 마스킹한다
+- 로그인 시도 횟수 제한은 아직 없다 (#1 댓글 참고)
 - local 테스트 계정은 `db/seed/local`(repeatable 마이그레이션, local 프로필에서만)에 둔다. 실제 계정이나 dev 계정은 여기에 넣지 않는다
 
 ### 나중에 따로 이슈로 하는 것
