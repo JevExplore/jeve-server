@@ -60,4 +60,10 @@ public class AppUser {
         user.updatedAt = now;
         return user;
     }
+
+    /** 계정은 지우지 않고 막음 (검토 이력이 user_id를 가리키기 때문) */
+    public void deactivate() {
+        this.active = false;
+        this.updatedAt = Instant.now();
+    }
 }
