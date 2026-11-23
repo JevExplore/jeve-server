@@ -47,6 +47,7 @@ logs/
 
 ### macOS ###
 .DS_Store
+
 ### Local AI tool config ###
 .codex/
 .mcp.json
