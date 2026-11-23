@@ -121,7 +121,7 @@ com.jevexplore.server
 
 ### 나중에 따로 이슈로 하는 것
 공통 응답·에러 코드·전역 예외 처리(#8), refresh token(#7), Swagger, JPA/Neo4j 트랜잭션 매니저 분리(Neo4j repository를 처음 만들 때), S3·Python API 클라이언트, CI, Dockerfile
-- CI를 붙일 때: 테스트(`@SpringBootTest`)가 실제 PostgreSQL과 `.env` 값에 붙는다. CI에는 `.env`가 없으니 `JWT_SECRET`(32바이트 이상), `DB_*`, `NEO4J_*`를 환경변수로 주입하고 PostgreSQL·Neo4j 서비스 컨테이너를 띄워야 테스트가 뜬다
+- CI를 붙일 때: 테스트(`@SpringBootTest`)가 실제 PostgreSQL과 `.env` 값에 붙는다. CI에는 `.env`가 없으니 `JWT_SECRET`(32바이트 이상), `DB_*`, `NEO4J_*`를 환경변수로 주입하고 PostgreSQL·Neo4j 서비스 컨테이너를 띄워야 테스트가 뜬다. 시드 계정 로그인 테스트는 `db/seed/local`이 돌아야 통과하니 CI도 `SPRING_PROFILES_ACTIVE=local`로 돌리거나 그 테스트에 프로필 조건을 건다
 
 
 ## 작업 순서
