@@ -48,8 +48,9 @@ com.jevexplore.server
 │   ├── config        설정 클래스
 │   ├── exception     에러 코드, 전역 예외 처리
 │   ├── response      공통 응답
-│   └── security      Security 설정
+│   └── security      Security 설정, JWT 발급·검증
 └── domain
+    ├── auth            계정·로그인 (3.6)
     ├── master          master·사전 (WBS 3.4, 3.10)
     ├── ingest          원천 적재 (3.5)
     ├── review          User2 검토 (3.7~3.9)
@@ -98,13 +99,22 @@ com.jevexplore.server
 - 명령어는 반드시 ```bash 코드 블록으로 감싼다. 일반 문단으로 쓰면 한 줄로 합쳐져서 복사가 안 된다
 
 ### Security
-- 세팅 단계에서는 전체 허용(`anyRequest().permitAll()`) + CORS만 연다
 - csrf, formLogin, httpBasic 끄고 세션은 STATELESS
 - CORS 허용 origin은 `app.cors.allowed-origins`(환경변수 `CORS_ALLOWED_ORIGINS`)
-- 로그인·역할별 권한은 인증 작업(3.6)에서 같은 파일에 추가
+- 인증은 JWT(HS256) access token. `Authorization: Bearer <token>`으로 받고 `oauth2ResourceServer().jwt()`가 검증한다
+  - 서명키 `JWT_SECRET`(32바이트 이상), 유효 시간 `JWT_ACCESS_TOKEN_VALIDITY`(기본 `PT1H`). dev는 Secret으로 주입
+  - 토큰 `role` 클레임(USER/ADMIN)이 `ROLE_USER`/`ROLE_ADMIN` 권한이 된다. USER = User1(검색), ADMIN = User2(검토·관리)
+- 경로 규칙은 `SecurityConfig` 한 곳에서 관리한다
+  - 토큰 없이 허용: `POST /api/auth/login`, `/actuator/health/**`, `/actuator/info`, `/error`
+  - `/api/admin/**`은 ADMIN만. User2 전용 API는 이 경로 아래에 만든다
+  - 그 외 전부 토큰 필요
+- 계정은 `identity.app_user`. 회원가입 없이 관리자가 발급한다. 비밀번호는 BCrypt(`password_hash`)로만 저장
+- 계정을 지우지 않고 `is_active = false`로 막는다. 검토 이력(`assignee_id`, `actor_id`, `approved_by`)이 계정을 가리키기 때문
+- 로그인 실패는 아이디 없음 / 비밀번호 틀림 / 비활성 모두 같은 401. 어느 쪽이 틀렸는지 응답에 넣지 않는다
+- local 테스트 계정은 `db/seed/local`(repeatable 마이그레이션, local 프로필에서만)에 둔다. 실제 계정이나 dev 계정은 여기에 넣지 않는다
 
 ### 나중에 따로 이슈로 하는 것
-공통 응답·에러 코드·전역 예외 처리, Swagger, JPA/Neo4j 트랜잭션 매니저 분리(Neo4j repository를 처음 만들 때), S3·Python API 클라이언트, CI, Dockerfile
+공통 응답·에러 코드·전역 예외 처리(#8), refresh token(#7), Swagger, JPA/Neo4j 트랜잭션 매니저 분리(Neo4j repository를 처음 만들 때), S3·Python API 클라이언트, CI, Dockerfile
 
 
 ## 작업 순서
