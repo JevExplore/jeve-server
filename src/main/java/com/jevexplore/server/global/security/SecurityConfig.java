@@ -8,6 +8,8 @@ import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
+import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
@@ -42,6 +44,7 @@ public class SecurityConfig {
                         .anyRequest().authenticated())
                 // Authorization: Bearer 토큰 검증. 토큰이 없거나 틀리거나 계정이 비활성이면 401
                 .oauth2ResourceServer(oauth2 -> oauth2
+                        .bearerTokenResolver(bearerTokenResolver())
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtUserAuthenticationConverter)));
         return http.build();
     }
@@ -59,4 +62,12 @@ public class SecurityConfig {
         return source;
     }
 
+    /**
+     * 로그인 요청에 붙은 Bearer 헤더는 읽지 않음.
+     * 만료된 토큰을 가진 채로 다시 로그인할 때, 토큰 검사에 걸려 비밀번호가 맞아도 401이 나는 걸 막음
+     */
+    private BearerTokenResolver bearerTokenResolver() {
+        DefaultBearerTokenResolver delegate = new DefaultBearerTokenResolver();
+        return request -> LOGIN.matches(request) ? null : delegate.resolve(request);
+    }
 }
