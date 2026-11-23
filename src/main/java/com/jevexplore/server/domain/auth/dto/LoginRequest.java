@@ -8,4 +8,10 @@ public record LoginRequest(
         @NotBlank @Size(max = 100) String loginId,
         @NotBlank @Size(max = 100) String password
 ) {
+
+    /** 요청 로깅을 붙여도 비밀번호가 찍히지 않게 */
+    @Override
+    public String toString() {
+        return "LoginRequest[loginId=" + loginId + ", password=****]";
+    }
 }
