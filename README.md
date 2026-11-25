@@ -30,7 +30,8 @@ export JAVA_HOME=$(/usr/libexec/java_home -v 21)   # macOS
 - 로그인 응답에 `refresh_token` 쿠키(HttpOnly, 14일)가 같이 내려감. 프론트는 `/api/auth/*` 호출에 `credentials: 'include'` 필요
 - 나머지 API는 `Authorization: Bearer <accessToken>` 헤더 필요. `/api/admin/**`은 ADMIN 계정만
 - access token 만료(기본 1시간)되면 `POST /api/auth/refresh`로 재발급. 응답은 로그인과 같고 refresh token 쿠키도 새로 바뀜. 401이면 다시 로그인
-  - 쓴 refresh token은 바로 폐기됨. 여러 탭에서 동시에 refresh를 부르면 하나만 성공하고 나머지는 탈취로 처리돼서 전부 로그아웃되니 프론트에서 refresh 호출은 한 번만 나가게 묶어야 함
+  - 쓴 refresh token은 바로 폐기됨. 여러 탭에서 동시에 부르면 하나만 성공하고 나머지는 401이니 프론트에서 refresh 호출은 한 번만 나가게 묶어야 함
+  - 폐기된 토큰이 10초 지나서 다시 오면 탈취로 보고 그 계정의 refresh token을 전부 폐기함
 - `POST /api/auth/logout`: refresh token 폐기, 쿠키 삭제. 응답 204
 
 ```bash
