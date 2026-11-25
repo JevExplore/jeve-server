@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Optional;
@@ -23,6 +24,11 @@ public class RefreshTokenService {
 
     private static final int TOKEN_BYTES = 32;
     private static final SecureRandom RANDOM = new SecureRandom();
+    /**
+     * 교체 직후 같은 토큰이 다시 와도 이 시간 안이면 401만 주고 전체 폐기는 안 함.
+     * 서버는 교체했는데 응답이 유실돼서(5xx, 네트워크 끊김, 탭 동시 호출) 프론트가 다시 부르는 경우
+     */
+    private static final Duration REUSE_GRACE = Duration.ofSeconds(10);
 
     private final RefreshTokenRepository refreshTokenRepository;
     private final JwtProperties jwtProperties;
@@ -37,7 +43,7 @@ public class RefreshTokenService {
 
     /**
      * 토큰을 한 번 쓰고 폐기함 (재발급마다 교체). 유효하면 그 계정 userId.
-     * 이미 교체돼서 폐기된 토큰이 다시 오면 탈취로 보고 그 계정의 refresh token을 전부 폐기함
+     * 이미 교체돼서 폐기된 토큰이 다시 오면 탈취로 보고 그 계정의 refresh token을 전부 폐기함 (REUSE_GRACE 이후만)
      */
     public Optional<UUID> consume(String token) {
         if (token == null || token.isBlank()) {
@@ -46,13 +52,15 @@ public class RefreshTokenService {
         String tokenHash = hash(token);
         Optional<UUID> userId = refreshTokenRepository.delete(tokenHash);
         if (userId.isPresent()) {
-            refreshTokenRepository.markUsed(tokenHash, userId.get(), jwtProperties.refreshTokenValidity());
+            refreshTokenRepository.markUsed(tokenHash, userId.get(), jwtProperties.refreshTokenValidity(), REUSE_GRACE);
             return userId;
         }
-        refreshTokenRepository.findUsedTokenOwner(tokenHash).ifPresent(owner -> {
-            log.warn("이미 교체된 refresh token 재사용. 계정 토큰 전부 폐기 userId={}", owner);
-            refreshTokenRepository.deleteAllByUserId(owner);
-        });
+        refreshTokenRepository.findUsedTokenOwner(tokenHash)
+                .filter(owner -> !refreshTokenRepository.isInGracePeriod(tokenHash))
+                .ifPresent(owner -> {
+                    log.warn("이미 교체된 refresh token 재사용. 계정 토큰 전부 폐기 userId={}", owner);
+                    refreshTokenRepository.deleteAllByUserId(owner);
+                });
         return Optional.empty();
     }
 
