@@ -34,6 +34,16 @@ public class AuthController {
         return withRefreshCookie(authService.refresh(refreshToken));
     }
 
+    /** access token이 만료됐어도 로그아웃은 되게 토큰 없이 허용. 204 */
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout(
+            @CookieValue(name = RefreshTokenCookie.NAME, required = false) String refreshToken) {
+        authService.logout(refreshToken);
+        return ResponseEntity.noContent()
+                .header(HttpHeaders.SET_COOKIE, refreshTokenCookie.expire().toString())
+                .build();
+    }
+
     private ResponseEntity<LoginResponse> withRefreshCookie(LoginResult result) {
         return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, refreshTokenCookie.create(result.refreshToken()).toString())

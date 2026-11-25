@@ -66,6 +66,10 @@ public class AuthService {
         return issueTokens(user);
     }
 
+    public void logout(String refreshToken) {
+        refreshTokenService.revoke(refreshToken);
+    }
+
     private LoginResult issueTokens(AppUser user) {
         LoginResponse response = new LoginResponse(
                 jwtProvider.createAccessToken(user.getUserId(), user.getUserRole().name()),

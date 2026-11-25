@@ -113,6 +113,23 @@ class AuthRefreshTest {
                 .andExpect(status().isOk());
     }
 
+    @Test
+    void 로그아웃하면_refresh_token이_폐기되고_쿠키가_지워진다() throws Exception {
+        String refreshToken = loginAndGetRefreshToken();
+
+        mockMvc.perform(post("/api/auth/logout").cookie(new Cookie(COOKIE, refreshToken)))
+                .andExpect(status().isNoContent())
+                .andExpect(cookie().maxAge(COOKIE, 0))
+                .andExpect(cookie().path(COOKIE, "/api/auth"));
+
+        refresh(refreshToken).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void 쿠키_없이_로그아웃해도_204() throws Exception {
+        mockMvc.perform(post("/api/auth/logout")).andExpect(status().isNoContent());
+    }
+
     // ---- helpers ----
 
     private String loginAndGetRefreshToken() throws Exception {

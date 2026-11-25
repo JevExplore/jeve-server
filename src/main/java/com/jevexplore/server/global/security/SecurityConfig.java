@@ -26,7 +26,8 @@ public class SecurityConfig {
     /** access token 없이(또는 만료된 채로) 부르는 인증 API */
     private static final RequestMatcher AUTH_PUBLIC = new OrRequestMatcher(
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/auth/login"),
-            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/auth/refresh"));
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/auth/refresh"),
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/auth/logout"));
 
     @Value("${app.cors.allowed-origins}")
     private List<String> allowedOrigins;
@@ -66,7 +67,7 @@ public class SecurityConfig {
     }
 
     /**
-     * 로그인·재발급 요청에 붙은 Bearer 헤더는 읽지 않음.
+     * 로그인·재발급·로그아웃 요청에 붙은 Bearer 헤더는 읽지 않음.
      * 만료된 access token을 가진 채로 부를 때, 토큰 검사에 걸려 401이 나는 걸 막음
      */
     private BearerTokenResolver bearerTokenResolver() {
