@@ -13,6 +13,7 @@ import java.util.UUID;
  * refresh token은 원문 말고 SHA-256 해시로만 Redis에 저장.
  * - auth:refresh:{hash}      → userId (TTL = 만료시간)
  * - auth:refresh-used:{hash} → userId. 교체되고 폐기된 토큰. 다시 들어오면 탈취로 봄
+ * - auth:refresh-grace:{hash} → 교체 직후 잠깐만 있는 키. 있는 동안 다시 온 건 탈취로 안 봄
  * - auth:refresh-user:{userId} → 그 계정의 살아있는 토큰 해시 Set. 전부 폐기할 때 씀
  */
 @Repository
@@ -21,6 +22,7 @@ public class RefreshTokenRepository {
 
     private static final String TOKEN_KEY = "auth:refresh:";
     private static final String USED_KEY = "auth:refresh-used:";
+    private static final String GRACE_KEY = "auth:refresh-grace:";
     private static final String USER_KEY = "auth:refresh-user:";
 
     private final StringRedisTemplate redisTemplate;
@@ -39,8 +41,13 @@ public class RefreshTokenRepository {
         return userId;
     }
 
-    public void markUsed(String tokenHash, UUID userId, Duration ttl) {
+    public void markUsed(String tokenHash, UUID userId, Duration ttl, Duration grace) {
         redisTemplate.opsForValue().set(USED_KEY + tokenHash, userId.toString(), ttl);
+        redisTemplate.opsForValue().set(GRACE_KEY + tokenHash, "1", grace);
+    }
+
+    public boolean isInGracePeriod(String tokenHash) {
+        return Boolean.TRUE.equals(redisTemplate.hasKey(GRACE_KEY + tokenHash));
     }
 
     public Optional<UUID> findUsedTokenOwner(String tokenHash) {
