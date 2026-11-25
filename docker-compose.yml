@@ -33,6 +33,17 @@ services:
       retries: 10
       start_period: 30s
 
+  redis:
+    image: redis:7.4
+    container_name: jeve-redis
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
 volumes:
   pgdata:
   neo4jdata:

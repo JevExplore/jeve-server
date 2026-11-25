@@ -8,3 +8,10 @@ spring:
     authentication:
       username: ${NEO4J_USERNAME}
       password: ${NEO4J_PASSWORD}
+  data:
+    redis:
+      host: ${REDIS_HOST}
+      port: ${REDIS_PORT}
+      password: ${REDIS_PASSWORD:}           # AUTH 토큰 없으면 비워둠
+      ssl:
+        enabled: ${REDIS_SSL_ENABLED:false}  # ElastiCache 전송 암호화 켜져 있으면 true
