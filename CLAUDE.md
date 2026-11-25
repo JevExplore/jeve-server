@@ -10,6 +10,7 @@ Jev 결정 모델로 엔티티를 정규화하고, 그 결과로 인재 지식 �
 - Java 21 / Spring Boot 4.1 / Gradle
 - PostgreSQL 18 (AWS RDS): `work`(정규화 작업 영역), `final`(확정 영역) 스키마
 - Neo4j: 사람-프로젝트-고객사-기술 관계
+- Redis: refresh token 저장
 - S3: 원본 프로필
 - 배포: EKS
 - 정규화 파이프라인(jev_loop)은 Python API(FastAPI)로 따로 뜨고, 이 서버는 HTTP로 호출만 한다
@@ -87,7 +88,7 @@ com.jevexplore.server
 - 값이 바뀌는 건 전부 `${ENV_NAME}`으로. 하드코딩 금지
 
 ### 로컬 실행 환경
-- `docker-compose.yml`: `postgres:18`(볼륨은 `/var/lib/postgresql`), `neo4j:5.26-community`
+- `docker-compose.yml`: `postgres:18`(볼륨은 `/var/lib/postgresql`), `neo4j:5.26-community`, `redis:7.4`
 - 포트는 `127.0.0.1:5432:5432`처럼 **반드시 127.0.0.1에만 연다.** 호스트 IP를 빼면 0.0.0.0으로 열려서 같은 네트워크의 다른 사람이 접속할 수 있다
 - 각 서비스에 `healthcheck`를 넣고, 실행은 `docker compose up -d --wait`로 DB가 준비될 때까지 기다린다. 그냥 `up -d`는 DB가 뜨기 전에 끝나서 Flyway가 먼저 붙다가 실패할 수 있다
 - `.env.example`은 커밋, `.env`는 커밋 금지. 새 설정값이 생기면 `.env.example`에 키 이름 추가
@@ -105,9 +106,15 @@ com.jevexplore.server
   - 서명키 `JWT_SECRET`(32바이트 이상), 유효 시간 `JWT_ACCESS_TOKEN_VALIDITY`(기본 `PT1H`). dev는 Secret으로 주입
   - 서명·만료가 맞아도 요청마다 계정을 DB에서 다시 본다(`JwtUserAuthenticationConverter` → auth 도메인의 `TokenUserLookup` 구현). 비활성 계정이면 401, 권한은 토큰 클레임이 아니라 DB의 현재 `user_role`로 `ROLE_USER`/`ROLE_ADMIN`을 준다. 비활성화·역할 변경이 토큰 만료를 기다리지 않고 바로 먹게 하려는 것. USER = User1(검색), ADMIN = User2(검토·관리)
   - global은 domain을 import하지 않는다. global에서 계정 정보가 필요하면 `TokenUserLookup`처럼 global에 인터페이스를 두고 domain에서 구현한다
-  - 로그인 요청(`POST /api/auth/login`)에 붙은 Bearer 헤더는 읽지 않는다. 만료 토큰을 가진 채 다시 로그인할 때 401이 나지 않게
+  - 로그인·재발급·로그아웃 요청(`POST /api/auth/login`, `/refresh`, `/logout`)에 붙은 Bearer 헤더는 읽지 않는다. 만료 토큰을 가진 채 부를 때 401이 나지 않게
+- refresh token
+  - JWT가 아니라 랜덤 문자열. Redis에 SHA-256 해시로만 저장하고 TTL = `JWT_REFRESH_TOKEN_VALIDITY`(기본 `P14D`)
+  - `refresh_token` 쿠키로만 준다. HttpOnly, Secure, SameSite=Strict, Path=`/api/auth`. body에는 넣지 않는다
+  - 재발급마다 새 토큰으로 바꾸고 쓴 토큰은 폐기한다. 폐기된 토큰이 다시 오면 탈취로 보고 그 계정의 refresh token을 전부 폐기한다
+  - 재발급 때도 계정을 DB에서 다시 본다. 비활성 계정이면 401
+  - 로그아웃은 그 요청의 refresh token만 폐기하고 쿠키를 지운다
 - 경로 규칙은 `SecurityConfig` 한 곳에서 관리한다
-  - 토큰 없이 허용: `POST /api/auth/login`, `/actuator/health/**`, `/actuator/info`, `/error`
+  - 토큰 없이 허용: `POST /api/auth/login`, `POST /api/auth/refresh`, `POST /api/auth/logout`, `/actuator/health/**`, `/actuator/info`, `/error`
   - `/api/admin/**`은 ADMIN만. User2 전용 API는 이 경로 아래에 만든다
   - 그 외 전부 토큰 필요
 - 계정은 `identity.app_user`. 회원가입 없이 관리자가 발급한다. 비밀번호는 BCrypt(`password_hash`)로만 저장
@@ -120,8 +127,8 @@ com.jevexplore.server
 - local 테스트 계정은 `db/seed/local`(repeatable 마이그레이션, local 프로필에서만)에 둔다. 실제 계정이나 dev 계정은 여기에 넣지 않는다
 
 ### 나중에 따로 이슈로 하는 것
-공통 응답·에러 코드·전역 예외 처리(#8), refresh token(#7), Swagger, JPA/Neo4j 트랜잭션 매니저 분리(Neo4j repository를 처음 만들 때), S3·Python API 클라이언트, CI, Dockerfile
-- CI를 붙일 때: 테스트(`@SpringBootTest`)가 실제 PostgreSQL과 `.env` 값에 붙는다. CI에는 `.env`가 없으니 `JWT_SECRET`(32바이트 이상), `DB_*`, `NEO4J_*`를 환경변수로 주입하고 PostgreSQL·Neo4j 서비스 컨테이너를 띄워야 테스트가 뜬다. 시드 계정 로그인 테스트는 `db/seed/local`이 돌아야 통과하니 CI도 `SPRING_PROFILES_ACTIVE=local`로 돌리거나 그 테스트에 프로필 조건을 건다
+공통 응답·에러 코드·전역 예외 처리(#8), Swagger, JPA/Neo4j 트랜잭션 매니저 분리(Neo4j repository를 처음 만들 때), S3·Python API 클라이언트, CI, Dockerfile
+- CI를 붙일 때: 테스트(`@SpringBootTest`)가 실제 PostgreSQL과 `.env` 값에 붙는다. CI에는 `.env`가 없으니 `JWT_SECRET`(32바이트 이상), `DB_*`, `NEO4J_*`, `REDIS_*`를 환경변수로 주입하고 PostgreSQL·Neo4j·Redis 서비스 컨테이너를 띄워야 테스트가 뜬다. 시드 계정 로그인 테스트는 `db/seed/local`이 돌아야 통과하니 CI도 `SPRING_PROFILES_ACTIVE=local`로 돌리거나 그 테스트에 프로필 조건을 건다
 
 
 ## 작업 순서
