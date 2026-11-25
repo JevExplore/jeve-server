@@ -3,7 +3,7 @@
 엔티티 정규화 Agent와 관계형 인재 지식 그래프 백엔드
 
 ## Stack
-Java 21, Spring Boot 4.1, PostgreSQL 18, Neo4j 5, Flyway
+Java 21, Spring Boot 4.1, PostgreSQL 18, Neo4j 5, Redis 7, Flyway
 
 ## 로컬 실행
 ```bash
@@ -24,11 +24,14 @@ export JAVA_HOME=$(/usr/libexec/java_home -v 21)   # macOS
 ```
 
 ## 로그인 (로컬)
-- `.env`를 예전에 만들었다면 `.env.example`의 `JWT_SECRET`, `JWT_ACCESS_TOKEN_VALIDITY`를 `.env`에 추가해야 실행됨. 없으면 서버가 안 뜸
+- `.env`를 예전에 만들었다면 `.env.example`의 `JWT_*`, `REDIS_*`를 `.env`에 추가해야 실행됨. 없으면 서버가 안 뜸
 - local 프로필에서는 테스트 계정이 자동으로 들어감 (`user` / `admin`, 비밀번호 둘 다 `jeve1234!`)
 - `POST /api/auth/login`, 토큰 없이 호출 가능. 응답 `{accessToken, expiresIn, role, displayName}`, 실패하면 401
+- 로그인 응답에 `refresh_token` 쿠키(HttpOnly, 14일)가 같이 내려감. 프론트는 `/api/auth/*` 호출에 `credentials: 'include'` 필요
 - 나머지 API는 `Authorization: Bearer <accessToken>` 헤더 필요. `/api/admin/**`은 ADMIN 계정만
-- access token만 있고 refresh token은 아직 없음 (#7). 만료(기본 1시간)되면 다시 로그인
+- access token 만료(기본 1시간)되면 `POST /api/auth/refresh`로 재발급. 응답은 로그인과 같고 refresh token 쿠키도 새로 바뀜. 401이면 다시 로그인
+  - 쓴 refresh token은 바로 폐기됨. 여러 탭에서 동시에 refresh를 부르면 하나만 성공하고 나머지는 탈취로 처리돼서 전부 로그아웃되니 프론트에서 refresh 호출은 한 번만 나가게 묶어야 함
+- `POST /api/auth/logout`: refresh token 폐기, 쿠키 삭제. 응답 204
 
 ```bash
 curl -X POST localhost:8080/api/auth/login \
