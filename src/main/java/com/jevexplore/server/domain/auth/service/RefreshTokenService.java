@@ -56,6 +56,13 @@ public class RefreshTokenService {
         return Optional.empty();
     }
 
+    /** 로그아웃. 이미 없는 토큰이어도 그냥 넘어감 */
+    public void revoke(String token) {
+        if (token != null && !token.isBlank()) {
+            refreshTokenRepository.delete(hash(token));
+        }
+    }
+
     private String hash(String token) {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8));

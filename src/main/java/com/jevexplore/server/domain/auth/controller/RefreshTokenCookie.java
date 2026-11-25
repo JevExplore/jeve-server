@@ -22,6 +22,11 @@ public class RefreshTokenCookie {
         return base(refreshToken).maxAge(jwtProperties.refreshTokenValidity()).build();
     }
 
+    /** 브라우저에 남은 쿠키를 지우는 용도 (Max-Age=0) */
+    public ResponseCookie expire() {
+        return base("").maxAge(0).build();
+    }
+
     private ResponseCookie.ResponseCookieBuilder base(String value) {
         return ResponseCookie.from(NAME, value)
                 .httpOnly(true)
