@@ -1,0 +1,57 @@
+package com.jevexplore.server.domain.auth.repository;
+
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.stereotype.Repository;
+
+import java.time.Duration;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * refresh token은 원문 말고 SHA-256 해시로만 Redis에 저장.
+ * - auth:refresh:{hash}      → userId (TTL = 만료시간)
+ * - auth:refresh-used:{hash} → userId. 교체되고 폐기된 토큰. 다시 들어오면 탈취로 봄
+ * - auth:refresh-user:{userId} → 그 계정의 살아있는 토큰 해시 Set. 전부 폐기할 때 씀
+ */
+@Repository
+@RequiredArgsConstructor
+public class RefreshTokenRepository {
+
+    private static final String TOKEN_KEY = "auth:refresh:";
+    private static final String USED_KEY = "auth:refresh-used:";
+    private static final String USER_KEY = "auth:refresh-user:";
+
+    private final StringRedisTemplate redisTemplate;
+
+    public void save(String tokenHash, UUID userId, Duration ttl) {
+        redisTemplate.opsForValue().set(TOKEN_KEY + tokenHash, userId.toString(), ttl);
+        redisTemplate.opsForSet().add(USER_KEY + userId, tokenHash);
+        redisTemplate.expire(USER_KEY + userId, ttl);
+    }
+
+    /** 조회와 삭제를 GETDEL 한 번에 함. 같은 토큰으로 동시에 두 번 와도 한 쪽만 userId를 받음 */
+    public Optional<UUID> delete(String tokenHash) {
+        Optional<UUID> userId = Optional.ofNullable(redisTemplate.opsForValue().getAndDelete(TOKEN_KEY + tokenHash))
+                .map(UUID::fromString);
+        userId.ifPresent(id -> redisTemplate.opsForSet().remove(USER_KEY + id, tokenHash));
+        return userId;
+    }
+
+    public void markUsed(String tokenHash, UUID userId, Duration ttl) {
+        redisTemplate.opsForValue().set(USED_KEY + tokenHash, userId.toString(), ttl);
+    }
+
+    public Optional<UUID> findUsedTokenOwner(String tokenHash) {
+        return Optional.ofNullable(redisTemplate.opsForValue().get(USED_KEY + tokenHash)).map(UUID::fromString);
+    }
+
+    public void deleteAllByUserId(UUID userId) {
+        Set<String> hashes = redisTemplate.opsForSet().members(USER_KEY + userId);
+        if (hashes != null && !hashes.isEmpty()) {
+            redisTemplate.delete(hashes.stream().map(hash -> TOKEN_KEY + hash).toList());
+        }
+        redisTemplate.delete(USER_KEY + userId);
+    }
+}
