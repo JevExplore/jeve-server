@@ -34,7 +34,7 @@ services:
       start_period: 30s
 
   redis:
-    image: redis:7.4
+    image: redis:7.2   # dev(p2-3 Namespace)와 같은 버전
     container_name: jeve-redis
     ports:
       - "127.0.0.1:6379:6379"
