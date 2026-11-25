@@ -12,6 +12,7 @@ import org.springframework.security.oauth2.server.resource.web.BearerTokenResolv
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
@@ -22,8 +23,10 @@ import java.util.List;
 @Configuration
 public class SecurityConfig {
 
-    private static final RequestMatcher LOGIN = PathPatternRequestMatcher.withDefaults()
-            .matcher(HttpMethod.POST, "/api/auth/login");
+    /** access token 없이(또는 만료된 채로) 부르는 인증 API */
+    private static final RequestMatcher AUTH_PUBLIC = new OrRequestMatcher(
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/auth/login"),
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/auth/refresh"));
 
     @Value("${app.cors.allowed-origins}")
     private List<String> allowedOrigins;
@@ -38,7 +41,7 @@ public class SecurityConfig {
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(LOGIN).permitAll()
+                        .requestMatchers(AUTH_PUBLIC).permitAll()
                         .requestMatchers("/actuator/health/**", "/actuator/info", "/error").permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
@@ -63,11 +66,11 @@ public class SecurityConfig {
     }
 
     /**
-     * 로그인 요청에 붙은 Bearer 헤더는 읽지 않음.
-     * 만료된 토큰을 가진 채로 다시 로그인할 때, 토큰 검사에 걸려 비밀번호가 맞아도 401이 나는 걸 막음
+     * 로그인·재발급 요청에 붙은 Bearer 헤더는 읽지 않음.
+     * 만료된 access token을 가진 채로 부를 때, 토큰 검사에 걸려 401이 나는 걸 막음
      */
     private BearerTokenResolver bearerTokenResolver() {
         DefaultBearerTokenResolver delegate = new DefaultBearerTokenResolver();
-        return request -> LOGIN.matches(request) ? null : delegate.resolve(request);
+        return request -> AUTH_PUBLIC.matches(request) ? null : delegate.resolve(request);
     }
 }

@@ -32,3 +32,4 @@ app:
   jwt:
     secret: ${JWT_SECRET}                                   # HS256, 32바이트 이상
     access-token-validity: ${JWT_ACCESS_TOKEN_VALIDITY:PT1H}
+    refresh-token-validity: ${JWT_REFRESH_TOKEN_VALIDITY:P14D}

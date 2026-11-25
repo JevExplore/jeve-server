@@ -1,0 +1,32 @@
+package com.jevexplore.server.domain.auth.controller;
+
+import com.jevexplore.server.global.security.JwtProperties;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseCookie;
+import org.springframework.stereotype.Component;
+
+/**
+ * refresh token 쿠키. JS에서 못 읽게 HttpOnly, /api/auth 아래 요청에만 붙음.
+ * SameSite=Strict라 프론트와 API가 같은 사이트(localhost끼리, 같은 상위 도메인)여야 쿠키가 감
+ */
+@Component
+@RequiredArgsConstructor
+public class RefreshTokenCookie {
+
+    public static final String NAME = "refresh_token";
+    private static final String PATH = "/api/auth";
+
+    private final JwtProperties jwtProperties;
+
+    public ResponseCookie create(String refreshToken) {
+        return base(refreshToken).maxAge(jwtProperties.refreshTokenValidity()).build();
+    }
+
+    private ResponseCookie.ResponseCookieBuilder base(String value) {
+        return ResponseCookie.from(NAME, value)
+                .httpOnly(true)
+                .secure(true)
+                .sameSite("Strict")
+                .path(PATH);
+    }
+}

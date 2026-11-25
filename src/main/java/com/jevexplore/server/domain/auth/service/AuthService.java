@@ -2,6 +2,7 @@ package com.jevexplore.server.domain.auth.service;
 
 import com.jevexplore.server.domain.auth.dto.LoginRequest;
 import com.jevexplore.server.domain.auth.dto.LoginResponse;
+import com.jevexplore.server.domain.auth.dto.LoginResult;
 import com.jevexplore.server.domain.auth.entity.AppUser;
 import com.jevexplore.server.domain.auth.repository.AppUserRepository;
 import com.jevexplore.server.global.security.JwtProvider;
@@ -22,18 +23,21 @@ public class AuthService {
     private final AppUserRepository appUserRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtProvider jwtProvider;
+    private final RefreshTokenService refreshTokenService;
     /** 없는 아이디일 때도 BCrypt 비교를 한 번 돌리려고 쓰는 해시. 응답 시간으로 아이디 존재 여부가 드러나지 않게 함 */
     private final String dummyPasswordHash;
 
-    public AuthService(AppUserRepository appUserRepository, PasswordEncoder passwordEncoder, JwtProvider jwtProvider) {
+    public AuthService(AppUserRepository appUserRepository, PasswordEncoder passwordEncoder, JwtProvider jwtProvider,
+                       RefreshTokenService refreshTokenService) {
         this.appUserRepository = appUserRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtProvider = jwtProvider;
+        this.refreshTokenService = refreshTokenService;
         this.dummyPasswordHash = passwordEncoder.encode("dummy-password-for-timing");
     }
 
     // @Transactional 안 붙임. 조회는 repository 기본 트랜잭션에서 끝나고, BCrypt 비교 동안 DB 커넥션을 잡고 있지 않게 함
-    public LoginResponse login(LoginRequest request) {
+    public LoginResult login(LoginRequest request) {
         Optional<AppUser> found = appUserRepository.findByLoginId(request.loginId().trim());
 
         // 72바이트 넘는 비밀번호는 저장될 수 없으니 무조건 실패. 비교는 빈 값으로 한 번 돌려서 시간만 맞춤
@@ -49,11 +53,26 @@ public class AuthService {
                 .filter(u -> passwordMatches && u.isActive())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "아이디 또는 비밀번호가 올바르지 않습니다."));
 
-        return new LoginResponse(
+        return issueTokens(user);
+    }
+
+    /** refresh token은 한 번 쓰면 폐기되고 새로 발급됨. 그 사이 비활성화된 계정이면 401 */
+    public LoginResult refresh(String refreshToken) {
+        AppUser user = refreshTokenService.consume(refreshToken)
+                .flatMap(appUserRepository::findById)
+                .filter(AppUser::isActive)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "다시 로그인해 주세요."));
+
+        return issueTokens(user);
+    }
+
+    private LoginResult issueTokens(AppUser user) {
+        LoginResponse response = new LoginResponse(
                 jwtProvider.createAccessToken(user.getUserId(), user.getUserRole().name()),
                 jwtProvider.accessTokenValiditySeconds(),
                 user.getUserRole(),
                 user.getDisplayName()
         );
+        return new LoginResult(response, refreshTokenService.issue(user.getUserId()));
     }
 }
