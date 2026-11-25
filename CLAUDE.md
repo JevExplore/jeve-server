@@ -112,6 +112,7 @@ com.jevexplore.server
   - dev Redis는 p2-3 Namespace 단일 인스턴스, `noeviction`(maxmemory 200mb). 메모리가 차면 쓰기가 실패해서 로그인도 막히니 Redis 키에는 예외 없이 TTL을 건다
   - `refresh_token` 쿠키로만 준다. HttpOnly, Secure, SameSite=Strict, Path=`/api/auth`. body에는 넣지 않는다
   - 재발급마다 새 토큰으로 바꾸고 쓴 토큰은 폐기한다. 폐기된 토큰이 다시 오면 탈취로 보고 그 계정의 refresh token을 전부 폐기한다
+  - 단, 교체 후 10초 안에 다시 온 건 401만 준다. 응답이 유실돼서 프론트가 같은 토큰으로 다시 부르는 경우까지 전체 폐기하지 않게
   - 재발급 때도 계정을 DB에서 다시 본다. 비활성 계정이면 401
   - 로그아웃은 그 요청의 refresh token만 폐기하고 쿠키를 지운다
 - 경로 규칙은 `SecurityConfig` 한 곳에서 관리한다
