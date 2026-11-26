@@ -106,18 +106,20 @@ com.jevexplore.server
   - 서명키 `JWT_SECRET`(32바이트 이상), 유효 시간 `JWT_ACCESS_TOKEN_VALIDITY`(기본 `PT1H`). dev는 Secret으로 주입
   - 서명·만료가 맞아도 요청마다 계정을 DB에서 다시 본다(`JwtUserAuthenticationConverter` → auth 도메인의 `TokenUserLookup` 구현). 비활성 계정이면 401, 권한은 토큰 클레임이 아니라 DB의 현재 `user_role`로 `ROLE_USER`/`ROLE_ADMIN`을 준다. 비활성화·역할 변경이 토큰 만료를 기다리지 않고 바로 먹게 하려는 것. USER = User1(검색), ADMIN = User2(검토·관리)
   - global은 domain을 import하지 않는다. global에서 계정 정보가 필요하면 `TokenUserLookup`처럼 global에 인터페이스를 두고 domain에서 구현한다
-  - 로그인·재발급·로그아웃 요청(`POST /api/auth/login`, `/refresh`, `/logout`)에 붙은 Bearer 헤더는 읽지 않는다. 만료 토큰을 가진 채 부를 때 401이 나지 않게
+  - 로그인·재발급·로그아웃 요청(`POST /api/v1/auth/login`, `/refresh`, `/logout`)에 붙은 Bearer 헤더는 읽지 않는다. 만료 토큰을 가진 채 부를 때 401이 나지 않게
 - refresh token
   - JWT가 아니라 랜덤 문자열. Redis에 SHA-256 해시로만 저장하고 TTL = `JWT_REFRESH_TOKEN_VALIDITY`(기본 `P14D`)
   - dev Redis는 p2-3 Namespace 단일 인스턴스, `noeviction`(maxmemory 200mb). 메모리가 차면 쓰기가 실패해서 로그인도 막히니 Redis 키에는 예외 없이 TTL을 건다
-  - `refresh_token` 쿠키로만 준다. HttpOnly, Secure, SameSite=Strict, Path=`/api/auth`. body에는 넣지 않는다
+  - `refresh_token` 쿠키로만 준다. HttpOnly, Secure, SameSite=Strict, Path=`/api/v1/auth`. body에는 넣지 않는다
   - 재발급마다 새 토큰으로 바꾸고 쓴 토큰은 폐기한다. 폐기된 토큰이 다시 오면 탈취로 보고 그 계정의 refresh token을 전부 폐기한다
   - 단, 교체 후 10초 안에 다시 온 건 401만 준다. 응답이 유실돼서 프론트가 같은 토큰으로 다시 부르는 경우까지 전체 폐기하지 않게
   - 재발급 때도 계정을 DB에서 다시 본다. 비활성 계정이면 401
   - 로그아웃은 그 요청의 refresh token만 폐기하고 쿠키를 지운다
+  - 실패 code: 로그인 `AUTH4001`(아이디 없음·비번 틀림·비활성 모두 같음), 재발급 `AUTH4002`, 토큰 없음·만료·서명 오류·비활성 `AUTH4003`, 권한 없음 `AUTH4004`. 프론트는 `AUTH4003`이면 refresh 한 번 시도, `AUTH4002`면 로그아웃
 - 경로 규칙은 `SecurityConfig` 한 곳에서 관리한다
-  - 토큰 없이 허용: `POST /api/auth/login`, `POST /api/auth/refresh`, `POST /api/auth/logout`, `/actuator/health/**`, `/actuator/info`, `/error`
-  - `/api/admin/**`은 ADMIN만. User2 전용 API는 이 경로 아래에 만든다
+  - 토큰 없이 허용: `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout`, `/actuator/health/**`, `/actuator/info`, `/error`
+  - Swagger(`/swagger-ui.html`, `/swagger-ui/**`, `/v3/api-docs/**`)도 토큰 없이 허용. `SWAGGER_ENABLED=true`일 때만 열리고 아니면 404. local은 `.env.example`에서 켜고 dev는 기본 꺼짐
+  - `/api/v1/admin/**`은 ADMIN만. User2 전용 API는 이 경로 아래에 만든다
   - 그 외 전부 토큰 필요
 - 계정은 `identity.app_user`. 회원가입 없이 관리자가 발급한다. 비밀번호는 BCrypt(`password_hash`)로만 저장
 - 계정을 지우지 않고 `is_active = false`로 막는다. 검토 이력(`assignee_id`, `actor_id`, `approved_by`)이 계정을 가리키기 때문
@@ -129,7 +131,7 @@ com.jevexplore.server
 - local 테스트 계정은 `db/seed/local`(repeatable 마이그레이션, local 프로필에서만)에 둔다. 실제 계정이나 dev 계정은 여기에 넣지 않는다
 
 ### 나중에 따로 이슈로 하는 것
-공통 응답·에러 코드·전역 예외 처리(#8), Swagger, JPA/Neo4j 트랜잭션 매니저 분리(Neo4j repository를 처음 만들 때), S3·Python API 클라이언트, CI, Dockerfile
+JPA/Neo4j 트랜잭션 매니저 분리(Neo4j repository를 처음 만들 때), S3·Python API 클라이언트, CI, Dockerfile
 - CI를 붙일 때: 테스트(`@SpringBootTest`)가 실제 PostgreSQL과 `.env` 값에 붙는다. CI에는 `.env`가 없으니 `JWT_SECRET`(32바이트 이상), `DB_*`, `NEO4J_*`, `REDIS_*`를 환경변수로 주입하고 PostgreSQL·Neo4j·Redis 서비스 컨테이너를 띄워야 테스트가 뜬다. 시드 계정 로그인 테스트는 `db/seed/local`이 돌아야 통과하니 CI도 `SPRING_PROFILES_ACTIVE=local`로 돌리거나 그 테스트에 프로필 조건을 건다
 
 
@@ -218,7 +220,7 @@ gh pr create --base develop --title "[Feat] 프로필 항목 추출 API" --body-
 ### 작업 내용
 
 - [ ] 추출 결과 DTO 정의 (ExtractedProfileItem)
-- [ ] POST /api/profiles/extract
+- [ ] POST /api/v1/profiles/extract
 - [ ] 가상 프로필 5개로 테스트
 ```
 
@@ -321,7 +323,16 @@ AI가 쓴 티가 나면 안 된다.
 
 ## 코드 규칙
 
-- API 응답은 `ApiResponse`로 감싸고 예외는 `GlobalExceptionHandler`에서 처리
+- API 경로는 `/api/v1/{도메인}`으로 시작한다 (`/api/v1/auth/login`). ADMIN 전용은 `/api/v1/admin/**`
+- 컨트롤러에는 Swagger용 `@Tag(name = "한글 이름")`, API마다 `@Operation(summary = "한글 요약")`을 붙인다. 실패 code는 `description`에 적는다
+- API 응답은 `ApiResponse`(`global/response`)로 감싼다. `{isSuccess, code, message, result}` 네 필드, `result` 키는 항상 넣는다
+  - 성공: `ApiResponse.onSuccess(dto)`, code `COMMON200`. 돌려줄 데이터가 없으면 `onSuccess(null)` → `"result": null` (204 대신 200)
+  - 목록은 `result`에 배열을 바로 넣지 않고 DTO로 감싼다 (`{"documents": [...]}`). 비어 있으면 `null` 말고 `[]`
+  - 응답 필드명은 도메인을 붙인다 (`userId`, `documentId`). `id`만 쓰지 않는다
+- 에러는 `ApiException(ErrorStatus.XXX)`으로 던지고 `GlobalExceptionHandler`가 `ApiResponse.onFailure`로 바꾼다. `ResponseStatusException`은 쓰지 않는다
+  - 에러 코드는 `global/exception/ErrorStatus`에 HTTP 상태, code(도메인 + 4자리, 예: `AUTH4001`), 메시지로 추가한다
+  - Spring MVC 기본 예외(@Valid 실패, 없는 경로, 메서드 불일치)는 `COMMON400`/`COMMON404`/`COMMON405`, 처리 못 한 예외는 로그 남기고 `COMMON500`
+  - Security 필터에서 막힌 401/403은 `GlobalExceptionHandler`까지 안 오고 `ApiSecurityErrorHandler`가 `AUTH4003`/`AUTH4004`로 응답한다
 - 설정값은 `application-{local,dev}.yml` + 환경변수. 하드코딩 금지
 - 스키마 변경은 Flyway(`db/migration/V{n}__설명.sql`)로만
 - Jev 호출은 `JudgeClient` 인터페이스 뒤에 둔다. Jev 접근이 늦어지면 대체 구현으로 먼저 잇고 나중에 바꾼다

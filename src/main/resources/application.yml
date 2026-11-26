@@ -22,6 +22,10 @@ spring:
     schemas: work,final,identity   # 정규화 작업 영역 / 확정 영역 / 계정
     create-schemas: true
 
+springdoc:
+  api-docs:
+    enabled: ${SWAGGER_ENABLED:false}   # 끄면 Swagger UI도 같이 꺼짐. local은 .env에서 true, dev는 필요할 때만
+
 management:
   endpoints:
     web:

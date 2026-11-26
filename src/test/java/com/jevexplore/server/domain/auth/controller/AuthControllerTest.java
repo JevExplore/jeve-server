@@ -30,6 +30,7 @@ import java.time.Duration;
 import java.time.Instant;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -45,7 +46,7 @@ class AuthControllerTest {
     private static final String INACTIVE_LOGIN_ID = "auth-test-inactive";
     private static final String PASSWORD = "test-password";
     /** 아직 admin API가 없어서 Security를 통과하면 404 */
-    private static final String ADMIN_API = "/api/admin/anything";
+    private static final String ADMIN_API = "/api/v1/admin/anything";
 
     @Autowired
     private MockMvc mockMvc;
@@ -81,10 +82,12 @@ class AuthControllerTest {
     void 로그인_성공하면_role이_담긴_토큰을_준다() throws Exception {
         String token = JsonPath.read(login(ADMIN_LOGIN_ID, PASSWORD)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.role").value("ADMIN"))
-                .andExpect(jsonPath("$.displayName").value("인증 테스트"))
-                .andExpect(jsonPath("$.expiresIn").value(3600))
-                .andReturn().getResponse().getContentAsString(), "$.accessToken");
+                .andExpect(jsonPath("$.isSuccess").value(true))
+                .andExpect(jsonPath("$.code").value("COMMON200"))
+                .andExpect(jsonPath("$.result.role").value("ADMIN"))
+                .andExpect(jsonPath("$.result.displayName").value("인증 테스트"))
+                .andExpect(jsonPath("$.result.expiresIn").value(3600))
+                .andReturn().getResponse().getContentAsString(), "$.result.accessToken");
 
         Jwt jwt = jwtDecoder.decode(token);
         assertThat(jwt.getClaimAsString("role")).isEqualTo("ADMIN");
@@ -93,23 +96,23 @@ class AuthControllerTest {
 
     @Test
     void local_시드_계정으로_로그인된다() throws Exception {
-        login("user", "jeve1234!").andExpect(status().isOk()).andExpect(jsonPath("$.role").value("USER"));
-        login("admin", "jeve1234!").andExpect(status().isOk()).andExpect(jsonPath("$.role").value("ADMIN"));
+        login("user", "jeve1234!").andExpect(status().isOk()).andExpect(jsonPath("$.result.role").value("USER"));
+        login("admin", "jeve1234!").andExpect(status().isOk()).andExpect(jsonPath("$.result.role").value("ADMIN"));
     }
 
     @Test
     void 비밀번호가_틀리면_401() throws Exception {
-        login(ADMIN_LOGIN_ID, "wrong-password").andExpect(status().isUnauthorized());
+        expectLoginFailed(login(ADMIN_LOGIN_ID, "wrong-password"));
     }
 
     @Test
     void 없는_아이디면_401() throws Exception {
-        login("no-such-user", PASSWORD).andExpect(status().isUnauthorized());
+        expectLoginFailed(login("no-such-user", PASSWORD));
     }
 
     @Test
     void 비활성_계정이면_비밀번호가_맞아도_401() throws Exception {
-        login(INACTIVE_LOGIN_ID, PASSWORD).andExpect(status().isUnauthorized());
+        expectLoginFailed(login(INACTIVE_LOGIN_ID, PASSWORD));
     }
 
     @Test
@@ -121,13 +124,13 @@ class AuthControllerTest {
 
     @Test
     void 입력이_비었거나_100자를_넘으면_400() throws Exception {
-        login("", PASSWORD).andExpect(status().isBadRequest());
+        login("", PASSWORD).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("COMMON400"));
         login(ADMIN_LOGIN_ID, "a".repeat(101)).andExpect(status().isBadRequest());
     }
 
     @Test
     void 로그인_요청에_잘못된_토큰이_붙어_있어도_로그인된다() throws Exception {
-        mockMvc.perform(post("/api/auth/login")
+        mockMvc.perform(post("/api/v1/auth/login")
                         .header("Authorization", "Bearer expired-or-broken-token")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(loginBody(ADMIN_LOGIN_ID, PASSWORD)))
@@ -138,7 +141,7 @@ class AuthControllerTest {
 
     @Test
     void 토큰_없이_보호된_API를_부르면_401() throws Exception {
-        mockMvc.perform(get("/api/anything")).andExpect(status().isUnauthorized());
+        expectUnauthenticated(mockMvc.perform(get("/api/v1/anything")));
     }
 
     @Test
@@ -147,7 +150,7 @@ class AuthControllerTest {
                 "another-secret-key-at-least-32-bytes!!".getBytes(StandardCharsets.UTF_8), "HmacSHA256");
         String forged = encode(new NimbusJwtEncoder(new ImmutableSecret<>(otherKey)), Instant.now().plusSeconds(600));
 
-        callAdminApi(forged).andExpect(status().isUnauthorized());
+        expectUnauthenticated(callAdminApi(forged));
     }
 
     @Test
@@ -155,19 +158,31 @@ class AuthControllerTest {
         // 기본 검증기가 60초 시계 오차를 허용해서 그보다 넉넉히 과거로
         String expired = encode(jwtEncoder, Instant.now().minus(Duration.ofMinutes(5)));
 
-        callAdminApi(expired).andExpect(status().isUnauthorized());
+        expectUnauthenticated(callAdminApi(expired));
     }
 
     // ---- 권한 ----
 
     @Test
     void USER_토큰으로_admin_API를_부르면_403() throws Exception {
-        callAdminApi(loginAndGetToken(USER_LOGIN_ID)).andExpect(status().isForbidden());
+        callAdminApi(loginAndGetToken(USER_LOGIN_ID))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.isSuccess").value(false))
+                .andExpect(jsonPath("$.code").value("AUTH4004"));
     }
 
     @Test
     void ADMIN_토큰이면_admin_API_권한_검사를_통과한다() throws Exception {
-        callAdminApi(loginAndGetToken(ADMIN_LOGIN_ID)).andExpect(status().isNotFound());
+        callAdminApi(loginAndGetToken(ADMIN_LOGIN_ID))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("COMMON404"));
+    }
+
+    @Test
+    void 지원하지_않는_메서드면_405() throws Exception {
+        mockMvc.perform(get("/api/v1/auth/login").header("Authorization", "Bearer " + loginAndGetToken(ADMIN_LOGIN_ID)))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(jsonPath("$.code").value("COMMON405"));
     }
 
     @Test
@@ -176,8 +191,7 @@ class AuthControllerTest {
         user.deactivate();
         appUserRepository.flush();
 
-        mockMvc.perform(get("/api/anything").header("Authorization", "Bearer " + token))
-                .andExpect(status().isUnauthorized());
+        expectUnauthenticated(mockMvc.perform(get("/api/v1/anything").header("Authorization", "Bearer " + token)));
     }
 
     @Test
@@ -197,8 +211,25 @@ class AuthControllerTest {
 
     // ---- helpers ----
 
+    /** 아이디 없음 / 비밀번호 틀림 / 비활성 모두 같은 응답 */
+    private void expectLoginFailed(ResultActions result) throws Exception {
+        result.andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.isSuccess").value(false))
+                .andExpect(jsonPath("$.code").value("AUTH4001"))
+                .andExpect(jsonPath("$.message").value("아이디 또는 비밀번호가 올바르지 않습니다."))
+                .andExpect(jsonPath("$.result").value(nullValue()));
+    }
+
+    /** 토큰 없음 / 서명 오류 / 만료 / 비활성 계정은 Security에서 같은 401 */
+    private void expectUnauthenticated(ResultActions result) throws Exception {
+        result.andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.isSuccess").value(false))
+                .andExpect(jsonPath("$.code").value("AUTH4003"))
+                .andExpect(jsonPath("$.result").value(nullValue()));
+    }
+
     private ResultActions login(String loginId, String password) throws Exception {
-        return mockMvc.perform(post("/api/auth/login")
+        return mockMvc.perform(post("/api/v1/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(loginBody(loginId, password)));
     }
@@ -206,7 +237,7 @@ class AuthControllerTest {
     private String loginAndGetToken(String loginId) throws Exception {
         String body = login(loginId, PASSWORD).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        return JsonPath.read(body, "$.accessToken");
+        return JsonPath.read(body, "$.result.accessToken");
     }
 
     private ResultActions callAdminApi(String token) throws Exception {

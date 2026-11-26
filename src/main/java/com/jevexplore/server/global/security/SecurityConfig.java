@@ -25,16 +25,17 @@ public class SecurityConfig {
 
     /** access token 없이(또는 만료된 채로) 부르는 인증 API */
     private static final RequestMatcher AUTH_PUBLIC = new OrRequestMatcher(
-            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/auth/login"),
-            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/auth/refresh"),
-            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/auth/logout"));
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/auth/login"),
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/auth/refresh"),
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/auth/logout"));
 
     @Value("${app.cors.allowed-origins}")
     private List<String> allowedOrigins;
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http,
-                                                   JwtUserAuthenticationConverter jwtUserAuthenticationConverter) throws Exception {
+                                                   JwtUserAuthenticationConverter jwtUserAuthenticationConverter,
+                                                   ApiSecurityErrorHandler apiSecurityErrorHandler) throws Exception {
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(Customizer.withDefaults())
@@ -44,12 +45,18 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(AUTH_PUBLIC).permitAll()
                         .requestMatchers("/actuator/health/**", "/actuator/info", "/error").permitAll()
-                        .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                        // SWAGGER_ENABLED=false면 이 경로들은 404
+                        .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
+                        .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
-                // Authorization: Bearer 토큰 검증. 토큰이 없거나 틀리거나 계정이 비활성이면 401
+                // 권한 없음(403)을 ApiResponse 형식으로
+                .exceptionHandling(e -> e.accessDeniedHandler(apiSecurityErrorHandler))
+                // Authorization: Bearer 토큰 검증. 토큰이 없거나 틀리거나 만료됐거나 계정이 비활성이면 401.
+                // 여기 entry point가 토큰 없는 요청의 기본 entry point로도 등록돼서 exceptionHandling에 따로 안 넣음
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .bearerTokenResolver(bearerTokenResolver())
-                        .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtUserAuthenticationConverter)));
+                        .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtUserAuthenticationConverter))
+                        .authenticationEntryPoint(apiSecurityErrorHandler));
         return http.build();
     }
 

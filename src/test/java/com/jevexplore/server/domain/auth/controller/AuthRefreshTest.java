@@ -22,6 +22,7 @@ import java.security.MessageDigest;
 import java.util.HexFormat;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -59,7 +60,7 @@ class AuthRefreshTest {
 
     @Test
     void 로그인하면_refresh_token을_HttpOnly_쿠키로_준다() throws Exception {
-        mockMvc.perform(post("/api/auth/login")
+        mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"loginId": "%s", "password": "%s"}
@@ -68,7 +69,7 @@ class AuthRefreshTest {
                 .andExpect(cookie().httpOnly(COOKIE, true))
                 .andExpect(cookie().secure(COOKIE, true))
                 .andExpect(cookie().sameSite(COOKIE, "Strict"))
-                .andExpect(cookie().path(COOKIE, "/api/auth"))
+                .andExpect(cookie().path(COOKIE, "/api/v1/auth"))
                 .andExpect(cookie().maxAge(COOKIE, 14 * 24 * 60 * 60));
     }
 
@@ -78,9 +79,9 @@ class AuthRefreshTest {
 
         MockHttpServletResponse response = refresh(refreshToken)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.accessToken").isNotEmpty())
-                .andExpect(jsonPath("$.role").value("USER"))
-                .andExpect(jsonPath("$.displayName").value("재발급 테스트"))
+                .andExpect(jsonPath("$.result.accessToken").isNotEmpty())
+                .andExpect(jsonPath("$.result.role").value("USER"))
+                .andExpect(jsonPath("$.result.displayName").value("재발급 테스트"))
                 .andReturn().getResponse();
 
         String newRefreshToken = response.getCookie(COOKIE).getValue();
@@ -90,7 +91,9 @@ class AuthRefreshTest {
 
     @Test
     void refresh_쿠키가_없거나_모르는_값이면_401() throws Exception {
-        mockMvc.perform(post("/api/auth/refresh")).andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/auth/refresh"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("AUTH4002"));
         refresh("unknown-token").andExpect(status().isUnauthorized());
     }
 
@@ -126,7 +129,7 @@ class AuthRefreshTest {
 
     @Test
     void refresh_요청에_만료된_Bearer가_붙어_있어도_재발급된다() throws Exception {
-        mockMvc.perform(post("/api/auth/refresh")
+        mockMvc.perform(post("/api/v1/auth/refresh")
                         .header("Authorization", "Bearer expired-or-broken-token")
                         .cookie(new Cookie(COOKIE, loginAndGetRefreshToken())))
                 .andExpect(status().isOk());
@@ -136,23 +139,25 @@ class AuthRefreshTest {
     void 로그아웃하면_refresh_token이_폐기되고_쿠키가_지워진다() throws Exception {
         String refreshToken = loginAndGetRefreshToken();
 
-        mockMvc.perform(post("/api/auth/logout").cookie(new Cookie(COOKIE, refreshToken)))
-                .andExpect(status().isNoContent())
+        mockMvc.perform(post("/api/v1/auth/logout").cookie(new Cookie(COOKIE, refreshToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.isSuccess").value(true))
+                .andExpect(jsonPath("$.result").value(nullValue()))
                 .andExpect(cookie().maxAge(COOKIE, 0))
-                .andExpect(cookie().path(COOKIE, "/api/auth"));
+                .andExpect(cookie().path(COOKIE, "/api/v1/auth"));
 
         refresh(refreshToken).andExpect(status().isUnauthorized());
     }
 
     @Test
-    void 쿠키_없이_로그아웃해도_204() throws Exception {
-        mockMvc.perform(post("/api/auth/logout")).andExpect(status().isNoContent());
+    void 쿠키_없이_로그아웃해도_200() throws Exception {
+        mockMvc.perform(post("/api/v1/auth/logout")).andExpect(status().isOk());
     }
 
     // ---- helpers ----
 
     private String loginAndGetRefreshToken() throws Exception {
-        MockHttpServletResponse response = mockMvc.perform(post("/api/auth/login")
+        MockHttpServletResponse response = mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"loginId": "%s", "password": "%s"}
@@ -163,7 +168,7 @@ class AuthRefreshTest {
     }
 
     private ResultActions refresh(String refreshToken) throws Exception {
-        return mockMvc.perform(post("/api/auth/refresh").cookie(new Cookie(COOKIE, refreshToken)));
+        return mockMvc.perform(post("/api/v1/auth/refresh").cookie(new Cookie(COOKIE, refreshToken)));
     }
 
     private String sha256(String value) throws Exception {
