@@ -28,7 +28,7 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-validation'
 	implementation 'org.springframework.boot:spring-boot-starter-webmvc'
 	implementation 'org.flywaydb:flyway-database-postgresql'
-	implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.0'   // Boot 4.1.2 기반 버전
+	implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.0'   // 3.2.1은 Boot 4.2.0 기반이라 Boot 4.1에 맞는 3.2.0 사용
 	compileOnly 'org.projectlombok:lombok'
 	runtimeOnly 'org.postgresql:postgresql'
 	annotationProcessor 'org.projectlombok:lombok'
