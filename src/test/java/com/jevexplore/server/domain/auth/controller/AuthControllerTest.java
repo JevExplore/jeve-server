@@ -81,10 +81,12 @@ class AuthControllerTest {
     void 로그인_성공하면_role이_담긴_토큰을_준다() throws Exception {
         String token = JsonPath.read(login(ADMIN_LOGIN_ID, PASSWORD)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.role").value("ADMIN"))
-                .andExpect(jsonPath("$.displayName").value("인증 테스트"))
-                .andExpect(jsonPath("$.expiresIn").value(3600))
-                .andReturn().getResponse().getContentAsString(), "$.accessToken");
+                .andExpect(jsonPath("$.isSuccess").value(true))
+                .andExpect(jsonPath("$.code").value("COMMON200"))
+                .andExpect(jsonPath("$.result.role").value("ADMIN"))
+                .andExpect(jsonPath("$.result.displayName").value("인증 테스트"))
+                .andExpect(jsonPath("$.result.expiresIn").value(3600))
+                .andReturn().getResponse().getContentAsString(), "$.result.accessToken");
 
         Jwt jwt = jwtDecoder.decode(token);
         assertThat(jwt.getClaimAsString("role")).isEqualTo("ADMIN");
@@ -93,8 +95,8 @@ class AuthControllerTest {
 
     @Test
     void local_시드_계정으로_로그인된다() throws Exception {
-        login("user", "jeve1234!").andExpect(status().isOk()).andExpect(jsonPath("$.role").value("USER"));
-        login("admin", "jeve1234!").andExpect(status().isOk()).andExpect(jsonPath("$.role").value("ADMIN"));
+        login("user", "jeve1234!").andExpect(status().isOk()).andExpect(jsonPath("$.result.role").value("USER"));
+        login("admin", "jeve1234!").andExpect(status().isOk()).andExpect(jsonPath("$.result.role").value("ADMIN"));
     }
 
     @Test
@@ -232,7 +234,7 @@ class AuthControllerTest {
     private String loginAndGetToken(String loginId) throws Exception {
         String body = login(loginId, PASSWORD).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        return JsonPath.read(body, "$.accessToken");
+        return JsonPath.read(body, "$.result.accessToken");
     }
 
     private ResultActions callAdminApi(String token) throws Exception {
