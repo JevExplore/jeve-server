@@ -5,7 +5,9 @@ import com.jevexplore.server.domain.auth.dto.LoginResponse;
 import com.jevexplore.server.domain.auth.dto.LoginResult;
 import com.jevexplore.server.domain.auth.service.AuthService;
 import com.jevexplore.server.global.response.ApiResponse;
+import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
@@ -17,6 +19,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /** 여기 API는 전부 토큰 없이 호출해서 Swagger 전역 Bearer 요구를 뺌 (자물쇠 표시 안 함) */
+@Tag(name = "인증", description = "로그인, 토큰 재발급, 로그아웃")
 @SecurityRequirements
 @RestController
 @RequestMapping("/api/v1/auth")
@@ -26,19 +29,20 @@ public class AuthController {
     private final AuthService authService;
     private final RefreshTokenCookie refreshTokenCookie;
 
+    @Operation(summary = "로그인", description = "성공하면 refresh_token 쿠키(HttpOnly)도 같이 내려감. 실패하면 401 AUTH4001")
     @PostMapping("/login")
     public ResponseEntity<ApiResponse<LoginResponse>> login(@Valid @RequestBody LoginRequest request) {
         return withRefreshCookie(authService.login(request));
     }
 
-    /** 쿠키가 없거나 만료·폐기된 토큰이면 401 AUTH4002 */
+    @Operation(summary = "토큰 재발급", description = "refresh_token 쿠키로 access token 재발급. refresh token도 새로 바뀜. 쿠키가 없거나 만료·폐기됐으면 401 AUTH4002")
     @PostMapping("/refresh")
     public ResponseEntity<ApiResponse<LoginResponse>> refresh(
             @CookieValue(name = RefreshTokenCookie.NAME, required = false) String refreshToken) {
         return withRefreshCookie(authService.refresh(refreshToken));
     }
 
-    /** access token이 만료됐어도 로그아웃은 되게 토큰 없이 허용. result는 null */
+    @Operation(summary = "로그아웃", description = "refresh token 폐기하고 쿠키 삭제. access token이 만료됐어도 호출 가능. result는 null")
     @PostMapping("/logout")
     public ResponseEntity<ApiResponse<Void>> logout(
             @CookieValue(name = RefreshTokenCookie.NAME, required = false) String refreshToken) {
