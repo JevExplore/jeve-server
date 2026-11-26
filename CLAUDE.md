@@ -6,7 +6,7 @@ Jev 결정 모델로 엔티티를 정규화하고, 그 결과로 인재 지식 �
 ## 프로젝트 정보
 
 - Java 21 / Spring Boot 4.1 / Gradle
-- PostgreSQL 18 (AWS RDS): `work`(정규화 작업 영역), `final`(확정 영역) 스키마
+- PostgreSQL 18 (AWS RDS): `work`(정규화 작업 영역), `final`(확정 영역), `identity`(로그인 계정) 스키마
 - Neo4j: 사람-프로젝트-고객사-기술 관계
 - Redis: refresh token 저장
 - S3: 원본 프로필
@@ -23,7 +23,7 @@ Jev 결정 모델로 엔티티를 정규화하고, 그 결과로 인재 지식 �
 ### 완료 기준
 - `docker compose up -d --wait` → `./gradlew clean build` → `./gradlew bootRun` 이 순서로 에러 없이 뜬다
 - `curl localhost:8080/actuator/health` 가 `{"status":"UP"}`
-- PostgreSQL에 `work`, `final` 스키마가 생겨 있다
+- PostgreSQL에 `work`, `final`, `identity` 스키마가 생겨 있다
 
 ### 프로젝트 생성 값
 | 항목 | 값 |
@@ -81,7 +81,7 @@ com.jevexplore.server
 - `application-local.yml`: 로컬 docker DB
 - `application-dev.yml`: EKS + RDS. 값은 전부 환경변수(Secret)로만
 - JPA `ddl-auto: validate`, `open-in-view: false`
-- Flyway `schemas: work,final`, `create-schemas: true`. 테이블은 `src/main/resources/db/migration/V{n}__설명.sql`
+- Flyway `schemas: work,final,identity`, `create-schemas: true`. 테이블은 `src/main/resources/db/migration/V{n}__설명.sql`
 - Actuator는 `health`, `info`만 노출, `health.probes.enabled: true`
 - 값이 바뀌는 건 전부 `${ENV_NAME}`으로. 하드코딩 금지
 
