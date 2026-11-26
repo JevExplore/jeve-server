@@ -37,12 +37,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Transactional
 class SearchControllerTest {
 
+    private static final String INTERNAL_TOKEN = "test-internal-token";
     private static final FakeAgent agent = FakeAgent.start();
 
     @DynamicPropertySource
     static void agentProperties(DynamicPropertyRegistry registry) {
         registry.add("app.search-agent.base-url", agent::baseUrl);
         registry.add("app.search-agent.read-timeout", () -> "1s");
+        registry.add("app.search-agent.internal-token", () -> INTERNAL_TOKEN);
     }
 
     @AfterAll
@@ -93,6 +95,7 @@ class SearchControllerTest {
                 .andExpect(jsonPath("$.result.questions").doesNotExist());
 
         assertThat(agent.lastPath()).isEqualTo("/search/questions");
+        assertThat(agent.lastInternalToken()).isEqualTo(INTERNAL_TOKEN);
         assertThat(agent.lastBody())
                 .contains("\"question\":\"금융 프로젝트를 가장 오래 한 사람 3명\"")
                 .contains("\"previous_session_id\":null")
@@ -228,6 +231,7 @@ class SearchControllerTest {
         private volatile long delayMillis;
         private volatile String lastPath;
         private volatile String lastBody;
+        private volatile String lastInternalToken;
 
         private FakeAgent(HttpServer server) {
             this.server = server;
@@ -239,6 +243,7 @@ class SearchControllerTest {
                 FakeAgent agent = new FakeAgent(server);
                 server.createContext("/", exchange -> {
                     agent.lastPath = exchange.getRequestURI().getPath();
+                    agent.lastInternalToken = exchange.getRequestHeaders().getFirst("X-Internal-Token");
                     agent.lastBody = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
                     sleep(agent.delayMillis);
                     byte[] bytes = agent.responseBody.getBytes(StandardCharsets.UTF_8);
@@ -267,6 +272,7 @@ class SearchControllerTest {
             respond(200, "{}");
             lastPath = null;
             lastBody = null;
+            lastInternalToken = null;
         }
 
         void respond(int status, String body) {
@@ -285,6 +291,10 @@ class SearchControllerTest {
 
         String lastBody() {
             return lastBody;
+        }
+
+        String lastInternalToken() {
+            return lastInternalToken;
         }
 
         void stop() {

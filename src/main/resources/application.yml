@@ -45,5 +45,6 @@ app:
     refresh-token-validity: ${JWT_REFRESH_TOKEN_VALIDITY:P14D}
   search-agent:
     base-url: ${SEARCH_AGENT_BASE_URL:}                  # 검색 에이전트(FastAPI) 내부 주소. 비어 있으면 검색 API만 COMMON500
+    internal-token: ${INTERNAL_API_TOKEN:}              # X-Internal-Token 헤더로 보냄. dev는 app-secrets, 로컬은 비워 둠
     connect-timeout: 2s
     read-timeout: ${SEARCH_AGENT_READ_TIMEOUT:65s}      # 에이전트가 55초에 끊어 주니 그보다 길게
