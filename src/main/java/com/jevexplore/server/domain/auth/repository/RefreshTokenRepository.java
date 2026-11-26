@@ -34,7 +34,7 @@ public class RefreshTokenRepository {
     }
 
     /** 조회와 삭제를 GETDEL 한 번에 함. 같은 토큰으로 동시에 두 번 와도 한 쪽만 userId를 받음 */
-    public Optional<UUID> delete(String tokenHash) {
+    public Optional<UUID> getAndDelete(String tokenHash) {
         Optional<UUID> userId = Optional.ofNullable(redisTemplate.opsForValue().getAndDelete(TOKEN_KEY + tokenHash))
                 .map(UUID::fromString);
         userId.ifPresent(id -> redisTemplate.opsForSet().remove(USER_KEY + id, tokenHash));
