@@ -206,6 +206,24 @@ class SearchControllerTest {
         assertThat(agent.lastPath()).isNull();
     }
 
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "{\"q1\": null}",
+            "{\"q1\": []}",
+            "{\"q1\": [null]}",
+            "{\"q1\": [-1]}"
+    })
+    void 답_번호가_비었거나_음수면_에이전트를_부르지_않고_400(String answers) throws Exception {
+        mockMvc.perform(post("/api/v1/search/answers")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"sessionId\": \"s-1\", \"answers\": " + answers + "}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("COMMON400"));
+
+        assertThat(agent.lastPath()).isNull();
+    }
+
     @Test
     void 토큰이_없으면_401() throws Exception {
         mockMvc.perform(post("/api/v1/search/questions")
