@@ -5,6 +5,7 @@ import com.jevexplore.server.domain.auth.dto.LoginResponse;
 import com.jevexplore.server.domain.auth.dto.LoginResult;
 import com.jevexplore.server.domain.auth.service.AuthService;
 import com.jevexplore.server.global.response.ApiResponse;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
@@ -15,6 +16,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+/** 여기 API는 전부 토큰 없이 호출해서 Swagger 전역 Bearer 요구를 뺌 (자물쇠 표시 안 함) */
+@SecurityRequirements
 @RestController
 @RequestMapping("/api/v1/auth")
 @RequiredArgsConstructor
