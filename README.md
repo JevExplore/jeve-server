@@ -17,6 +17,11 @@ docker compose up -d --wait  # DB가 준비될 때까지 기다림
 
 헬스체크: http://localhost:8080/actuator/health
 
+Swagger UI: http://localhost:8080/swagger-ui/index.html
+
+- `.env`에 `SWAGGER_ENABLED=true`일 때만 열림. 예전에 만든 `.env`면 이 줄 추가
+- 로그인 API로 받은 `accessToken`을 우측 상단 Authorize에 넣으면 나머지 API도 바로 호출됨
+
 - `JAVA_HOME is set to an invalid directory` 에러가 나면 JDK 21 경로로 다시 지정
 
 ```bash
