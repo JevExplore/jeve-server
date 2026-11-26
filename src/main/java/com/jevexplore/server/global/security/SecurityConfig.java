@@ -34,7 +34,8 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http,
-                                                   JwtUserAuthenticationConverter jwtUserAuthenticationConverter) throws Exception {
+                                                   JwtUserAuthenticationConverter jwtUserAuthenticationConverter,
+                                                   ApiSecurityErrorHandler apiSecurityErrorHandler) throws Exception {
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(Customizer.withDefaults())
@@ -46,10 +47,16 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/health/**", "/actuator/info", "/error").permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
-                // Authorization: Bearer 토큰 검증. 토큰이 없거나 틀리거나 계정이 비활성이면 401
+                // 토큰 없이 보호된 API 호출(401), 권한 없음(403)을 ApiResponse 형식으로
+                .exceptionHandling(e -> e
+                        .authenticationEntryPoint(apiSecurityErrorHandler)
+                        .accessDeniedHandler(apiSecurityErrorHandler))
+                // Authorization: Bearer 토큰 검증. 토큰이 틀리거나 만료됐거나 계정이 비활성이면 401
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .bearerTokenResolver(bearerTokenResolver())
-                        .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtUserAuthenticationConverter)));
+                        .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtUserAuthenticationConverter))
+                        .authenticationEntryPoint(apiSecurityErrorHandler)
+                        .accessDeniedHandler(apiSecurityErrorHandler));
         return http.build();
     }
 

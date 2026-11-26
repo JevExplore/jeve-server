@@ -138,7 +138,7 @@ class AuthControllerTest {
 
     @Test
     void 토큰_없이_보호된_API를_부르면_401() throws Exception {
-        mockMvc.perform(get("/api/anything")).andExpect(status().isUnauthorized());
+        expectUnauthenticated(mockMvc.perform(get("/api/anything")));
     }
 
     @Test
@@ -147,7 +147,7 @@ class AuthControllerTest {
                 "another-secret-key-at-least-32-bytes!!".getBytes(StandardCharsets.UTF_8), "HmacSHA256");
         String forged = encode(new NimbusJwtEncoder(new ImmutableSecret<>(otherKey)), Instant.now().plusSeconds(600));
 
-        callAdminApi(forged).andExpect(status().isUnauthorized());
+        expectUnauthenticated(callAdminApi(forged));
     }
 
     @Test
@@ -155,14 +155,17 @@ class AuthControllerTest {
         // 기본 검증기가 60초 시계 오차를 허용해서 그보다 넉넉히 과거로
         String expired = encode(jwtEncoder, Instant.now().minus(Duration.ofMinutes(5)));
 
-        callAdminApi(expired).andExpect(status().isUnauthorized());
+        expectUnauthenticated(callAdminApi(expired));
     }
 
     // ---- 권한 ----
 
     @Test
     void USER_토큰으로_admin_API를_부르면_403() throws Exception {
-        callAdminApi(loginAndGetToken(USER_LOGIN_ID)).andExpect(status().isForbidden());
+        callAdminApi(loginAndGetToken(USER_LOGIN_ID))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.isSuccess").value(false))
+                .andExpect(jsonPath("$.code").value("AUTH4004"));
     }
 
     @Test
@@ -185,8 +188,7 @@ class AuthControllerTest {
         user.deactivate();
         appUserRepository.flush();
 
-        mockMvc.perform(get("/api/anything").header("Authorization", "Bearer " + token))
-                .andExpect(status().isUnauthorized());
+        expectUnauthenticated(mockMvc.perform(get("/api/anything").header("Authorization", "Bearer " + token)));
     }
 
     @Test
@@ -212,6 +214,13 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.isSuccess").value(false))
                 .andExpect(jsonPath("$.code").value("AUTH4001"))
                 .andExpect(jsonPath("$.message").value("아이디 또는 비밀번호가 올바르지 않습니다."));
+    }
+
+    /** 토큰 없음 / 서명 오류 / 만료 / 비활성 계정은 Security에서 같은 401 */
+    private void expectUnauthenticated(ResultActions result) throws Exception {
+        result.andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.isSuccess").value(false))
+                .andExpect(jsonPath("$.code").value("AUTH4003"));
     }
 
     private ResultActions login(String loginId, String password) throws Exception {
