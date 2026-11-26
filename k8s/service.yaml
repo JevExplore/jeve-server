@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: jeve-server
+  namespace: p2-3
+  labels:
+    app: jeve-server
+spec:
+  type: ClusterIP
+  selector:
+    app: jeve-server
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080

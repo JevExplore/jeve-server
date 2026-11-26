@@ -1,0 +1,43 @@
+name: deploy
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: ap-northeast-2
+  EKS_CLUSTER: skala-pg
+  K8S_NAMESPACE: p2-3
+  ECR_REPO: teams/p2-3/app
+  SERVICE_NAME: server
+  DEPLOYMENT_NAME: jeve-server
+
+jobs:
+  deploy:
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::881490135253:role/gha-p2-3
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@v2
+        id: ecr
+      - name: Build & push linux/amd64 image to ECR
+        run: |
+          IMAGE="${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPO }}:${{ env.SERVICE_NAME }}-${{ github.sha }}"
+          docker build --platform linux/amd64 -t "$IMAGE" .
+          docker push "$IMAGE"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+      - name: Deploy to EKS (skala-pg / p2-3)
+        run: |
+          aws eks update-kubeconfig --name "${{ env.EKS_CLUSTER }}" --region "${{ env.AWS_REGION }}"
+          kubectl -n "${{ env.K8S_NAMESPACE }}" apply -f k8s/configmap.yaml
+          kubectl -n "${{ env.K8S_NAMESPACE }}" apply -f k8s/service.yaml
+          kubectl -n "${{ env.K8S_NAMESPACE }}" apply -f k8s/ingress.yaml
+          sed "s|__IMAGE__|${IMAGE}|g" k8s/deployment.yaml | kubectl -n "${{ env.K8S_NAMESPACE }}" apply -f -
+          kubectl -n "${{ env.K8S_NAMESPACE }}" rollout status "deployment/${{ env.DEPLOYMENT_NAME }}" --timeout=300s
