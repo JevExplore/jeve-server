@@ -27,6 +27,15 @@ class SwaggerConfigTest {
     }
 
     @Test
+    void 토큰_없이_부르는_auth_API에는_Bearer_요구가_없다() throws Exception {
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(jsonPath("$.security[0].bearerAuth").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.security").isEmpty())
+                .andExpect(jsonPath("$.paths['/api/v1/auth/refresh'].post.security").isEmpty())
+                .andExpect(jsonPath("$.paths['/api/v1/auth/logout'].post.security").isEmpty());
+    }
+
+    @Test
     void 토큰_없이_Swagger_UI가_열린다() throws Exception {
         mockMvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk());
     }
