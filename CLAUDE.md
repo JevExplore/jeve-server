@@ -147,6 +147,9 @@ JPA/Neo4j 트랜잭션 매니저 분리(Neo4j repository를 처음 만들 때), 
   - Security 필터에서 막힌 401/403은 `GlobalExceptionHandler`까지 안 오고 `ApiSecurityErrorHandler`가 `AUTH4003`/`AUTH4004`로 응답한다
 - 설정값은 `application-{local,dev}.yml` + 환경변수. 하드코딩 금지
 - 스키마 변경은 Flyway(`db/migration/V{n}__설명.sql`)로만
+  - dev RDS도 손으로 바꾸지 않는다. 손으로 바꾸면 Flyway 기록과 어긋나서 다음 배포가 막힌다
+  - `talent_v2`는 팀원 실험 스키마라 마이그레이션에서도 건드리지 않는다
+  - dev는 Flyway 없이 먼저 만들어진 스키마라 빈 DB와 다르다. 빈 DB 테스트만 통과한 마이그레이션이 dev에서 막힐 수 있으니(#24 → #27), PR 전에 dev 덤프 복구본 위에서 `dev` 프로필로 앱 기동(마이그레이션 → Hibernate validate → health UP)까지 확인한다
 - Jev 호출은 `JudgeClient` 인터페이스 뒤에 둔다. Jev 접근이 늦어지면 대체 구현으로 먼저 잇고 나중에 바꾼다
 - 확신도 기준값은 코드에 박지 않고 설정으로
 - 새 기능에는 테스트를 최소 하나 붙인다
@@ -157,6 +160,7 @@ JPA/Neo4j 트랜잭션 매니저 분리(Neo4j repository를 처음 만들 때), 
 - 커밋 전 검사: `./gradlew build` (테스트가 로컬 PostgreSQL, Neo4j, Redis에 붙으니 `docker compose up -d --wait` 먼저). macOS에서 `JAVA_HOME`이 깨져 있으면 `export JAVA_HOME=$(/usr/libexec/java_home -v 21)`
 - `git status`에 `.idea/`, `*.iml`, `HELP.md`, `build/`가 섞여 있으면 빼고 커밋한다. 개인 계정 정보가 들어가고 팀원끼리 계속 충돌한다
 - `main`에 push되면 `deploy.yml`이 돌아 바로 배포된다. 머지가 곧 배포
+  - 배포 job은 self-hosted 러너(`runs-on: self-hosted`)에서 돈다. 배포가 queued로 멈춰 있으면 러너가 꺼져 있는지부터 확인한다
 - `develop`은 더 쓰지 않는다. 브랜치는 `main`에서 따고 PR base도 `main`
 
 ## 협업 규칙 (JevE 레포 공통)
