@@ -34,8 +34,12 @@ class LatestErdMigrationTest {
                 WHERE table_schema = 'final'
                   AND table_type = 'VIEW'
                 """, Integer.class);
-        String oldAppUser = jdbcTemplate.queryForObject(
-                "SELECT to_regclass('identity.app_user')::text", String.class);
+        String oldAppUserType = jdbcTemplate.queryForObject("""
+                SELECT table_type
+                FROM information_schema.tables
+                WHERE table_schema = 'identity'
+                  AND table_name = 'app_user'
+                """, String.class);
         String newAppUser = jdbcTemplate.queryForObject(
                 "SELECT to_regclass('auth.app_user')::text", String.class);
         String queryHistory = jdbcTemplate.queryForObject(
@@ -43,9 +47,24 @@ class LatestErdMigrationTest {
 
         assertThat(tableCount).isEqualTo(29);
         assertThat(viewCount).isEqualTo(2);
-        assertThat(oldAppUser).isNull();
+        assertThat(oldAppUserType).isEqualTo("VIEW");
         assertThat(newAppUser).isNotNull();
         assertThat(queryHistory).isNotNull();
+    }
+
+    @Test
+    void identityAppUserViewWritesThroughToAuthAppUser() {
+        // 롤링 배포 중 예전 파드가 identity.app_user로 쓰고 읽어도 auth.app_user에 반영되는지
+        UUID userId = UUID.randomUUID();
+        jdbcTemplate.update("""
+                INSERT INTO identity.app_user (user_id, login_id, password_hash, display_name, user_role)
+                VALUES (?, 'view-check', 'hash', '뷰 확인', 'USER')
+                """, userId);
+        jdbcTemplate.update("UPDATE identity.app_user SET is_active = false WHERE user_id = ?", userId);
+
+        Boolean active = jdbcTemplate.queryForObject(
+                "SELECT is_active FROM auth.app_user WHERE user_id = ?", Boolean.class, userId);
+        assertThat(active).isFalse();
     }
 
     @Test

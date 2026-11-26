@@ -68,6 +68,13 @@ BEGIN
     END IF;
 END $$;
 
+-- 롤링 배포 중 예전 파드(identity.app_user 기준)가 계속 로그인·토큰 검증을 할 수 있게 남겨두는 호환 뷰.
+-- 단순 뷰라 SELECT/INSERT/UPDATE가 auth.app_user로 그대로 간다. 롤아웃 끝나면 V3에서 지운다
+CREATE OR REPLACE VIEW identity.app_user AS
+SELECT user_id, login_id, password_hash, display_name,
+       user_role, is_active, created_at, updated_at
+FROM auth.app_user;
+
 CREATE TABLE IF NOT EXISTS search.query_history (
     history_id    uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id       uuid        NOT NULL REFERENCES auth.app_user(user_id),
