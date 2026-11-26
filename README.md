@@ -65,3 +65,7 @@ curl -X POST localhost:8080/api/v1/auth/login \
 | `AUTH4002` | 401 | refresh token 없음·만료·폐기 (다시 로그인) |
 | `AUTH4003` | 401 | access token 없음·만료·잘못됨 (refresh 시도) |
 | `AUTH4004` | 403 | 권한 없음 |
+| `SEARCH4001` | 400 | 이어서 검색할 수 없는 `previousSessionId` (null로 다시 보냄) |
+| `SEARCH4002` | 400 | 되묻기 답 번호 오류 |
+| `SEARCH4041` | 404 | 없거나 끝난 `sessionId` (처음부터 다시) |
+| `SEARCH5021` | 502 | 검색 에이전트 외부 호출 실패, 연결 실패, 타임아웃 (같은 요청 재시도) |
