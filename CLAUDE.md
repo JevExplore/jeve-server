@@ -127,6 +127,7 @@ com.jevexplore.server
 - 비밀번호, 토큰이 들어가는 DTO는 `toString()`을 재정의해서 마스킹한다
 - 로그인 시도 횟수 제한은 아직 없다 (#1 댓글 참고)
 - local 테스트 계정은 `db/seed/local`(repeatable 마이그레이션, local 프로필에서만)에 둔다. 실제 계정이나 dev 계정은 여기에 넣지 않는다
+- dev 초기 관리자는 `AdminBootstrapRunner`가 만든다(#29). 활성 ADMIN이 0명일 때만 1개 생성하고, 있으면 재시작해도 안 건드린다(비밀번호 덮어쓰기 없음). 값은 `jeve-server-bootstrap-admin` Secret(`optional`)에서만 받고 `app-secrets`에 넣지 않는다
 
 ### 나중에 따로 이슈로 하는 것
 JPA/Neo4j 트랜잭션 매니저 분리(Neo4j repository를 처음 만들 때), S3·Python API 클라이언트, CI, Dockerfile
