@@ -41,9 +41,10 @@ public class RefreshTokenRepository {
         return userId;
     }
 
+    /** grace를 먼저 저장함. 동시 요청이 used만 보고 grace는 못 본 채로 전체 폐기하는 틈이 없게 */
     public void markUsed(String tokenHash, UUID userId, Duration ttl, Duration grace) {
-        redisTemplate.opsForValue().set(USED_KEY + tokenHash, userId.toString(), ttl);
         redisTemplate.opsForValue().set(GRACE_KEY + tokenHash, "1", grace);
+        redisTemplate.opsForValue().set(USED_KEY + tokenHash, userId.toString(), ttl);
     }
 
     public boolean isInGracePeriod(String tokenHash) {
