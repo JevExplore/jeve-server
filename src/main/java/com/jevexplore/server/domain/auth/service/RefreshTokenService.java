@@ -50,7 +50,7 @@ public class RefreshTokenService {
             return Optional.empty();
         }
         String tokenHash = hash(token);
-        Optional<UUID> userId = refreshTokenRepository.delete(tokenHash);
+        Optional<UUID> userId = refreshTokenRepository.getAndDelete(tokenHash);
         if (userId.isPresent()) {
             refreshTokenRepository.markUsed(tokenHash, userId.get(), jwtProperties.refreshTokenValidity(), REUSE_GRACE);
             return userId;
@@ -67,7 +67,7 @@ public class RefreshTokenService {
     /** 로그아웃. 이미 없는 토큰이어도 그냥 넘어감 */
     public void revoke(String token) {
         if (token != null && !token.isBlank()) {
-            refreshTokenRepository.delete(hash(token));
+            refreshTokenRepository.getAndDelete(hash(token));
         }
     }
 
