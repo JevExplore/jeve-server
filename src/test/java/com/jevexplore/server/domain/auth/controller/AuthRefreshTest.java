@@ -21,6 +21,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HexFormat;
 
+import static org.hamcrest.Matchers.nullValue;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
@@ -78,9 +79,9 @@ class AuthRefreshTest {
 
         MockHttpServletResponse response = refresh(refreshToken)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.accessToken").isNotEmpty())
-                .andExpect(jsonPath("$.role").value("USER"))
-                .andExpect(jsonPath("$.displayName").value("재발급 테스트"))
+                .andExpect(jsonPath("$.result.accessToken").isNotEmpty())
+                .andExpect(jsonPath("$.result.role").value("USER"))
+                .andExpect(jsonPath("$.result.displayName").value("재발급 테스트"))
                 .andReturn().getResponse();
 
         String newRefreshToken = response.getCookie(COOKIE).getValue();
@@ -139,7 +140,9 @@ class AuthRefreshTest {
         String refreshToken = loginAndGetRefreshToken();
 
         mockMvc.perform(post("/api/auth/logout").cookie(new Cookie(COOKIE, refreshToken)))
-                .andExpect(status().isNoContent())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.isSuccess").value(true))
+                .andExpect(jsonPath("$.result").value(nullValue()))
                 .andExpect(cookie().maxAge(COOKIE, 0))
                 .andExpect(cookie().path(COOKIE, "/api/auth"));
 
@@ -147,8 +150,8 @@ class AuthRefreshTest {
     }
 
     @Test
-    void 쿠키_없이_로그아웃해도_204() throws Exception {
-        mockMvc.perform(post("/api/auth/logout")).andExpect(status().isNoContent());
+    void 쿠키_없이_로그아웃해도_200() throws Exception {
+        mockMvc.perform(post("/api/auth/logout")).andExpect(status().isOk());
     }
 
     // ---- helpers ----

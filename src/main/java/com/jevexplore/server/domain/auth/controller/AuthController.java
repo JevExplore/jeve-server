@@ -4,6 +4,7 @@ import com.jevexplore.server.domain.auth.dto.LoginRequest;
 import com.jevexplore.server.domain.auth.dto.LoginResponse;
 import com.jevexplore.server.domain.auth.dto.LoginResult;
 import com.jevexplore.server.domain.auth.service.AuthService;
+import com.jevexplore.server.global.response.ApiResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
@@ -23,30 +24,30 @@ public class AuthController {
     private final RefreshTokenCookie refreshTokenCookie;
 
     @PostMapping("/login")
-    public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
+    public ResponseEntity<ApiResponse<LoginResponse>> login(@Valid @RequestBody LoginRequest request) {
         return withRefreshCookie(authService.login(request));
     }
 
-    /** 쿠키가 없거나 만료·폐기된 토큰이면 401 */
+    /** 쿠키가 없거나 만료·폐기된 토큰이면 401 AUTH4002 */
     @PostMapping("/refresh")
-    public ResponseEntity<LoginResponse> refresh(
+    public ResponseEntity<ApiResponse<LoginResponse>> refresh(
             @CookieValue(name = RefreshTokenCookie.NAME, required = false) String refreshToken) {
         return withRefreshCookie(authService.refresh(refreshToken));
     }
 
-    /** access token이 만료됐어도 로그아웃은 되게 토큰 없이 허용. 204 */
+    /** access token이 만료됐어도 로그아웃은 되게 토큰 없이 허용. result는 null */
     @PostMapping("/logout")
-    public ResponseEntity<Void> logout(
+    public ResponseEntity<ApiResponse<Void>> logout(
             @CookieValue(name = RefreshTokenCookie.NAME, required = false) String refreshToken) {
         authService.logout(refreshToken);
-        return ResponseEntity.noContent()
+        return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, refreshTokenCookie.expire().toString())
-                .build();
+                .body(ApiResponse.onSuccess(null));
     }
 
-    private ResponseEntity<LoginResponse> withRefreshCookie(LoginResult result) {
+    private ResponseEntity<ApiResponse<LoginResponse>> withRefreshCookie(LoginResult result) {
         return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, refreshTokenCookie.create(result.refreshToken()).toString())
-                .body(result.response());
+                .body(ApiResponse.onSuccess(result.response()));
     }
 }
