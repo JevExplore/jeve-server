@@ -185,6 +185,17 @@ class SearchControllerTest {
     }
 
     @Test
+    void 에이전트_오류_본문이_JSON이_아니면_COMMON500() throws Exception {
+        agent.respond(500, "<html><body>Internal Server Error</body></html>");
+
+        askQuestion("""
+                {"question": "레디스 쓴 사람"}
+                """)
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value("COMMON500"));
+    }
+
+    @Test
     void 에이전트가_시간_안에_응답하지_않으면_SEARCH5021() throws Exception {
         agent.respondAfter(2_000, 200, "{\"status\": \"end\", \"guide\": \"늦은 응답\"}");
 
