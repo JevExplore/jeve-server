@@ -324,6 +324,7 @@ AI가 쓴 티가 나면 안 된다.
 ## 코드 규칙
 
 - API 경로는 `/api/v1/{도메인}`으로 시작한다 (`/api/v1/auth/login`). ADMIN 전용은 `/api/v1/admin/**`
+- 컨트롤러에는 Swagger용 `@Tag(name = "한글 이름")`, API마다 `@Operation(summary = "한글 요약")`을 붙인다. 실패 code는 `description`에 적는다
 - API 응답은 `ApiResponse`(`global/response`)로 감싼다. `{isSuccess, code, message, result}` 네 필드, `result` 키는 항상 넣는다
   - 성공: `ApiResponse.onSuccess(dto)`, code `COMMON200`. 돌려줄 데이터가 없으면 `onSuccess(null)` → `"result": null` (204 대신 200)
   - 목록은 `result`에 배열을 바로 넣지 않고 DTO로 감싼다 (`{"documents": [...]}`). 비어 있으면 `null` 말고 `[]`
