@@ -3,6 +3,11 @@ name: deploy
 on:
   push:
     branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-server-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   id-token: write
@@ -41,3 +46,9 @@ jobs:
           kubectl -n "${{ env.K8S_NAMESPACE }}" apply -f k8s/ingress.yaml
           sed "s|__IMAGE__|${IMAGE}|g" k8s/deployment.yaml | kubectl -n "${{ env.K8S_NAMESPACE }}" apply -f -
           kubectl -n "${{ env.K8S_NAMESPACE }}" rollout status "deployment/${{ env.DEPLOYMENT_NAME }}" --timeout=300s
+      - name: Rollout failure diagnostics
+        if: failure()
+        run: |
+          kubectl -n "${{ env.K8S_NAMESPACE }}" get pods -l "app=${{ env.DEPLOYMENT_NAME }}" -o wide
+          kubectl -n "${{ env.K8S_NAMESPACE }}" describe pods -l "app=${{ env.DEPLOYMENT_NAME }}" | tail -40
+          kubectl -n "${{ env.K8S_NAMESPACE }}" logs -l "app=${{ env.DEPLOYMENT_NAME }}" --tail=50 --all-containers || true
