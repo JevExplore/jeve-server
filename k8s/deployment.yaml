@@ -1,0 +1,82 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jeve-server
+  namespace: p2-3
+  labels:
+    app: jeve-server
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: jeve-server
+  template:
+    metadata:
+      labels:
+        app: jeve-server
+    spec:
+      serviceAccountName: s3-access
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: jeve-server
+                topologyKey: kubernetes.io/hostname
+      containers:
+        - name: jeve-server
+          image: __IMAGE__
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: JAVA_TOOL_OPTIONS
+              value: "-XX:MaxRAMPercentage=75 -Duser.timezone=Asia/Seoul"
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            # application-dev.yml(${DB_URL}, ${DB_USERNAME}, ${DB_PASSWORD})와 rds-credentials 키 매핑
+            - name: DB_URL
+              valueFrom:
+                secretKeyRef:
+                  name: rds-credentials
+                  key: SPRING_DATASOURCE_URL
+            - name: DB_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: rds-credentials
+                  key: PGUSER
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: rds-credentials
+                  key: PGPASSWORD
+          envFrom:
+            - configMapRef: { name: jeve-server-config }
+            - configMapRef: { name: s3-config }
+            - secretRef: { name: rds-credentials }
+            - secretRef: { name: app-secrets }
+          resources:
+            requests: { cpu: 300m, memory: 768Mi }
+            limits:   { cpu: "1",  memory: 1Gi }
+          startupProbe:
+            httpGet: { path: /actuator/health, port: 8080 }
+            periodSeconds: 10
+            failureThreshold: 30
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: 8080 }
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: 8080 }
+            periodSeconds: 20
+            timeoutSeconds: 3

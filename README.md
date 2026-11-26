@@ -1,1 +1,67 @@
-# backend
+# jeve-server
+
+엔티티 정규화 Agent와 관계형 인재 지식 그래프 백엔드
+
+## Stack
+Java 21, Spring Boot 4.1, PostgreSQL 18, Neo4j 5, Redis 7, Flyway
+
+## 로컬 실행
+```bash
+cp -n .env.example .env      # .env가 이미 있으면 덮어쓰지 않음
+docker compose up -d --wait  # DB가 준비될 때까지 기다림
+./gradlew bootRun
+```
+
+- `.env`가 없으면 DB 주소를 못 읽어서 실행이 안 됨
+- `./gradlew build`도 테스트가 로컬 DB에 붙으므로 `docker compose up -d --wait` 후에 실행
+
+헬스체크: http://localhost:8080/actuator/health
+
+- `JAVA_HOME is set to an invalid directory` 에러가 나면 JDK 21 경로로 다시 지정
+
+```bash
+export JAVA_HOME=$(/usr/libexec/java_home -v 21)   # macOS
+```
+
+## Swagger
+http://localhost:8080/swagger-ui/index.html
+
+- `.env`에 `SWAGGER_ENABLED=true`일 때만 열림. 예전에 만든 `.env`면 이 줄 추가
+- 로그인 API로 받은 `accessToken`을 우측 상단 Authorize에 넣으면 나머지 API도 바로 호출됨
+
+## 로그인 (로컬)
+- `.env`를 예전에 만들었다면 `.env.example`의 `JWT_*`, `REDIS_*`를 `.env`에 추가해야 실행됨. 없으면 서버가 안 뜸
+- local 프로필에서는 테스트 계정이 자동으로 들어감 (`user` / `admin`, 비밀번호 둘 다 `jeve1234!`)
+- `POST /api/v1/auth/login`, 토큰 없이 호출 가능. 성공하면 `result`에 `{accessToken, expiresIn, role, displayName}`, 실패하면 401 `AUTH4001`
+- 로그인 응답에 `refresh_token` 쿠키(HttpOnly, 14일)가 같이 내려감. 프론트는 `/api/v1/auth/*` 호출에 `credentials: 'include'` 필요
+  - 쿠키가 Secure라 로컬 `http://localhost`에서는 Chrome으로 확인. Safari는 localhost에서 Secure 쿠키를 안 받을 수 있음
+- 나머지 API는 `Authorization: Bearer <accessToken>` 헤더 필요. `/api/v1/admin/**`은 ADMIN 계정만
+- access token 만료(기본 1시간)되면 `POST /api/v1/auth/refresh`로 재발급. 응답은 로그인과 같고 refresh token 쿠키도 새로 바뀜. 401 `AUTH4002`면 다시 로그인
+  - 쓴 refresh token은 바로 폐기됨. 여러 탭에서 동시에 부르면 하나만 성공하고 나머지는 401이니 프론트에서 refresh 호출은 한 번만 나가게 묶어야 함
+  - 폐기된 토큰이 10초 지나서 다시 오면 탈취로 보고 그 계정의 refresh token을 전부 폐기함
+- `POST /api/v1/auth/logout`: refresh token 폐기, 쿠키 삭제. 200, `result`는 `null`
+
+```bash
+curl -X POST localhost:8080/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"loginId":"admin","password":"jeve1234!"}'
+```
+
+## 응답 형식
+모든 API가 같은 형식으로 응답함. `result` 키는 항상 있고, 실패나 데이터 없는 성공이면 `null`
+
+```json
+{"isSuccess": true, "code": "COMMON200", "message": "성공입니다.", "result": {"accessToken": "...", "expiresIn": 3600, "role": "ADMIN", "displayName": "테스트 관리자"}}
+{"isSuccess": false, "code": "AUTH4001", "message": "아이디 또는 비밀번호가 올바르지 않습니다.", "result": null}
+```
+
+| code | HTTP | 언제 |
+|---|---|---|
+| `COMMON400` | 400 | 입력값 검증 실패, JSON 형식 오류 |
+| `COMMON404` | 404 | 없는 경로 |
+| `COMMON405` | 405 | 지원하지 않는 메서드 |
+| `COMMON500` | 500 | 서버 오류 |
+| `AUTH4001` | 401 | 로그인 실패 |
+| `AUTH4002` | 401 | refresh token 없음·만료·폐기 (다시 로그인) |
+| `AUTH4003` | 401 | access token 없음·만료·잘못됨 (refresh 시도) |
+| `AUTH4004` | 403 | 권한 없음 |

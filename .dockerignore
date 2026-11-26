@@ -1,0 +1,8 @@
+.git
+.github
+.gradle
+build
+k8s
+.env
+.env.*
+docker-compose.yml

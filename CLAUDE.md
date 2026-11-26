@@ -1,0 +1,349 @@
+# jeve-server 작업 지침
+
+Jev 결정 모델로 엔티티를 정규화하고, 그 결과로 인재 지식 그래프를 만드는 서비스의 백엔드 레포.
+팀원 여러 명이 같이 쓰는 레포라서 이슈, 브랜치, PR 기록이 그대로 협업 이력으로 남는다.
+코드는 Claude가 같이 짜더라도 이슈, PR, 커밋은 **팀원이 직접 템플릿을 채워 쓴 글처럼** 보여야 한다.
+
+
+## 프로젝트 정보
+
+- Java 21 / Spring Boot 4.1 / Gradle
+- PostgreSQL 18 (AWS RDS): `work`(정규화 작업 영역), `final`(확정 영역) 스키마
+- Neo4j: 사람-프로젝트-고객사-기술 관계
+- Redis: refresh token 저장
+- S3: 원본 프로필
+- 배포: EKS
+- 정규화 파이프라인(jev_loop)은 Python API(FastAPI)로 따로 뜨고, 이 서버는 HTTP로 호출만 한다
+- 흐름: S3 원본 → 원천 적재 → Python 정규화 API → 확신도 구간별 분기(자동 확정 / 검토 카드) → User2 검토 → final 승격 → Neo4j 적재 → User1 관계 검색
+- 대규모 처리 성능, 사내 플랫폼 연동은 범위 밖
+
+
+## 프로젝트 기초 세팅 기준
+
+레포를 처음 세팅하거나 세팅을 고칠 때는 이 기준을 따른다. API는 이 단계에서 만들지 않는다.
+
+### 완료 기준
+- `docker compose up -d --wait` → `./gradlew clean build` → `./gradlew bootRun` 이 순서로 에러 없이 뜬다
+- `curl localhost:8080/actuator/health` 가 `{"status":"UP"}`
+- PostgreSQL에 `work`, `final` 스키마가 생겨 있다
+
+### 프로젝트 생성 값
+| 항목 | 값 |
+|---|---|
+| Build | Gradle - Groovy |
+| Spring Boot | 4.1.x 최신 패치 (SNAPSHOT, M, RC 금지) |
+| Group / Artifact | `com.jevexplore` / `jeve-server` |
+| Package | `com.jevexplore.server` |
+| Java | 21 (toolchain) |
+| Config | YAML |
+
+### 의존성
+Spring Web, Validation, Spring Data JPA, PostgreSQL Driver, Flyway Migration(+ `flyway-database-postgresql`),
+Spring Data Neo4j, Spring Security, Spring Boot Actuator, Lombok.
+그 외(springdoc, S3 SDK, HTTP 클라이언트 등)는 필요한 이슈에서 추가한다. 세팅 단계에서 미리 넣지 않는다.
+
+### 패키지 구조
+```
+com.jevexplore.server
+├── global
+│   ├── config        설정 클래스
+│   ├── exception     에러 코드, 전역 예외 처리
+│   ├── response      공통 응답
+│   └── security      Security 설정, JWT 발급·검증
+└── domain
+    ├── auth            계정·로그인 (3.6)
+    ├── master          master·사전 (WBS 3.4, 3.10)
+    ├── ingest          원천 적재 (3.5)
+    ├── review          User2 검토 (3.7~3.9)
+    ├── search          User1 검색 (3.11)
+    ├── normalization   Python 정규화 API 호출
+    └── graph           Neo4j
+```
+빈 패키지는 `.gitkeep`으로 유지한다.
+
+### 도메인 내부 구조
+기능을 만들 때 필요한 것만 아래 이름으로 만든다. 쓰지 않을 빈 폴더를 미리 만들지 않는다.
+폴더에 실제 파일이 생기면 그 도메인의 `.gitkeep`은 지운다.
+
+| 폴더 | 내용 | 이름 규칙 |
+|---|---|---|
+| `controller` | API 진입점 | `ReviewController` |
+| `service` | 비즈니스 로직, 트랜잭션 | `ReviewService` |
+| `repository` | DB 접근. JPA는 `JpaRepository`, Neo4j는 `Neo4jRepository` | `ReviewCardRepository` |
+| `entity` | JPA 엔티티. Neo4j는 `node` 폴더에 `@Node` 클래스 | `ReviewCard` |
+| `dto` | 요청/응답 객체. record 사용 | `ReviewCardResponse`, `ReviewProcessRequest` |
+| `client` | 외부 API 호출 (Python 정규화 API 등) | `NormalizationClient` |
+
+- controller는 entity를 직접 반환하지 않고 dto로 바꿔서 반환한다
+- 다른 도메인의 repository를 직접 부르지 않고 그 도메인의 service를 통한다
+- 여러 도메인이 같이 쓰는 것(공통 응답, 예외, 설정)만 `global`에 둔다
+
+### 설정 파일
+- `application.yml`: 공통. `spring.profiles.active: ${SPRING_PROFILES_ACTIVE:local}`, `spring.config.import: optional:file:.env[.properties]`
+- `application-local.yml`: 로컬 docker DB
+- `application-dev.yml`: EKS + RDS. 값은 전부 환경변수(Secret)로만
+- JPA `ddl-auto: validate`, `open-in-view: false`
+- Flyway `schemas: work,final`, `create-schemas: true`. 테이블은 `src/main/resources/db/migration/V{n}__설명.sql`
+- Actuator는 `health`, `info`만 노출, `health.probes.enabled: true`
+- 값이 바뀌는 건 전부 `${ENV_NAME}`으로. 하드코딩 금지
+
+### 로컬 실행 환경
+- `docker-compose.yml`: `postgres:18`(볼륨은 `/var/lib/postgresql`), `neo4j:5.26-community`, `redis:7.2`
+- 포트는 `127.0.0.1:5432:5432`처럼 **반드시 127.0.0.1에만 연다.** 호스트 IP를 빼면 0.0.0.0으로 열려서 같은 네트워크의 다른 사람이 접속할 수 있다
+- 각 서비스에 `healthcheck`를 넣고, 실행은 `docker compose up -d --wait`로 DB가 준비될 때까지 기다린다. 그냥 `up -d`는 DB가 뜨기 전에 끝나서 Flyway가 먼저 붙다가 실패할 수 있다
+- `.env.example`은 커밋, `.env`는 커밋 금지. 새 설정값이 생기면 `.env.example`에 키 이름 추가
+- `.env`를 만드는 안내는 덮어쓰지 않게 `cp -n .env.example .env`로 쓴다
+- `.gitignore`에 `.env`, `.env.*`(`!.env.example`), `logs/`, `*.log`, `.DS_Store`, `.idea`, `HELP.md`
+- `.gitignore`는 이미 커밋된 파일에는 적용되지 않는다. 프로젝트를 만들면 **첫 커밋 전에** `.gitignore`부터 채운다. 이미 올라갔으면 `git rm -r --cached <경로>`로 추적만 끊는다
+
+### README
+- 명령어는 반드시 ```bash 코드 블록으로 감싼다. 일반 문단으로 쓰면 한 줄로 합쳐져서 복사가 안 된다
+
+### Security
+- csrf, formLogin, httpBasic 끄고 세션은 STATELESS
+- CORS 허용 origin은 `app.cors.allowed-origins`(환경변수 `CORS_ALLOWED_ORIGINS`)
+- 인증은 JWT(HS256) access token. `Authorization: Bearer <token>`으로 받고 `oauth2ResourceServer().jwt()`가 검증한다
+  - 서명키 `JWT_SECRET`(32바이트 이상), 유효 시간 `JWT_ACCESS_TOKEN_VALIDITY`(기본 `PT1H`). dev는 Secret으로 주입
+  - 서명·만료가 맞아도 요청마다 계정을 DB에서 다시 본다(`JwtUserAuthenticationConverter` → auth 도메인의 `TokenUserLookup` 구현). 비활성 계정이면 401, 권한은 토큰 클레임이 아니라 DB의 현재 `user_role`로 `ROLE_USER`/`ROLE_ADMIN`을 준다. 비활성화·역할 변경이 토큰 만료를 기다리지 않고 바로 먹게 하려는 것. USER = User1(검색), ADMIN = User2(검토·관리)
+  - global은 domain을 import하지 않는다. global에서 계정 정보가 필요하면 `TokenUserLookup`처럼 global에 인터페이스를 두고 domain에서 구현한다
+  - 로그인·재발급·로그아웃 요청(`POST /api/v1/auth/login`, `/refresh`, `/logout`)에 붙은 Bearer 헤더는 읽지 않는다. 만료 토큰을 가진 채 부를 때 401이 나지 않게
+- refresh token
+  - JWT가 아니라 랜덤 문자열. Redis에 SHA-256 해시로만 저장하고 TTL = `JWT_REFRESH_TOKEN_VALIDITY`(기본 `P14D`)
+  - dev Redis는 p2-3 Namespace 단일 인스턴스, `noeviction`(maxmemory 200mb). 메모리가 차면 쓰기가 실패해서 로그인도 막히니 Redis 키에는 예외 없이 TTL을 건다
+  - `refresh_token` 쿠키로만 준다. HttpOnly, Secure, SameSite=Strict, Path=`/api/v1/auth`. body에는 넣지 않는다
+  - 재발급마다 새 토큰으로 바꾸고 쓴 토큰은 폐기한다. 폐기된 토큰이 다시 오면 탈취로 보고 그 계정의 refresh token을 전부 폐기한다
+  - 단, 교체 후 10초 안에 다시 온 건 401만 준다. 응답이 유실돼서 프론트가 같은 토큰으로 다시 부르는 경우까지 전체 폐기하지 않게
+  - 재발급 때도 계정을 DB에서 다시 본다. 비활성 계정이면 401
+  - 로그아웃은 그 요청의 refresh token만 폐기하고 쿠키를 지운다
+  - 실패 code: 로그인 `AUTH4001`(아이디 없음·비번 틀림·비활성 모두 같음), 재발급 `AUTH4002`, 토큰 없음·만료·서명 오류·비활성 `AUTH4003`, 권한 없음 `AUTH4004`. 프론트는 `AUTH4003`이면 refresh 한 번 시도, `AUTH4002`면 로그아웃
+- 경로 규칙은 `SecurityConfig` 한 곳에서 관리한다
+  - 토큰 없이 허용: `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout`, `/actuator/health/**`, `/actuator/info`, `/error`
+  - Swagger(`/swagger-ui.html`, `/swagger-ui/**`, `/v3/api-docs/**`)도 토큰 없이 허용. `SWAGGER_ENABLED=true`일 때만 열리고 아니면 404. local은 `.env.example`에서 켜고 dev는 기본 꺼짐
+  - `/api/v1/admin/**`은 ADMIN만. User2 전용 API는 이 경로 아래에 만든다
+  - 그 외 전부 토큰 필요
+- 계정은 `identity.app_user`. 회원가입 없이 관리자가 발급한다. 비밀번호는 BCrypt(`password_hash`)로만 저장
+- 계정을 지우지 않고 `is_active = false`로 막는다. 검토 이력(`assignee_id`, `actor_id`, `approved_by`)이 계정을 가리키기 때문
+- 로그인 실패는 아이디 없음 / 비밀번호 틀림 / 비활성 모두 같은 401. 어느 쪽이 틀렸는지 응답에 넣지 않는다
+  - 응답 시간도 맞춘다. 아이디가 없어도 더미 해시로 BCrypt 비교를 한 번 돌린다
+  - BCrypt는 72바이트까지만 쓴다. 비밀번호는 바이트 기준으로 72를 넘으면 401, 글자 수 100을 넘으면 400
+- 비밀번호, 토큰이 들어가는 DTO는 `toString()`을 재정의해서 마스킹한다
+- 로그인 시도 횟수 제한은 아직 없다 (#1 댓글 참고)
+- local 테스트 계정은 `db/seed/local`(repeatable 마이그레이션, local 프로필에서만)에 둔다. 실제 계정이나 dev 계정은 여기에 넣지 않는다
+
+### 나중에 따로 이슈로 하는 것
+JPA/Neo4j 트랜잭션 매니저 분리(Neo4j repository를 처음 만들 때), S3·Python API 클라이언트, CI, Dockerfile
+- CI를 붙일 때: 테스트(`@SpringBootTest`)가 실제 PostgreSQL과 `.env` 값에 붙는다. CI에는 `.env`가 없으니 `JWT_SECRET`(32바이트 이상), `DB_*`, `NEO4J_*`, `REDIS_*`를 환경변수로 주입하고 PostgreSQL·Neo4j·Redis 서비스 컨테이너를 띄워야 테스트가 뜬다. 시드 계정 로그인 테스트는 `db/seed/local`이 돌아야 통과하니 CI도 `SPRING_PROFILES_ACTIVE=local`로 돌리거나 그 테스트에 프로필 조건을 건다
+
+
+## 작업 순서
+
+작업을 받으면 아래 순서대로 한다. 중간을 건너뛰지 않는다.
+
+1. `gh issue list`로 관련 이슈가 있는지 본다. 없으면 아래 템플릿대로 이슈부터 만든다.
+2. `develop`을 최신으로 받고 브랜치를 판다. (`develop`이 없으면 먼저 물어본다)
+   ```bash
+   git switch develop && git pull origin develop
+   git switch -c feat/#12-profile-extraction
+   ```
+3. 작게 나눠 커밋한다. 커밋 전에 `./gradlew build`가 통과하는지, `git status`에 `.idea`, `.env`, `build/`, `HELP.md` 같은 파일이 섞여 있지 않은지 확인한다. `git add .` 대신 파일을 지정해서 add한다.
+4. push 하고 `develop`을 base로 PR을 연다.
+5. PR 링크를 알려주고 거기서 멈춘다. merge는 내가 하라고 할 때만 한다.
+
+본문은 임시 파일에 쓰고 `--body-file`로 넘긴다. 라벨은 아래 표의 이름을 그대로 쓴다.
+```bash
+gh issue create --title "[Feat] 프로필 항목 추출 API" --label ":sparkles: Feature" --body-file /tmp/issue.md
+gh pr create --base develop --title "[Feat] 프로필 항목 추출 API" --body-file /tmp/pr.md
+```
+
+
+## 커밋 타입
+
+| 타입 | 언제 |
+|---|---|
+| `feat:` | 새로운 기능 추가. 기존 코드에 새로운 동작이 생긴 경우 |
+| `fix:` | 버그 수정 |
+| `style:` | 포맷팅, 세미콜론 누락, 들여쓰기 등 동작에 영향 없는 변경 |
+| `refactor:` | 기능 변화 없이 구조만 바꾸는 리팩토링 |
+| `chore:` | 빌드, 패키지 설정, 기타 자잘한 작업 |
+| `docs:` | 문서 수정 |
+| `perf:` | 성능 개선 |
+| `design:` | UI 디자인 관련 작업 (백엔드 레포라 거의 안 씀) |
+
+- `feat:`와 `feature:` 중에서는 **`feat:`로 통일**한다
+- 형식: `타입: 한글 요약 (#이슈번호)`. 예: `feat: 프로필 항목 추출 서비스 추가 (#12)`
+- 한 줄 요약만 쓴다. 이유를 설명해야 할 때만 본문 1~2줄
+- 커밋 하나에는 한 가지 변경만. "여러 기능 추가 및 수정" 같은 커밋은 만들지 않는다
+- 테스트 코드는 기능과 같이 짰으면 그 기능 커밋에 넣고, 테스트만 따로 추가하면 `chore:`로 한다
+
+
+## 이슈 템플릿, 라벨, 브랜치 대응표
+
+`.github/ISSUE_TEMPLATE`에 있는 템플릿만 쓴다. 새 템플릿이나 라벨은 만들지 않는다.
+
+| 작업 | 이슈 템플릿 | 제목 | 라벨 | 브랜치 | 주로 쓰는 커밋 |
+|---|---|---|---|---|---|
+| 기능 | ✨ Feature | `[Feat] ` | `:sparkles: Feature` | `feat/#번호-설명` | feat |
+| 버그 | 🐛 Fix / Bug | `[Fix/Bug] ` | `:bug: Bug` | `fix/#번호-설명` | fix |
+| 리팩토링, 성능 | ♻️ Refactor | `[Refactor] ` | `:recycle: Refactor` | `refactor/#번호-설명` | refactor, perf |
+| 설정, 빌드, 포맷팅 | 🧹 Chore | `[Chore] ` | `:broom: Chore`, `D-3` | `chore/#번호-설명` | chore, style |
+| 테스트 | ✅ Test | `[Test] ` | `:pencil2: Test` | `test/#번호-설명` | chore |
+| 문서 | 📝 Docs | `[Docs] ` | `:memo: Docs` | `docs/#번호-설명` | docs |
+
+- 브랜치 설명은 영문 kebab-case: `feat/#12-profile-extraction`
+- PR 제목은 이슈 제목과 똑같이 쓴다
+- 라벨이 레포에 없다고 나오면 만들지 말고 알려준다
+- `claude-review` 라벨은 붙이지 않는다. 붙이면 Claude 이슈 리뷰 Action이 돌아가니 내가 요청할 때만
+
+
+## 템플릿 채우는 법
+
+템플릿의 헤더(`### ✅ 해결하고자 하는 것` 같은 것)와 `---` 구분선은 **그대로 둔다.**
+헤더 아래 안내 문구, `>` 인용 설명, `(여기에 ~ 작성해주세요.)` 괄호 문구는 **지우고** 그 자리에 내용을 쓴다.
+선택 항목인데 쓸 게 없으면 헤더째 지운다. "없음", "-"만 남겨두지 않는다.
+
+### ✨ Feature
+```markdown
+### ✅ 해결하고자 하는 것
+
+프로필 자유기술에서 프로젝트명, 고객사, 역할, 기술, 기간을 뽑아야 정규화 단계로 넘길 수 있음.
+일단 가상 프로필 5개 기준으로 돌아가게 만들고 정확도는 정답 세트 나오면 확인 예정.
+
+---
+
+### 🔗 관련된 것
+
+- ERD(JevE_ERD_NoAward.ver_1118) profile_history 테이블
+- #3 로컬 개발 환경 구성
+
+---
+
+### 작업 내용
+
+- [ ] 추출 결과 DTO 정의 (ExtractedProfileItem)
+- [ ] POST /api/v1/profiles/extract
+- [ ] 가상 프로필 5개로 테스트
+```
+
+### 🐛 Fix / Bug
+```markdown
+### 🧨 발생 원인 (추정)
+
+ThresholdRouter에서 확신도를 `>`로 비교하고 있어서 딱 0.9인 판정이 자동 반영이 아니라 재검토로 감.
+
+---
+
+### 🧪 발생 상황
+
+정답 세트 돌리다가 확신도 0.90인 "A은행 차세대 PJT" 판정이 재검토 목록에 들어가 있는 걸 발견.
+
+---
+
+### 기타 참고사항
+
+0.6 경계도 같은 방식이라 같이 확인 필요.
+```
+
+### ♻️ Refactor
+```markdown
+### 📝 리팩토링 이유
+
+Jev 호출 코드가 NormalizationService 안에 바로 들어가 있어서 대체 모델로 바꿔 끼우기가 어려움.
+
+---
+
+### 작업 내용
+
+- [ ] JudgeClient 인터페이스 분리
+- [ ] 기존 호출부는 JevJudgeClient 구현체로 이동
+```
+
+### 🧹 Chore / ✅ Test / 📝 Docs
+같은 방식으로, 헤더는 두고 내용만 채운다. Chore는 `### 작업 내용` 하나에 짧게 쓰면 된다.
+
+### PR (`.github/pull_request_template.md`)
+```markdown
+## #️⃣ Related Issues
+
+- close #20
+
+## 🧑‍💻 작업 내용
+
+- 확신도 기준값을 application.yml로 뺌 (auto-accept 0.9, review 0.6)
+- 경계값 비교를 `>=`로 바꿔서 0.9인 판정도 자동 반영되도록 수정
+- ThresholdRouterTest에 경계값 케이스 3개 추가
+
+## 💬 리뷰 시 요청사항 (선택)
+
+기준값 0.9 / 0.6은 임시값입니다. 구간별 정답률 재보고 다시 정할 예정이라 일단 이대로 두려고 하는데 의견 부탁드려요.
+
+## 📝 Checklist
+
+- [ ] Reviewer를 추가했나요?
+- [x] Convention을 준수했나요?
+```
+- Related Issues는 `- close #번호`로 쓴다. 머지될 때 이슈가 자동으로 닫힌다
+- `close`는 **그 PR이 이슈의 할 일을 전부 끝낼 때만** 쓴다. 일부만 하면 `- #번호`로 링크만 걸고 이슈는 열어둔다
+- 이슈 번호는 기억에 의존하지 말고 `gh issue list`나 이슈 페이지에서 확인한 뒤 쓴다. 브랜치명, 커밋의 `(#번호)`도 같은 번호
+- 작업 결과(선택)는 스크린샷이나 응답 예시가 있을 때만 남기고, 없으면 헤더째 지운다
+- Checklist는 실제로 한 것만 체크한다. 리뷰어는 누구로 할지 물어보고 `--reviewer`로 추가한 뒤에 체크한다
+
+
+## 글 쓰는 말투
+
+AI가 쓴 티가 나면 안 된다.
+
+이렇게 쓴다
+- 팀원한테 슬랙으로 설명하듯 짧게. 개조식 위주
+- 끝맺음은 `~함`, `~추가`, `~수정`, `~예정`, `~확인 필요`. 리뷰 요청처럼 부탁하는 부분만 `~요`, `~습니다`체
+- 왜 했는지를 실제 상황, 파일명, 클래스명, 데이터 예시로 구체적으로
+- 안 한 것, 애매한 것, 나중에 할 것도 솔직하게 ("경계값 테스트는 아직 안 함")
+- 분량은 작업 크기에 맞춘다. 설정 하나 바꾼 PR이면 작업 내용 2~3줄로 끝
+
+이렇게 쓰지 않는다
+- 템플릿 헤더 말고 본문 안에 이모지 추가
+- "이 PR은 ~을 목표로 합니다", "~을 통해 ~을 개선했습니다" 같은 보고서 말투
+- "효율적인", "강력한", "체계적으로", "원활한", "견고한" 같은 꾸밈말
+- 굵은 글씨 남발, 템플릿에 없는 헤더 추가, 3단 이상 중첩 목록
+- diff 보면 아는 내용을 파일마다 한 줄씩 다시 나열
+- 마지막에 "요약하면", "결론적으로" 정리 문단
+- AI 서명이나 생성 표시 (`Generated with Claude Code`, `Co-Authored-By: Claude` 등). 커밋 메시지에도 넣지 않는다
+
+
+## 지켜야 할 것
+
+- IDE 설정(`.idea/`, `*.iml`, `.vscode/`), `HELP.md`, `build/`는 커밋하지 않는다. 개인 계정 정보가 들어가고 팀원끼리 계속 충돌한다
+
+- `main`, `develop`에 직접 push 하지 않는다
+- 이슈 없이 코드를 작성하지 않는다. 한 PR은 한 이슈만 다룬다. 범위 밖 수정이 보이면 새 이슈로 따로 제안한다
+- `.env`, API 키, AWS 자격증명, 실제 인물 프로필은 커밋하지 않는다. 새 설정값은 `.env.example`에 키 이름만 추가
+- force push, `reset --hard`, 브랜치 삭제는 먼저 물어본다
+- 리뷰 반영은 새 커밋으로 한다. 리뷰 코멘트에 Pn 규칙(P1~P5)이 붙어 있으면 P1, P2는 반드시 반영하고 나머지는 반영 여부를 답글로 남긴다
+- `.github/workflows`의 Claude Action 설정은 건드리지 않는다
+
+
+## 코드 규칙
+
+- API 경로는 `/api/v1/{도메인}`으로 시작한다 (`/api/v1/auth/login`). ADMIN 전용은 `/api/v1/admin/**`
+- 컨트롤러에는 Swagger용 `@Tag(name = "한글 이름")`, API마다 `@Operation(summary = "한글 요약")`을 붙인다. 실패 code는 `description`에 적는다
+- API 응답은 `ApiResponse`(`global/response`)로 감싼다. `{isSuccess, code, message, result}` 네 필드, `result` 키는 항상 넣는다
+  - 성공: `ApiResponse.onSuccess(dto)`, code `COMMON200`. 돌려줄 데이터가 없으면 `onSuccess(null)` → `"result": null` (204 대신 200)
+  - 목록은 `result`에 배열을 바로 넣지 않고 DTO로 감싼다 (`{"documents": [...]}`). 비어 있으면 `null` 말고 `[]`
+  - 응답 필드명은 도메인을 붙인다 (`userId`, `documentId`). `id`만 쓰지 않는다
+- 에러는 `ApiException(ErrorStatus.XXX)`으로 던지고 `GlobalExceptionHandler`가 `ApiResponse.onFailure`로 바꾼다. `ResponseStatusException`은 쓰지 않는다
+  - 에러 코드는 `global/exception/ErrorStatus`에 HTTP 상태, code(도메인 + 4자리, 예: `AUTH4001`), 메시지로 추가한다
+  - Spring MVC 기본 예외(@Valid 실패, 없는 경로, 메서드 불일치)는 `COMMON400`/`COMMON404`/`COMMON405`, 처리 못 한 예외는 로그 남기고 `COMMON500`
+  - Security 필터에서 막힌 401/403은 `GlobalExceptionHandler`까지 안 오고 `ApiSecurityErrorHandler`가 `AUTH4003`/`AUTH4004`로 응답한다
+- 설정값은 `application-{local,dev}.yml` + 환경변수. 하드코딩 금지
+- 스키마 변경은 Flyway(`db/migration/V{n}__설명.sql`)로만
+- Jev 호출은 `JudgeClient` 인터페이스 뒤에 둔다. Jev 접근이 늦어지면 대체 구현으로 먼저 잇고 나중에 바꾼다
+- 확신도 기준값은 코드에 박지 않고 설정으로
+- 새 기능에는 테스트를 최소 하나 붙인다
+
+
+## 먼저 물어볼 것
+
+아래는 혼자 정하지 말고 구현 전에 확인받는다.
+- 같은 실체로 볼지 애매한 기준 (같은 고객사의 단계별 사업, 그룹사와 계열사)
+- ERD, 테이블 구조 변경
+- 외부 API 키가 필요하거나 비용이 드는 작업
+- 이슈 범위를 넘어가는 리팩토링

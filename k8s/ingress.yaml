@@ -1,0 +1,26 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: jeve-server-api
+  namespace: p2-3
+  annotations:
+    # SKALA skala-pg 클러스터 정책 필수값 (미지정 시 Ingress 생성 거부됨)
+    nginx.ingress.kubernetes.io/whitelist-source-range: "211.45.60.1/32,211.45.60.2/32,211.45.60.3/32,211.45.60.4/32,211.45.60.5/32"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "120"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "120"
+spec:
+  ingressClassName: public-nginx
+  tls:
+    - hosts: [p2-3.skala-ai.com]
+      secretName: team-tls
+  rules:
+    - host: p2-3.skala-ai.com
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: jeve-server
+                port:
+                  number: 8080
