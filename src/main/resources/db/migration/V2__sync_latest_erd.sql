@@ -189,6 +189,23 @@ CREATE TABLE IF NOT EXISTS master.project (
     updated_at     timestamptz  NOT NULL DEFAULT now()
 );
 
+-- 기존 RDS는 구버전 컬럼명(contract_start_date/contract_end_date)이라 CREATE TABLE IF NOT EXISTS 로는 안 바뀜. 최신 ERD 이름으로 맞춤
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'master' AND table_name = 'project' AND column_name = 'contract_start_date')
+       AND NOT EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'master' AND table_name = 'project' AND column_name = 'contract_start') THEN
+        ALTER TABLE master.project RENAME COLUMN contract_start_date TO contract_start;
+    END IF;
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'master' AND table_name = 'project' AND column_name = 'contract_end_date')
+       AND NOT EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'master' AND table_name = 'project' AND column_name = 'contract_end') THEN
+        ALTER TABLE master.project RENAME COLUMN contract_end_date TO contract_end;
+    END IF;
+END $$;
+
 ALTER TABLE master.project ADD COLUMN IF NOT EXISTS revision   bigint      NOT NULL DEFAULT 1;
 ALTER TABLE master.project ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
 ALTER TABLE master.project ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
