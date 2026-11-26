@@ -43,6 +43,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
             case 405 -> ErrorStatus.METHOD_NOT_ALLOWED;
             default -> statusCode.is5xxServerError() ? ErrorStatus.INTERNAL_SERVER_ERROR : ErrorStatus.BAD_REQUEST;
         };
+        if (statusCode.is5xxServerError()) {
+            log.error("처리하지 못한 예외", ex);
+        }
         return ResponseEntity.status(errorStatus.getHttpStatus())
                 .headers(headers)
                 .body(ApiResponse.onFailure(errorStatus));
