@@ -46,7 +46,7 @@ class AuthControllerTest {
     private static final String INACTIVE_LOGIN_ID = "auth-test-inactive";
     private static final String PASSWORD = "test-password";
     /** 아직 admin API가 없어서 Security를 통과하면 404 */
-    private static final String ADMIN_API = "/api/admin/anything";
+    private static final String ADMIN_API = "/api/v1/admin/anything";
 
     @Autowired
     private MockMvc mockMvc;
@@ -130,7 +130,7 @@ class AuthControllerTest {
 
     @Test
     void 로그인_요청에_잘못된_토큰이_붙어_있어도_로그인된다() throws Exception {
-        mockMvc.perform(post("/api/auth/login")
+        mockMvc.perform(post("/api/v1/auth/login")
                         .header("Authorization", "Bearer expired-or-broken-token")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(loginBody(ADMIN_LOGIN_ID, PASSWORD)))
@@ -141,7 +141,7 @@ class AuthControllerTest {
 
     @Test
     void 토큰_없이_보호된_API를_부르면_401() throws Exception {
-        expectUnauthenticated(mockMvc.perform(get("/api/anything")));
+        expectUnauthenticated(mockMvc.perform(get("/api/v1/anything")));
     }
 
     @Test
@@ -180,7 +180,7 @@ class AuthControllerTest {
 
     @Test
     void 지원하지_않는_메서드면_405() throws Exception {
-        mockMvc.perform(get("/api/auth/login").header("Authorization", "Bearer " + loginAndGetToken(ADMIN_LOGIN_ID)))
+        mockMvc.perform(get("/api/v1/auth/login").header("Authorization", "Bearer " + loginAndGetToken(ADMIN_LOGIN_ID)))
                 .andExpect(status().isMethodNotAllowed())
                 .andExpect(jsonPath("$.code").value("COMMON405"));
     }
@@ -191,7 +191,7 @@ class AuthControllerTest {
         user.deactivate();
         appUserRepository.flush();
 
-        expectUnauthenticated(mockMvc.perform(get("/api/anything").header("Authorization", "Bearer " + token)));
+        expectUnauthenticated(mockMvc.perform(get("/api/v1/anything").header("Authorization", "Bearer " + token)));
     }
 
     @Test
@@ -229,7 +229,7 @@ class AuthControllerTest {
     }
 
     private ResultActions login(String loginId, String password) throws Exception {
-        return mockMvc.perform(post("/api/auth/login")
+        return mockMvc.perform(post("/api/v1/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(loginBody(loginId, password)));
     }
