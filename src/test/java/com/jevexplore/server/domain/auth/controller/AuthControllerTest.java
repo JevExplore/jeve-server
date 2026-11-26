@@ -29,6 +29,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 
+import static org.hamcrest.Matchers.nullValue;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -215,14 +216,16 @@ class AuthControllerTest {
         result.andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.isSuccess").value(false))
                 .andExpect(jsonPath("$.code").value("AUTH4001"))
-                .andExpect(jsonPath("$.message").value("아이디 또는 비밀번호가 올바르지 않습니다."));
+                .andExpect(jsonPath("$.message").value("아이디 또는 비밀번호가 올바르지 않습니다."))
+                .andExpect(jsonPath("$.result").value(nullValue()));
     }
 
     /** 토큰 없음 / 서명 오류 / 만료 / 비활성 계정은 Security에서 같은 401 */
     private void expectUnauthenticated(ResultActions result) throws Exception {
         result.andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.isSuccess").value(false))
-                .andExpect(jsonPath("$.code").value("AUTH4003"));
+                .andExpect(jsonPath("$.code").value("AUTH4003"))
+                .andExpect(jsonPath("$.result").value(nullValue()));
     }
 
     private ResultActions login(String loginId, String password) throws Exception {
