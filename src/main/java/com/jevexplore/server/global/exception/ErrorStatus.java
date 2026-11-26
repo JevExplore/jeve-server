@@ -19,7 +19,13 @@ public enum ErrorStatus {
     LOGIN_FAILED(HttpStatus.UNAUTHORIZED, "AUTH4001", "아이디 또는 비밀번호가 올바르지 않습니다."),
     REFRESH_TOKEN_INVALID(HttpStatus.UNAUTHORIZED, "AUTH4002", "다시 로그인해 주세요."),
     UNAUTHENTICATED(HttpStatus.UNAUTHORIZED, "AUTH4003", "인증이 필요합니다."),
-    ACCESS_DENIED(HttpStatus.FORBIDDEN, "AUTH4004", "접근 권한이 없습니다.");
+    ACCESS_DENIED(HttpStatus.FORBIDDEN, "AUTH4004", "접근 권한이 없습니다."),
+
+    // 검색. 검색 에이전트 오류 키를 바꾼 것 (SearchAgentClient)
+    SEARCH_INVALID_PREVIOUS(HttpStatus.BAD_REQUEST, "SEARCH4001", "이어서 검색할 수 없습니다. 새 검색으로 다시 보내 주세요."),
+    SEARCH_INVALID_ANSWER(HttpStatus.BAD_REQUEST, "SEARCH4002", "답 번호가 올바르지 않습니다."),
+    SEARCH_SESSION_NOT_FOUND(HttpStatus.NOT_FOUND, "SEARCH4041", "검색이 없거나 끝났습니다. 처음부터 다시 검색해 주세요."),
+    SEARCH_UPSTREAM_FAILED(HttpStatus.BAD_GATEWAY, "SEARCH5021", "검색 처리 중 외부 호출에 실패했습니다. 다시 시도해 주세요.");
 
     private final HttpStatus httpStatus;
     private final String code;
