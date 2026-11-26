@@ -27,6 +27,8 @@ import java.util.Map;
 @EnableConfigurationProperties(SearchAgentProperties.class)
 public class SearchAgentClient {
 
+    private static final String INTERNAL_TOKEN_HEADER = "X-Internal-Token";
+
     private final RestClient restClient;
     private final boolean configured;
 
@@ -43,6 +45,10 @@ public class SearchAgentClient {
         RestClient.Builder builder = RestClient.builder().requestFactory(requestFactory);
         if (configured) {
             builder.baseUrl(properties.baseUrl());
+        }
+        // 클러스터에 Pod 간 NetworkPolicy가 없어서, 다른 Pod가 user_id를 바꿔 직접 부르지 못하게 에이전트가 이 값을 확인함
+        if (StringUtils.hasText(properties.internalToken())) {
+            builder.defaultHeader(INTERNAL_TOKEN_HEADER, properties.internalToken());
         }
         this.restClient = builder.build();
     }
