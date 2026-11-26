@@ -160,6 +160,7 @@ JPA/Neo4j 트랜잭션 매니저 분리(Neo4j repository를 처음 만들 때), 
 - 커밋 전 검사: `./gradlew build` (테스트가 로컬 PostgreSQL, Neo4j, Redis에 붙으니 `docker compose up -d --wait` 먼저). macOS에서 `JAVA_HOME`이 깨져 있으면 `export JAVA_HOME=$(/usr/libexec/java_home -v 21)`
 - `git status`에 `.idea/`, `*.iml`, `HELP.md`, `build/`가 섞여 있으면 빼고 커밋한다. 개인 계정 정보가 들어가고 팀원끼리 계속 충돌한다
 - `main`에 push되면 `deploy.yml`이 돌아 바로 배포된다. 머지가 곧 배포
+  - 배포 job은 self-hosted 러너(`runs-on: self-hosted`)에서 돈다. 배포가 queued로 멈춰 있으면 러너가 꺼져 있는지부터 확인한다
 - `develop`은 더 쓰지 않는다. 브랜치는 `main`에서 따고 PR base도 `main`
 
 ## 협업 규칙 (JevE 레포 공통)
