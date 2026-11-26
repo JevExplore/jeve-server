@@ -1,0 +1,32 @@
+package com.jevexplore.server.domain.search.dto;
+
+import com.fasterxml.jackson.annotation.JsonProperty;
+
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 검색 에이전트 원본 응답(snake_case). status마다 오는 칸이 다름
+ * - ready: session_id, notes, shape, total, rows
+ * - end: guide
+ * - ask: session_id, questions
+ * rows는 shape.type마다 칸이 달라서 Map으로 받음
+ */
+public record AgentSearchResponse(
+        String status,
+        @JsonProperty("session_id") String sessionId,
+        List<String> notes,
+        String guide,
+        Map<String, Object> shape,
+        Long total,
+        List<Map<String, Object>> rows,
+        List<Question> questions
+) {
+
+    public record Question(String id, String text, boolean multi, List<Option> options) {
+    }
+
+    /** codes가 빈 배열이면 "없음" 보기 */
+    public record Option(String label, List<String> codes) {
+    }
+}
