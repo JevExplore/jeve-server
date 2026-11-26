@@ -47,16 +47,14 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/health/**", "/actuator/info", "/error").permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
-                // 토큰 없이 보호된 API 호출(401), 권한 없음(403)을 ApiResponse 형식으로
-                .exceptionHandling(e -> e
-                        .authenticationEntryPoint(apiSecurityErrorHandler)
-                        .accessDeniedHandler(apiSecurityErrorHandler))
-                // Authorization: Bearer 토큰 검증. 토큰이 틀리거나 만료됐거나 계정이 비활성이면 401
+                // 권한 없음(403)을 ApiResponse 형식으로
+                .exceptionHandling(e -> e.accessDeniedHandler(apiSecurityErrorHandler))
+                // Authorization: Bearer 토큰 검증. 토큰이 없거나 틀리거나 만료됐거나 계정이 비활성이면 401.
+                // 여기 entry point가 토큰 없는 요청의 기본 entry point로도 등록돼서 exceptionHandling에 따로 안 넣음
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .bearerTokenResolver(bearerTokenResolver())
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtUserAuthenticationConverter))
-                        .authenticationEntryPoint(apiSecurityErrorHandler)
-                        .accessDeniedHandler(apiSecurityErrorHandler));
+                        .authenticationEntryPoint(apiSecurityErrorHandler));
         return http.build();
     }
 
