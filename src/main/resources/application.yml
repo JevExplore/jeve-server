@@ -43,6 +43,10 @@ app:
     secret: ${JWT_SECRET}                                   # HS256, 32바이트 이상
     access-token-validity: ${JWT_ACCESS_TOKEN_VALIDITY:PT1H}
     refresh-token-validity: ${JWT_REFRESH_TOKEN_VALIDITY:P14D}
+  bootstrap-admin:                                       # 활성 ADMIN이 없을 때만 초기 관리자 1개 생성(#29). 아이디 비면 꺼짐
+    login-id: ${BOOTSTRAP_ADMIN_LOGIN_ID:}
+    password: ${BOOTSTRAP_ADMIN_PASSWORD:}                # dev는 jeve-server-bootstrap-admin Secret. 12자 이상, 72바이트 이하
+    display-name: ${BOOTSTRAP_ADMIN_DISPLAY_NAME:관리자}
   search-agent:
     base-url: ${SEARCH_AGENT_BASE_URL:}                  # 검색 에이전트(FastAPI) 내부 주소. 비어 있으면 검색 API만 COMMON500
     internal-token: ${INTERNAL_API_TOKEN:}              # X-Internal-Token 헤더로 보냄. dev는 app-secrets, 로컬은 비워 둠
