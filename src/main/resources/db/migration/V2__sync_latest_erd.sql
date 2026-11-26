@@ -189,6 +189,23 @@ CREATE TABLE IF NOT EXISTS master.project (
     updated_at     timestamptz  NOT NULL DEFAULT now()
 );
 
+-- 기존 RDS는 구버전 컬럼명(contract_start_date/contract_end_date)이라 CREATE TABLE IF NOT EXISTS 로는 안 바뀜. 최신 ERD 이름으로 맞춤
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'master' AND table_name = 'project' AND column_name = 'contract_start_date')
+       AND NOT EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'master' AND table_name = 'project' AND column_name = 'contract_start') THEN
+        ALTER TABLE master.project RENAME COLUMN contract_start_date TO contract_start;
+    END IF;
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'master' AND table_name = 'project' AND column_name = 'contract_end_date')
+       AND NOT EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'master' AND table_name = 'project' AND column_name = 'contract_end') THEN
+        ALTER TABLE master.project RENAME COLUMN contract_end_date TO contract_end;
+    END IF;
+END $$;
+
 ALTER TABLE master.project ADD COLUMN IF NOT EXISTS revision   bigint      NOT NULL DEFAULT 1;
 ALTER TABLE master.project ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
 ALTER TABLE master.project ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
@@ -352,10 +369,40 @@ BEGIN
           FROM dictionary.rule r
          WHERE r.rule_id = rv.rule_id;
 
+        -- 구버전 복합 FK(rule_id, entity_type) 및 dictionary.rule 의 구 제약 선행 제거
+        FOR rec IN
+            SELECT conname FROM pg_constraint
+            WHERE conrelid = 'dictionary.rule_version'::regclass
+              AND contype = 'f'
+              AND confrelid = 'dictionary.rule'::regclass
+        LOOP
+            EXECUTE format('ALTER TABLE dictionary.rule_version DROP CONSTRAINT IF EXISTS %I', rec.conname);
+        END LOOP;
+
+        FOR rec IN
+            SELECT conname FROM pg_constraint
+            WHERE conrelid = 'dictionary.rule'::regclass
+              AND contype IN ('f', 'c', 'u')
+        LOOP
+            EXECUTE format('ALTER TABLE dictionary.rule DROP CONSTRAINT IF EXISTS %I', rec.conname);
+        END LOOP;
+
         ALTER TABLE dictionary.rule DROP COLUMN IF EXISTS entity_type;
         ALTER TABLE dictionary.rule DROP COLUMN IF EXISTS alias_key;
         ALTER TABLE dictionary.rule DROP COLUMN IF EXISTS scope_key;
         ALTER TABLE dictionary.rule DROP COLUMN IF EXISTS current_revision;
+    END IF;
+
+    -- 단일 열 FK(rule_id -> dictionary.rule.rule_id) 보장
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'dictionary.rule_version'::regclass
+          AND contype = 'f'
+          AND confrelid = 'dictionary.rule'::regclass
+    ) THEN
+        ALTER TABLE dictionary.rule_version
+            ADD CONSTRAINT fk_rule_version_rule
+            FOREIGN KEY (rule_id) REFERENCES dictionary.rule(rule_id);
     END IF;
 
     UPDATE dictionary.rule_version SET origin = 'baseline' WHERE origin = 'seed';
