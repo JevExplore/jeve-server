@@ -5,11 +5,11 @@ import com.jevexplore.server.domain.auth.dto.LoginResponse;
 import com.jevexplore.server.domain.auth.dto.LoginResult;
 import com.jevexplore.server.domain.auth.entity.AppUser;
 import com.jevexplore.server.domain.auth.repository.AppUserRepository;
+import com.jevexplore.server.global.exception.ApiException;
+import com.jevexplore.server.global.exception.ErrorStatus;
 import com.jevexplore.server.global.security.JwtProvider;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Optional;
@@ -51,7 +51,7 @@ public class AuthService {
         // 아이디 없음 / 비밀번호 틀림 / 비활성 계정 모두 같은 401 (어느 쪽이 틀렸는지 알려주지 않음)
         AppUser user = found
                 .filter(u -> passwordMatches && u.isActive())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "아이디 또는 비밀번호가 올바르지 않습니다."));
+                .orElseThrow(() -> new ApiException(ErrorStatus.LOGIN_FAILED));
 
         return issueTokens(user);
     }
@@ -61,7 +61,7 @@ public class AuthService {
         AppUser user = refreshTokenService.consume(refreshToken)
                 .flatMap(appUserRepository::findById)
                 .filter(AppUser::isActive)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "다시 로그인해 주세요."));
+                .orElseThrow(() -> new ApiException(ErrorStatus.REFRESH_TOKEN_INVALID));
 
         return issueTokens(user);
     }
