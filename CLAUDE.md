@@ -118,6 +118,7 @@ com.jevexplore.server
   - 실패 code: 로그인 `AUTH4001`(아이디 없음·비번 틀림·비활성 모두 같음), 재발급 `AUTH4002`, 토큰 없음·만료·서명 오류·비활성 `AUTH4003`, 권한 없음 `AUTH4004`. 프론트는 `AUTH4003`이면 refresh 한 번 시도, `AUTH4002`면 로그아웃
 - 경로 규칙은 `SecurityConfig` 한 곳에서 관리한다
   - 토큰 없이 허용: `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout`, `/actuator/health/**`, `/actuator/info`, `/error`
+  - Swagger(`/swagger-ui.html`, `/swagger-ui/**`, `/v3/api-docs/**`)도 토큰 없이 허용. `SWAGGER_ENABLED=true`일 때만 열리고 아니면 404. local은 `.env.example`에서 켜고 dev는 기본 꺼짐
   - `/api/v1/admin/**`은 ADMIN만. User2 전용 API는 이 경로 아래에 만든다
   - 그 외 전부 토큰 필요
 - 계정은 `identity.app_user`. 회원가입 없이 관리자가 발급한다. 비밀번호는 BCrypt(`password_hash`)로만 저장
@@ -130,7 +131,7 @@ com.jevexplore.server
 - local 테스트 계정은 `db/seed/local`(repeatable 마이그레이션, local 프로필에서만)에 둔다. 실제 계정이나 dev 계정은 여기에 넣지 않는다
 
 ### 나중에 따로 이슈로 하는 것
-Swagger(#11), JPA/Neo4j 트랜잭션 매니저 분리(Neo4j repository를 처음 만들 때), S3·Python API 클라이언트, CI, Dockerfile
+JPA/Neo4j 트랜잭션 매니저 분리(Neo4j repository를 처음 만들 때), S3·Python API 클라이언트, CI, Dockerfile
 - CI를 붙일 때: 테스트(`@SpringBootTest`)가 실제 PostgreSQL과 `.env` 값에 붙는다. CI에는 `.env`가 없으니 `JWT_SECRET`(32바이트 이상), `DB_*`, `NEO4J_*`, `REDIS_*`를 환경변수로 주입하고 PostgreSQL·Neo4j·Redis 서비스 컨테이너를 띄워야 테스트가 뜬다. 시드 계정 로그인 테스트는 `db/seed/local`이 돌아야 통과하니 CI도 `SPRING_PROFILES_ACTIVE=local`로 돌리거나 그 테스트에 프로필 조건을 건다
 
 
