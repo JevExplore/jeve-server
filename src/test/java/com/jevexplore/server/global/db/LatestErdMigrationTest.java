@@ -1,0 +1,116 @@
+package com.jevexplore.server.global.db;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+@SpringBootTest
+@Transactional
+class LatestErdMigrationTest {
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Test
+    void migratesAll29TablesAnd2Views() {
+        Integer tableCount = jdbcTemplate.queryForObject("""
+                SELECT count(*)
+                FROM information_schema.tables
+                WHERE table_schema IN ('auth','search','master','dictionary','source','identity','work','final','ops')
+                  AND table_type = 'BASE TABLE'
+                  AND table_name <> 'flyway_schema_history'
+                """, Integer.class);
+        Integer viewCount = jdbcTemplate.queryForObject("""
+                SELECT count(*)
+                FROM information_schema.tables
+                WHERE table_schema = 'final'
+                  AND table_type = 'VIEW'
+                """, Integer.class);
+        String oldAppUser = jdbcTemplate.queryForObject(
+                "SELECT to_regclass('identity.app_user')::text", String.class);
+        String newAppUser = jdbcTemplate.queryForObject(
+                "SELECT to_regclass('auth.app_user')::text", String.class);
+        String queryHistory = jdbcTemplate.queryForObject(
+                "SELECT to_regclass('search.query_history')::text", String.class);
+
+        assertThat(tableCount).isEqualTo(29);
+        assertThat(viewCount).isEqualTo(2);
+        assertThat(oldAppUser).isNull();
+        assertThat(newAppUser).isNotNull();
+        assertThat(queryHistory).isNotNull();
+    }
+
+    @Test
+    void rejectsReviewTaskHeldWithoutHoldAction() {
+        seedCareerRow("T9001", "T9001-001");
+
+        assertThatThrownBy(() -> jdbcTemplate.update("""
+                INSERT INTO work.review_task (
+                    row_id, source_revision, branch, status, reason_codes, opened_career_revision, answer_action
+                ) VALUES ('T9001-001', 1, 'tech', 'held', ARRAY['UNSURE'], 1, 'approve')
+                """))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void rejectsInvalidNormItemReasonCode() {
+        seedCareerRow("T9002", "T9002-001");
+
+        assertThatThrownBy(() -> jdbcTemplate.update("""
+                INSERT INTO work.norm_item (
+                    row_id, source_revision, branch, field_name, display_order, raw_value, status, reason_code
+                ) VALUES ('T9002-001', 1, 'tech', 'tech', 1, 'Java', 'pending', 'LOW_CONFIDENCE')
+                """))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void rejectsRuleVersionBlockedWithoutReason() {
+        UUID ruleId = UUID.randomUUID();
+        jdbcTemplate.update("INSERT INTO dictionary.rule (rule_id) VALUES (?)", ruleId);
+
+        assertThatThrownBy(() -> jdbcTemplate.update("""
+                INSERT INTO dictionary.rule_version (
+                    rule_id, revision, entity_type, alias_key, origin, status
+                ) VALUES (?, 1, 'role', '팀장', 'baseline', 'blocked')
+                """, ruleId))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void rejectsMasterChangeLogAppliedWithoutEntityKey() {
+        assertThatThrownBy(() -> jdbcTemplate.update("""
+                INSERT INTO master.change_log (entity, change, status, changed_at)
+                VALUES ('project', 'new', 'applied', now())
+                """))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    private void seedCareerRow(String personId, String rowId) {
+        UUID sourceId = UUID.randomUUID();
+        jdbcTemplate.update("""
+                INSERT INTO identity.person (person_id, person_name, start_year, ax_start_year)
+                VALUES (?, '테스트', DATE '2020-01-01', DATE '2021-01-01')
+                """, personId);
+        jdbcTemplate.update("""
+                INSERT INTO source.document (source_id, bucket, object_key, content_hash)
+                VALUES (?, 'test-bucket', ?, 'hash')
+                """, sourceId, "test/" + personId + ".json");
+        jdbcTemplate.update("""
+                INSERT INTO source."row" (row_id, source_revision, source_id, person_id, raw_json, raw_hash)
+                VALUES (?, 1, ?, ?, '{}'::jsonb, 'rowhash')
+                """, rowId, sourceId, personId);
+        jdbcTemplate.update("""
+                INSERT INTO work.career (row_id, source_revision, period_start, period_end, period_end_type, load_phase, review_status)
+                VALUES (?, 1, DATE '2022-01-01', DATE '2022-12-31', 'recorded', 'baseline', 'pending')
+                """, rowId);
+    }
+}

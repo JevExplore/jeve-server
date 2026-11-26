@@ -6,7 +6,7 @@ Jev 결정 모델로 엔티티를 정규화하고, 그 결과로 인재 지식 �
 ## 프로젝트 정보
 
 - Java 21 / Spring Boot 4.1 / Gradle
-- PostgreSQL 18 (AWS RDS): `work`(정규화 작업 영역), `final`(확정 영역), `identity`(로그인 계정) 스키마
+- PostgreSQL 18 (AWS RDS): `auth`(로그인 계정), `search`(채팅 이력), `identity`(인재), `master`/`dictionary`/`source`/`work`/`final`/`ops`(정규화) 스키마
 - Neo4j: 사람-프로젝트-고객사-기술 관계
 - Redis: refresh token 저장
 - S3: 원본 프로필
@@ -23,7 +23,7 @@ Jev 결정 모델로 엔티티를 정규화하고, 그 결과로 인재 지식 �
 ### 완료 기준
 - `docker compose up -d --wait` → `./gradlew clean build` → `./gradlew bootRun` 이 순서로 에러 없이 뜬다
 - `curl localhost:8080/actuator/health` 가 `{"status":"UP"}`
-- PostgreSQL에 `work`, `final`, `identity` 스키마가 생겨 있다
+- PostgreSQL에 `auth`, `search`, `identity`, `master`, `dictionary`, `source`, `work`, `final`, `ops` 스키마가 생겨 있다
 
 ### 프로젝트 생성 값
 | 항목 | 값 |
@@ -81,7 +81,7 @@ com.jevexplore.server
 - `application-local.yml`: 로컬 docker DB
 - `application-dev.yml`: EKS + RDS. 값은 전부 환경변수(Secret)로만
 - JPA `ddl-auto: validate`, `open-in-view: false`
-- Flyway `schemas: work,final,identity`, `create-schemas: true`. 테이블은 `src/main/resources/db/migration/V{n}__설명.sql`
+- Flyway `schemas: work,final,identity,auth,search`, `create-schemas: true`. 테이블은 `src/main/resources/db/migration/V{n}__설명.sql`
 - Actuator는 `health`, `info`만 노출, `health.probes.enabled: true`
 - 값이 바뀌는 건 전부 `${ENV_NAME}`으로. 하드코딩 금지
 
@@ -119,7 +119,7 @@ com.jevexplore.server
   - Swagger(`/swagger-ui.html`, `/swagger-ui/**`, `/v3/api-docs/**`)도 토큰 없이 허용. `SWAGGER_ENABLED=true`일 때만 열리고 아니면 404. local은 `.env.example`에서 켜고 dev는 기본 꺼짐
   - `/api/v1/admin/**`은 ADMIN만. User2 전용 API는 이 경로 아래에 만든다
   - 그 외 전부 토큰 필요
-- 계정은 `identity.app_user`. 회원가입 없이 관리자가 발급한다. 비밀번호는 BCrypt(`password_hash`)로만 저장
+- 계정은 `auth.app_user`. 회원가입 없이 관리자가 발급한다. 비밀번호는 BCrypt(`password_hash`)로만 저장
 - 계정을 지우지 않고 `is_active = false`로 막는다. 검토 이력(`assignee_id`, `actor_id`, `approved_by`)이 계정을 가리키기 때문
 - 로그인 실패는 아이디 없음 / 비밀번호 틀림 / 비활성 모두 같은 401. 어느 쪽이 틀렸는지 응답에 넣지 않는다
   - 응답 시간도 맞춘다. 아이디가 없어도 더미 해시로 BCrypt 비교를 한 번 돌린다

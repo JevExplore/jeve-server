@@ -39,6 +39,15 @@ BEGIN
         FROM identity.app_user
         ON CONFLICT (login_id) DO NOTHING;
 
+        IF EXISTS (
+            SELECT 1 FROM identity.app_user o
+            WHERE NOT EXISTS (
+                SELECT 1 FROM auth.app_user n WHERE n.user_id = o.user_id
+            )
+        ) THEN
+            RAISE EXCEPTION 'identity.app_user migration conflict: user_id mismatch in auth.app_user';
+        END IF;
+
         FOR rec IN
             SELECT n.nspname AS schema_name,
                    c.relname AS table_name,
@@ -111,6 +120,8 @@ BEGIN
 
     IF NOT EXISTS (SELECT 1 FROM master.client WHERE domain_id IS NULL) THEN
         ALTER TABLE master.client ALTER COLUMN domain_id SET NOT NULL;
+    ELSE
+        RAISE EXCEPTION 'master.client.domain_id contains NULL values; cannot enforce NOT NULL';
     END IF;
 
     IF NOT EXISTS (
@@ -247,6 +258,8 @@ BEGIN
         ALTER TABLE identity.person
             ALTER COLUMN start_year    SET NOT NULL,
             ALTER COLUMN ax_start_year SET NOT NULL;
+    ELSE
+        RAISE EXCEPTION 'identity.person start_year/ax_start_year contains NULL values; cannot enforce NOT NULL';
     END IF;
 END $$;
 
@@ -342,6 +355,8 @@ BEGIN
 
     IF NOT EXISTS (SELECT 1 FROM dictionary.rule_version WHERE alias_key IS NULL) THEN
         ALTER TABLE dictionary.rule_version ALTER COLUMN alias_key SET NOT NULL;
+    ELSE
+        RAISE EXCEPTION 'dictionary.rule_version.alias_key contains NULL values; cannot enforce NOT NULL';
     END IF;
 
     ALTER TABLE dictionary.rule_version DROP COLUMN IF EXISTS domain_id;
@@ -370,7 +385,7 @@ CREATE TABLE IF NOT EXISTS work.career (
     period_end                 date,
     duration_months            int         CHECK (duration_months > 0),
     period_end_type            varchar(20) CHECK (period_end_type IN ('recorded', 'planned')),
-    load_phase                 varchar(20) CHECK (load_phase IN ('baseline', 'incremental')),
+    load_phase                 varchar(20) CONSTRAINT chk_work_career_load_phase CHECK (load_phase IN ('baseline', 'incremental')),
     review_status              varchar(20) NOT NULL
                                CHECK (review_status IN ('auto', 'pending', 'approved', 'held')),
     pending_branches           text[],
@@ -700,6 +715,8 @@ BEGIN
         ALTER TABLE ops.outbox
             ALTER COLUMN payload      SET NOT NULL,
             ALTER COLUMN payload_hash SET NOT NULL;
+    ELSE
+        RAISE EXCEPTION 'ops.outbox payload/payload_hash contains NULL values; cannot enforce NOT NULL';
     END IF;
 END $$;
 

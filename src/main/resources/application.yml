@@ -19,7 +19,7 @@ spring:
 
   flyway:
     enabled: true
-    schemas: work,final,identity,auth,search   # 정규화 작업 영역 / 확정 영역 / 계정
+    schemas: work,final,identity,auth,search   # work 첫 번째 유지(work.flyway_schema_history 기준). master/dictionary/source/ops 는 V2 에서 생성
     create-schemas: true
 
 springdoc:
