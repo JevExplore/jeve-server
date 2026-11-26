@@ -90,7 +90,9 @@ class AuthRefreshTest {
 
     @Test
     void refresh_쿠키가_없거나_모르는_값이면_401() throws Exception {
-        mockMvc.perform(post("/api/auth/refresh")).andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/auth/refresh"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("AUTH4002"));
         refresh("unknown-token").andExpect(status().isUnauthorized());
     }
 
