@@ -60,6 +60,20 @@ spec:
                 secretKeyRef:
                   name: rds-credentials
                   key: PGPASSWORD
+            # 초기 관리자(#29). gha-p2-3이 Secret을 못 만들어서 캠퍼스 kubectl로 수동 생성.
+            # optional이라 Secret이 없어도 뜨고, 관리자 생성된 뒤 Secret을 지워도 재시작에 문제 없음
+            - name: BOOTSTRAP_ADMIN_LOGIN_ID
+              valueFrom:
+                secretKeyRef:
+                  name: jeve-server-bootstrap-admin
+                  key: login-id
+                  optional: true
+            - name: BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: jeve-server-bootstrap-admin
+                  key: password
+                  optional: true
           envFrom:
             - configMapRef: { name: jeve-server-config }
             - configMapRef: { name: s3-config }
