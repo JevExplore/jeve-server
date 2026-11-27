@@ -18,9 +18,12 @@ permissions:
 
 jobs:
   codex-review:
+    # 팀원(저장소 소유자, org 멤버, 협업자) 댓글만. 아래 concurrency가 Codex 권한 검사보다 먼저라
+    # 권한 없는 사람이 @codex를 달면 진행 중인 리뷰가 취소될 수 있어서 job 단계에서 거름
     if: >-
       contains(github.event.comment.body, '@codex') &&
-      (github.event_name == 'pull_request_review_comment' || github.event.issue.pull_request)
+      (github.event_name == 'pull_request_review_comment' || github.event.issue.pull_request) &&
+      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
     runs-on: ubuntu-latest
     concurrency:
       group: codex-review-${{ github.repository }}-${{ github.event.issue.number || github.event.pull_request.number }}
@@ -60,6 +63,8 @@ jobs:
           openai-api-key: ${{ secrets.OPENAI_API_KEY }}
           permission-profile: ":read-only"
           model: gpt-6.2-astra
+          # 결과를 파일로 받음. 환경변수로 넘기면 긴 리뷰(약 128KiB 넘음)에서 댓글 step이 시작도 못 함
+          output-file: ${{ runner.temp }}/codex-review.md
           prompt: |
             당신은 ${{ github.repository }} 저장소의 PR #${{ env.PR_NUMBER }} 를 리뷰하는 시니어 코드 리뷰어입니다.
             반드시 한국어로만 답변하세요.
@@ -99,7 +104,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/github-script@v8
         env:
-          CODEX_FINAL_MESSAGE: ${{ steps.run_codex.outputs.final-message }}
+          CODEX_OUTPUT_FILE: ${{ runner.temp }}/codex-review.md
           CODEX_OUTCOME: ${{ steps.run_codex.outcome }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         with:
@@ -108,7 +113,13 @@ jobs:
             const MAX = 60000;
             const outcome = process.env.CODEX_OUTCOME;
             if (outcome === 'cancelled') return;
-            let body = process.env.CODEX_FINAL_MESSAGE || '';
+            const fs = require('fs');
+            let body = '';
+            try {
+              body = fs.readFileSync(process.env.CODEX_OUTPUT_FILE, 'utf8');
+            } catch {
+              // Codex가 실패해서 파일이 없으면 아래에서 실패 문구로 바뀜
+            }
             if (outcome !== 'success') {
               // skipped: 앞 step 실패, failure: Codex 실행 실패(권한 없는 사용자 포함)
               body = `⚠️ Codex 리뷰를 실행하지 못했어요 (${outcome || 'not run'}). 댓글 작성자에게 저장소 쓰기 권한이 있는지, 로그를 확인해 주세요.\n로그: ${process.env.RUN_URL}`;
