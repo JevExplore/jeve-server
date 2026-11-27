@@ -64,6 +64,8 @@ kubectl -n p2-3 rollout restart deployment/jeve-server
 - 위 `read` 형식은 zsh 기준이에요. bash는 `read -r -p "관리자 아이디: " ADMIN_ID; read -rs -p "관리자 비밀번호: " ADMIN_PW; echo`
 - 로그에 `초기 관리자 계정 생성: loginId=...`가 찍히면 끝. 그 뒤 Secret은 지워도 돼요(`kubectl -n p2-3 delete secret jeve-server-bootstrap-admin`)
 - 비밀번호를 바꾸거나 다시 만들고 싶을 때 Secret만 바꿔서는 안 바뀌어요. 활성 ADMIN이 있으면 건너뛰기 때문
+- 비밀번호를 빈 값이나 12자 미만으로 넣으면 파드가 뜨지 않아요. `kubectl -n p2-3 logs deploy/jeve-server`에 `BOOTSTRAP_ADMIN_PASSWORD는 12자 이상이어야 합니다`가 보이면 Secret을 다시 만들어 주세요 (롤아웃 실패라 예전 파드는 계속 떠 있어요)
+- 같은 아이디의 계정(비활성 ADMIN, USER)이 이미 있으면 안 만들고 `계정이 이미 있어 ... 초기 관리자를 만들지 않음` 경고만 남겨요. 다른 아이디로 Secret을 다시 만들어 주세요
 
 ## 응답 형식
 모든 API가 같은 형식으로 응답함. `result` 키는 항상 있고, 실패나 데이터 없는 성공이면 `null`
