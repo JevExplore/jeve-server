@@ -115,14 +115,21 @@ jobs:
             if (outcome === 'cancelled') return;
             const fs = require('fs');
             let body = '';
-            try {
-              body = fs.readFileSync(process.env.CODEX_OUTPUT_FILE, 'utf8');
-            } catch {
-              // Codex가 실패해서 파일이 없으면 아래에서 실패 문구로 바뀜
+            let readFailed = false;
+            if (outcome === 'success') {
+              try {
+                body = fs.readFileSync(process.env.CODEX_OUTPUT_FILE, 'utf8');
+              } catch (error) {
+                // 빈 결과와 파일 전달 실패를 구분하려고 로그에 남김
+                core.warning(`Codex 결과 파일 읽기 실패 (${error.code ?? error.message})`);
+                readFailed = true;
+              }
             }
             if (outcome !== 'success') {
               // skipped: 앞 step 실패, failure: Codex 실행 실패(권한 없는 사용자 포함)
               body = `⚠️ Codex 리뷰를 실행하지 못했어요 (${outcome || 'not run'}). 댓글 작성자에게 저장소 쓰기 권한이 있는지, 로그를 확인해 주세요.\n로그: ${process.env.RUN_URL}`;
+            } else if (readFailed) {
+              body = `⚠️ Codex 리뷰는 끝났는데 결과 파일을 읽지 못했어요.\n로그: ${process.env.RUN_URL}`;
             } else if (!body.trim()) {
               body = `⚠️ Codex 리뷰는 끝났는데 결과가 비어 있어요.\n로그: ${process.env.RUN_URL}`;
             } else if (body.length > MAX) {
