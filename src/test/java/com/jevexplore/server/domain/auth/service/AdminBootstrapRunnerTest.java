@@ -104,6 +104,22 @@ class AdminBootstrapRunnerTest {
     }
 
     @Test
+    void 같은_아이디의_비활성_ADMIN이_있어도_건드리지_않는다() {
+        // 활성 ADMIN은 0명이지만 다시 살리지 않음. 운영자가 다른 아이디로 Secret을 다시 만들어야 하는 상황
+        jdbcTemplate.update("""
+                INSERT INTO auth.app_user (login_id, password_hash, display_name, user_role, is_active)
+                VALUES (?, 'old-admin-hash', '예전 관리자', 'ADMIN', false)
+                """, LOGIN_ID);
+
+        runner.run(null);
+
+        AppUser existing = appUserRepository.findByLoginId(LOGIN_ID).orElseThrow();
+        assertThat(existing.isActive()).isFalse();
+        assertThat(existing.getPasswordHash()).isEqualTo("old-admin-hash");
+        assertThat(appUserRepository.existsByUserRoleAndActiveTrue(UserRole.ADMIN)).isFalse();
+    }
+
+    @Test
     void 아이디가_비어_있으면_꺼진다() {
         assertThat(new AdminBootstrapProperties("", null, null).enabled()).isFalse();
         assertThat(new AdminBootstrapProperties(null, null, null).enabled()).isFalse();
@@ -114,6 +130,8 @@ class AdminBootstrapRunnerTest {
         assertThatThrownBy(() -> new AdminBootstrapProperties("boot-admin", "short", null))
                 .isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> new AdminBootstrapProperties("boot-admin", "가".repeat(25), null))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> new AdminBootstrapProperties("a".repeat(101), PASSWORD, null))
                 .isInstanceOf(IllegalStateException.class);
     }
 
