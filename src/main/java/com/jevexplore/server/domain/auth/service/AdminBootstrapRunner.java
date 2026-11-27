@@ -46,9 +46,18 @@ public class AdminBootstrapRunner implements ApplicationRunner {
                 properties.loginId(), passwordEncoder.encode(properties.password()), properties.displayName());
         if (inserted == 1) {
             log.info("초기 관리자 계정 생성: loginId={}", properties.loginId());
-        } else {
-            // 다른 파드가 먼저 만들었거나, 같은 아이디의 다른 계정(USER, 비활성)이 이미 있는 경우. 기존 계정은 안 건드림
-            log.warn("loginId={} 계정이 이미 있어 초기 관리자를 만들지 않음", properties.loginId());
+            return;
         }
+
+        // 같은 아이디가 이미 있음. 기존 계정은 안 건드림
+        appUserRepository.findByLoginId(properties.loginId()).ifPresent(existing -> {
+            if (existing.getUserRole() == UserRole.ADMIN && existing.isActive()) {
+                log.info("다른 파드가 초기 관리자를 먼저 만듦: loginId={}", properties.loginId());
+            } else {
+                log.warn("loginId={} 계정이 이미 있어(role={}, active={}) 초기 관리자를 만들지 않음. "
+                                + "활성 ADMIN이 없으니 다른 아이디로 Secret을 다시 만들거나 그 계정을 활성 ADMIN으로 바꿔야 함",
+                        properties.loginId(), existing.getUserRole(), existing.isActive());
+            }
+        });
     }
 }
