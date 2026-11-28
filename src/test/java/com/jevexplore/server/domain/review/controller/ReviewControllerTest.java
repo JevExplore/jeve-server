@@ -117,6 +117,14 @@ class ReviewControllerTest {
     }
 
     @Test
+    void 목록에_빈_카드가_있으면_502() throws Exception {
+        server.respond(200, "[null]");
+        mockMvc.perform(get("/api/v1/admin/reviews").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.code").value("REVIEW5021"));
+    }
+
+    @Test
     void 목록_status나_limit이_틀리면_정규화_서버를_안_부르고_400() throws Exception {
         mockMvc.perform(get("/api/v1/admin/reviews").param("status", "all")
                         .header("Authorization", "Bearer " + adminToken))

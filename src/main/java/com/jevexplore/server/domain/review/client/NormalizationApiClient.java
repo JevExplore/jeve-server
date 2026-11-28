@@ -18,6 +18,7 @@ import java.net.http.HttpClient;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Supplier;
 
 /**
@@ -65,7 +66,7 @@ public class NormalizationApiClient {
 
     /** GET /reviews. personId가 비면 안 보냄 */
     public List<Map<String, Object>> listReviews(String personId, String status, int limit, int offset) {
-        return call(() -> restClient.get()
+        List<Map<String, Object>> reviews = call(() -> restClient.get()
                 .uri(uri -> {
                     Map<String, Object> variables = new HashMap<>();
                     variables.put("status", status);
@@ -83,6 +84,12 @@ public class NormalizationApiClient {
                 })
                 .retrieve()
                 .body(LIST));
+        // [null]처럼 카드가 빠진 목록은 화면이 못 그림. 빈 목록([])은 정상
+        if (reviews.stream().anyMatch(Objects::isNull)) {
+            log.warn("정규화 서버 검토 목록에 빈 카드가 있음");
+            throw new ApiException(ErrorStatus.REVIEW_UPSTREAM_FAILED);
+        }
+        return reviews;
     }
 
     /** POST /reviews. 이미 열린 카드면 그 카드를 그대로 돌려줌 */
