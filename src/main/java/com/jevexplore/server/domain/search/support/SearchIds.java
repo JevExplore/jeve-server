@@ -4,6 +4,8 @@ package com.jevexplore.server.domain.search.support;
 public final class SearchIds {
 
     public static final String PATTERN = "^[A-Za-z0-9_-]{1,40}$";
+    /** 빈 문자열도 허용 (선택 쿼리 파라미터) */
+    public static final String OPTIONAL_PATTERN = "^[A-Za-z0-9_-]{0,40}$";
 
     private SearchIds() {
     }

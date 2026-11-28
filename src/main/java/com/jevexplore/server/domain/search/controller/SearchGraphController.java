@@ -59,8 +59,9 @@ public class SearchGraphController {
     @GetMapping("/people/{personId}")
     public ApiResponse<Map<String, Object>> personProjects(
             @PathVariable @Pattern(regexp = SearchIds.PATTERN) String personId,
-            @RequestParam(required = false) @Size(max = 100) String sessionId,
-            @RequestParam(required = false) @Pattern(regexp = SearchIds.PATTERN) String businessCode,
+            // 빈 값(?businessCode=)도 안 보낸 것과 같게. 값이 있으면 id 형식만
+            @RequestParam(defaultValue = "") @Size(max = 100) String sessionId,
+            @RequestParam(defaultValue = "") @Pattern(regexp = SearchIds.OPTIONAL_PATTERN) String businessCode,
             Authentication authentication) {
         return ApiResponse.onSuccess(
                 searchGraphService.personProjects(authentication.getName(), personId, sessionId, businessCode));

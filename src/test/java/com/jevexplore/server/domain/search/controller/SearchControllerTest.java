@@ -405,6 +405,11 @@ class SearchControllerTest {
         mockMvc.perform(get("/api/v1/people/V0067").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk());
         assertThat(agent.lastQuery()).doesNotContain("session_id").doesNotContain("business_code");
+
+        // 명세 7절처럼 빈 값으로 보내도 안 보낸 것과 같음
+        mockMvc.perform(get("/api/v1/people/V0067?sessionId=&businessCode=").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+        assertThat(agent.lastQuery()).doesNotContain("session_id").doesNotContain("business_code");
     }
 
     private ResultActions askQuestion(String body) throws Exception {
