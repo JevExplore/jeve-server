@@ -69,7 +69,7 @@ jobs:
           docker build --platform linux/amd64 -t "$IMAGE" .
           docker push "$IMAGE"
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
-          echo "배포 커밋 \`$GIT_SHA\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "GIT_SHA=$GIT_SHA" >> "$GITHUB_ENV"
       - name: Deploy to EKS (skala-pg / p2-3)
         run: |
           aws eks update-kubeconfig --name "${{ env.EKS_CLUSTER }}" --region "${{ env.AWS_REGION }}"
@@ -78,6 +78,8 @@ jobs:
           kubectl -n "${{ env.K8S_NAMESPACE }}" apply -f k8s/ingress.yaml
           sed "s|__IMAGE__|${IMAGE}|g" k8s/deployment.yaml | kubectl -n "${{ env.K8S_NAMESPACE }}" apply -f -
           kubectl -n "${{ env.K8S_NAMESPACE }}" rollout status "deployment/${{ env.DEPLOYMENT_NAME }}" --timeout=300s
+          # 롤아웃이 끝난 뒤에만 남김 (실패해서 되돌린 실행에 새 커밋이 찍히지 않게)
+          echo "배포 커밋 \`$GIT_SHA\`" >> "$GITHUB_STEP_SUMMARY"
       - name: Rollout failure diagnostics
         if: failure()
         run: |
