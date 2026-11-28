@@ -1,0 +1,133 @@
+package com.jevexplore.server.domain.search.repository;
+
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * search.query_history (질문 기록). JPA 엔티티 없이 JDBC로.
+ * 다른 사람 기록은 user_id 조건으로 안 보이고, 지운 기록(is_hidden)도 안 보임
+ */
+@Repository
+public class QuestionHistoryRepository {
+
+    /** 검색 에이전트가 Cypher를 안 돌려주는 동안 cypher(NOT NULL) 자리 */
+    private static final String NO_CYPHER = "";
+
+    private static final RowMapper<QuestionHistoryRow> ROW = (rs, i) -> new QuestionHistoryRow(
+            rs.getObject("history_id", UUID.class),
+            rs.getString("question_text"),
+            rs.getString("title"),
+            rs.getBoolean("is_pinned"),
+            (Integer) rs.getObject("result_count"),
+            rs.getInt("last_step"),
+            toInstant(rs.getTimestamp("created_at")),
+            toInstant(rs.getTimestamp("updated_at")));
+
+    private final NamedParameterJdbcTemplate jdbc;
+
+    public QuestionHistoryRepository(NamedParameterJdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    public UUID create(UUID userId, String question, Integer resultCount) {
+        return jdbc.queryForObject("""
+                INSERT INTO search.query_history (user_id, question_text, cypher, result_count)
+                VALUES (:userId, :question, :cypher, CAST(:resultCount AS int))
+                RETURNING history_id
+                """, new MapSqlParameterSource()
+                .addValue("userId", userId)
+                .addValue("question", question)
+                .addValue("cypher", NO_CYPHER)
+                .addValue("resultCount", resultCount), UUID.class);
+    }
+
+    /**
+     * 같은 검색에서 이어 물은 질문을 붙이고 단계를 하나 올림. resultCount가 있으면 같이 바꿈.
+     * 내 기록이 아니거나 지운 기록이면 0
+     */
+    public int appendFollowup(UUID historyId, UUID userId, String question, Integer resultCount) {
+        return jdbc.update("""
+                UPDATE search.query_history
+                   SET followups = followups || jsonb_build_array(CAST(:question AS text)),
+                       last_step = last_step + 1,
+                       result_count = COALESCE(CAST(:resultCount AS int), result_count),
+                       updated_at = now()
+                 WHERE history_id = :historyId AND user_id = :userId AND is_hidden = false
+                """, params(historyId, userId)
+                .addValue("question", question)
+                .addValue("resultCount", resultCount));
+    }
+
+    /** 되묻기에 답해서 결과가 나왔을 때 결과 인원만 바꿈 */
+    public int updateResultCount(UUID historyId, UUID userId, int resultCount) {
+        return jdbc.update("""
+                UPDATE search.query_history
+                   SET result_count = :resultCount, updated_at = now()
+                 WHERE history_id = :historyId AND user_id = :userId AND is_hidden = false
+                """, params(historyId, userId).addValue("resultCount", resultCount));
+    }
+
+    /** 최근 순. 고정은 화면에서 따로 묶음 */
+    public List<QuestionHistoryRow> findVisible(UUID userId, int limit) {
+        return jdbc.query("""
+                SELECT history_id, question_text, title, is_pinned, result_count, last_step, created_at, updated_at
+                  FROM search.query_history
+                 WHERE user_id = :userId AND is_hidden = false
+                 ORDER BY updated_at DESC, history_id
+                 LIMIT :limit
+                """, new MapSqlParameterSource().addValue("userId", userId).addValue("limit", limit), ROW);
+    }
+
+    public Optional<QuestionHistoryRow> findVisible(UUID historyId, UUID userId) {
+        return jdbc.query("""
+                SELECT history_id, question_text, title, is_pinned, result_count, last_step, created_at, updated_at
+                  FROM search.query_history
+                 WHERE history_id = :historyId AND user_id = :userId AND is_hidden = false
+                """, params(historyId, userId), ROW).stream().findFirst();
+    }
+
+    /**
+     * 이름·고정만 바꿈. null인 칸은 그대로. 이름을 바꿔도 최근 순서(updated_at)는 안 바뀜.
+     * clearTitle이면 이름을 지워서 처음 질문으로 돌아감
+     */
+    public int updateDisplay(UUID historyId, UUID userId, String title, boolean clearTitle, Boolean pinned) {
+        return jdbc.update("""
+                UPDATE search.query_history
+                   SET title = CASE WHEN CAST(:clearTitle AS boolean) THEN NULL ELSE COALESCE(CAST(:title AS varchar), title) END,
+                       is_pinned = COALESCE(CAST(:pinned AS boolean), is_pinned)
+                 WHERE history_id = :historyId AND user_id = :userId AND is_hidden = false
+                """, params(historyId, userId)
+                .addValue("title", title)
+                .addValue("clearTitle", clearTitle)
+                .addValue("pinned", pinned));
+    }
+
+    /** 지우기 = 숨김 (ERD is_hidden). 다시 보이게 하는 API는 없음 */
+    public int hide(UUID historyId, UUID userId) {
+        return jdbc.update("""
+                UPDATE search.query_history
+                   SET is_hidden = true, updated_at = now()
+                 WHERE history_id = :historyId AND user_id = :userId AND is_hidden = false
+                """, params(historyId, userId));
+    }
+
+    private static MapSqlParameterSource params(UUID historyId, UUID userId) {
+        return new MapSqlParameterSource().addValue("historyId", historyId).addValue("userId", userId);
+    }
+
+    private static Instant toInstant(Timestamp timestamp) {
+        return timestamp == null ? null : timestamp.toInstant();
+    }
+
+    public record QuestionHistoryRow(UUID historyId, String question, String title, boolean pinned,
+                                     Integer resultCount, int lastStep, Instant createdAt, Instant updatedAt) {
+    }
+}
