@@ -25,6 +25,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -70,6 +71,12 @@ class ReviewControllerTest {
     @Autowired
     private JwtProvider jwtProvider;
 
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+    private com.jevexplore.server.domain.review.repository.PersonNameRepository personNameRepository;
+
     private AppUser admin;
     private String adminToken;
     private String userToken;
@@ -107,6 +114,57 @@ class ReviewControllerTest {
         assertThat(server.lastQuery.split("&")).contains("status=open", "limit=50", "offset=0");
         assertThat(server.lastQuery).doesNotContain("person_id");
         assertThat(server.lastInternalToken).isEqualTo(INTERNAL_TOKEN);
+    }
+
+    @Test
+    void 카드마다_사람_이름을_붙이고_없는_사람은_null() throws Exception {
+        // 로컬 DB에 이미 있는 사람과 안 겹치게 실행마다 새 ID (person_id varchar(10))
+        String suffix = UUID.randomUUID().toString().substring(0, 7);
+        String knownId = "TK" + suffix;
+        String missingId = "TM" + suffix;
+        jdbcTemplate.update("""
+                INSERT INTO identity.person (person_id, person_name, start_year, ax_start_year)
+                VALUES (?, '테스트 이름', DATE '2010-01-01', DATE '2015-01-01')
+                """, knownId);
+        String knownCard = CARD.replace("V0067", knownId);
+        server.respond(200, "[" + knownCard + ", " + CARD.replace("V0067", missingId) + "]");
+
+        mockMvc.perform(get("/api/v1/admin/reviews").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.reviews[0].personName").value("테스트 이름"))
+                .andExpect(jsonPath("$.result.reviews[1].personId").value(missingId))
+                .andExpect(jsonPath("$.result.reviews[1].personName").value(org.hamcrest.Matchers.nullValue()));
+
+        server.respond(200, knownCard);
+        open().andExpect(status().isOk()).andExpect(jsonPath("$.result.personName").value("테스트 이름"));
+
+        // 결정 응답은 이름을 조회하지 않음 (저장 뒤 응답을 늦추지 않게)
+        server.respond(200, knownCard);
+        decide("{\"action\": \"approve\", \"decisionRevision\": 3}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.personName").value(org.hamcrest.Matchers.nullValue()));
+    }
+
+    @Test
+    void 이름_조회가_실패해도_카드는_주고_이름만_null() throws Exception {
+        org.mockito.Mockito.doThrow(new org.springframework.dao.DataAccessResourceFailureException("db down"))
+                .when(personNameRepository).findNames(org.mockito.ArgumentMatchers.any());
+        server.respond(200, CARD);
+
+        open().andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.taskId").value(7))
+                .andExpect(jsonPath("$.result.personName").value(org.hamcrest.Matchers.nullValue()));
+        org.mockito.Mockito.reset(personNameRepository);
+    }
+
+    @Test
+    void 결정_응답은_이름을_조회하지_않는다() throws Exception {
+        org.mockito.Mockito.clearInvocations(personNameRepository);
+        server.respond(200, CARD);
+
+        decide("{\"action\": \"approve\", \"decisionRevision\": 3}").andExpect(status().isOk());
+        org.mockito.Mockito.verify(personNameRepository, org.mockito.Mockito.never())
+                .findNames(org.mockito.ArgumentMatchers.any());
     }
 
     @Test

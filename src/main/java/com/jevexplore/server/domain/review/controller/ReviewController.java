@@ -35,7 +35,8 @@ public class ReviewController {
     private final ReviewService reviewService;
 
     @Operation(summary = "검토 카드 목록",
-            description = "status: open(기본), resolved, changes_requested, superseded. limit 1~200(기본 50). "
+            description = "카드마다 personName(identity.person, 없으면 null). "
+                    + "status: open(기본), resolved, changes_requested, superseded. limit 1~200(기본 50). "
                     + "실패: 400 COMMON400, 502 REVIEW5021")
     @GetMapping
     public ApiResponse<ReviewListResponse> list(
