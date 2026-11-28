@@ -1,0 +1,6 @@
+# 테스트에만 붙는 설정 (classpath:/config/가 main application.yml 위에 덮어씀)
+spring:
+  data:
+    redis:
+      # 로컬 서버와 같은 Redis를 쓰니 DB를 나눔. 테스트가 시도 횟수, refresh token 키를 지워도 로컬 서버 상태는 그대로
+      database: 15
