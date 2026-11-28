@@ -6,6 +6,8 @@ import com.jevexplore.server.domain.search.dto.SearchQuestionRequest;
 import com.jevexplore.server.domain.search.dto.SearchResponse;
 import com.jevexplore.server.domain.search.repository.SearchSessionHistoryRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 
 import java.util.Map;
@@ -17,6 +19,7 @@ import java.util.UUID;
  * 질문이 받아들여지면(ready, ask) 질문 기록을 남김 (#81). end(검색할 수 없는 질문)는 안 남김.
  * 어느 기록에 붙일지는 서버가 에이전트 sessionId로 정함 (SearchSessionHistoryRepository)
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class SearchService {
@@ -56,9 +59,16 @@ public class SearchService {
         }
         // ready면 결과 인원을 남김 (인원을 모르는 모양이면 null로 덮어서 앞 단계 인원이 안 남게).
         // 그사이 지운 기록이면 ID를 안 붙임
-        boolean visible = READY.equals(response.status())
-                ? questionHistoryService.recordResult(user, historyId.get(), resultCount(response))
-                : questionHistoryService.isVisible(user, historyId.get());
+        // 기록 처리가 실패해도 에이전트는 이미 답을 처리했으니 결과는 그대로 줌 (같은 답을 다시 보내면 SEARCH4041일 수 있음)
+        boolean visible;
+        try {
+            visible = READY.equals(response.status())
+                    ? questionHistoryService.recordResult(user, historyId.get(), resultCount(response))
+                    : questionHistoryService.isVisible(user, historyId.get());
+        } catch (DataAccessException e) {
+            log.warn("되묻기 질문 기록 처리 실패: {}", e.getClass().getSimpleName());
+            return response;
+        }
         if (!visible) {
             return response;
         }
@@ -96,6 +106,10 @@ public class SearchService {
     }
 
     private static Map<String, Object> firstRow(SearchResponse response) {
-        return response.rows() == null || response.rows().isEmpty() ? Map.of() : response.rows().get(0);
+        // rows: [null]도 빈 배열처럼 (결과 인원만 null)
+        if (response.rows() == null || response.rows().isEmpty() || response.rows().get(0) == null) {
+            return Map.of();
+        }
+        return response.rows().get(0);
     }
 }

@@ -564,6 +564,23 @@ class SearchControllerTest {
     }
 
     @Test
+    void 질문에_NUL_문자가_있으면_에이전트를_안_부르고_400() throws Exception {
+        askQuestion("{\"question\": \"a\\u0000b\", \"previousSessionId\": null}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("COMMON400"));
+        assertThat(questionHistoryRepository.findVisible(user.getUserId(), 10)).isEmpty();
+    }
+
+    @Test
+    void count_첫_행이_null이면_결과_인원만_null() throws Exception {
+        agent.respond(200, """
+                {"status": "ready", "session_id": "%s", "notes": [], "shape": {"type": "count"}, "total": 1, "rows": [null]}
+                """.formatted(UUID.randomUUID()));
+        askQuestion("{\"question\": \"몇 명\", \"previousSessionId\": null}").andExpect(status().isOk());
+        assertThat(questionHistoryRepository.findVisible(user.getUserId(), 10).get(0).resultCount()).isNull();
+    }
+
+    @Test
     void 결과_인원은_답_모양마다_다르게_읽는다() throws Exception {
         // count: total은 늘 1, 인원은 rows[0].value
         agent.respond(200, """
