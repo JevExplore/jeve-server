@@ -1,6 +1,8 @@
 package com.jevexplore.server.domain.search.repository;
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -13,7 +15,9 @@ import java.util.UUID;
  * 프론트가 보낸 기록 ID를 믿으면 같은 사람의 다른 검색 기록에 섞일 수 있어서 (#81). DB 칸을 늘리지 않으려고 Redis에 둠
  * - 키 search:session-history:{sessionId}, 값 {userId}:{historyId}. 값에 userId를 넣어서 남의 세션이면 못 찾음
  * - TTL이 지나면(에이전트 세션도 끝났을 때쯤) 그 세션에서 이어 물으면 새 기록이 생김
+ * - Redis가 끊기거나 쓰기를 거부해도 검색은 이미 끝났으니 실패로 주지 않음. 경고만 남기고 다음 이어 묻기가 새 기록이 됨
  */
+@Slf4j
 @Repository
 public class SearchSessionHistoryRepository {
 
@@ -29,7 +33,12 @@ public class SearchSessionHistoryRepository {
     }
 
     public void save(String sessionId, UUID userId, UUID historyId) {
-        redisTemplate.opsForValue().set(KEY + sessionId, userId + ":" + historyId, ttl);
+        try {
+            redisTemplate.opsForValue().set(KEY + sessionId, userId + ":" + historyId, ttl);
+        } catch (DataAccessException e) {
+            // 세션 ID, 질문은 안 남김
+            log.warn("검색 세션 → 질문 기록 연결 저장 실패: {}", e.getClass().getSimpleName());
+        }
     }
 
     /** 그 세션이 이 사람 것일 때만 기록 ID. 모르는 세션, 남의 세션, 값이 깨졌으면 empty */
@@ -37,7 +46,13 @@ public class SearchSessionHistoryRepository {
         if (sessionId == null) {
             return Optional.empty();
         }
-        String value = redisTemplate.opsForValue().get(KEY + sessionId);
+        String value;
+        try {
+            value = redisTemplate.opsForValue().get(KEY + sessionId);
+        } catch (DataAccessException e) {
+            log.warn("검색 세션 → 질문 기록 연결 조회 실패: {}", e.getClass().getSimpleName());
+            return Optional.empty();
+        }
         if (value == null) {
             return Optional.empty();
         }
