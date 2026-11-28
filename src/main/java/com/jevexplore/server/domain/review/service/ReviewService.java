@@ -101,7 +101,8 @@ public class ReviewService {
 
     private static Map<String, Object> withName(Map<String, Object> review, Map<String, String> names) {
         Map<String, Object> named = new LinkedHashMap<>(review);
-        named.put("personName", names.get(String.valueOf(review.get("personId"))));
+        // 조회할 때처럼 문자열 personId만. 숫자 123과 "123"이 같은 이름을 받지 않게
+        named.put("personName", review.get("personId") instanceof String id ? names.get(id) : null);
         return named;
     }
 
