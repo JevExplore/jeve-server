@@ -187,7 +187,10 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 
 - 쿼리: `user_id`, `limit`(기본 50, 최대 200)
 - 응답: `{"nodes": [...], "edges": [...], "truncated": false}`. 노드, 관계 형식은 2-3과 같음. 펼친 노드 자신도 `nodes`에 넣음
-- 이웃이 `limit`보다 많으면 최근 프로젝트 순으로 자르고 `truncated: true`
+- `limit`은 펼친 노드를 뺀 이웃 수. 넘으면 아래 순서로 앞에서 `limit`개만 주고 `truncated: true`
+  - 이웃과 이어진 프로젝트의 종료월이 늦은 순 (사람이면 참여 프로젝트, 프로젝트면 그 자신, 사업이면 그 단계 프로젝트 중 가장 늦은 것)
+  - 종료월을 정할 수 없는 이웃(기술, 기간 없는 이력)은 뒤로
+  - 종료월이 같거나 둘 다 없으면 이웃 `id` 오름차순
 - 없는 `id`면 404 `NOT_FOUND`
 
 ## 5. 그래프에서 다시 묻기 `POST /graph/query` **[추가]**
@@ -278,4 +281,4 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 - 되묻기 보기의 `codes`는 빼고 `isNone`만 (기존)
 - 인물 요약, 상세에 RDB 인사 정보를 붙임
 - 사람 노드 `code`(사번)를 Spring이 채움
-- Spring API 경로 (예정): `POST /api/v1/search/questions`, `/answers`(기존), `GET /api/v1/graph/nodes/{id}/neighbors`, `POST /api/v1/graph/query`, `GET /api/v1/people/{personId}?sessionId=`
+- Spring API 경로 (예정): `POST /api/v1/search/questions`, `/answers`(기존), `GET /api/v1/graph/nodes/{id}/neighbors`, `POST /api/v1/graph/query`, `GET /api/v1/people/{personId}?sessionId=&businessCode=`. 두 쿼리 다 선택이고 Spring이 내부 API의 `session_id`, `business_code`로 그대로 넘김
