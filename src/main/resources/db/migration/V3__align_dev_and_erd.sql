@@ -127,12 +127,13 @@ ALTER TABLE final.segment_tech
         FOREIGN KEY (row_id) REFERENCES final.participation_segment (row_id) ON DELETE CASCADE;
 
 -- 8. 조회 인덱스 (dev)
+-- dev에만 있던 두 개는 V2의 idx_participation_person, idx_outbox_pending과 같은 컬럼이라 지움 (같은 인덱스 두 벌)
+DROP INDEX IF EXISTS final.participation_person_id_idx;
+DROP INDEX IF EXISTS ops.outbox_status_next_retry_at_idx;
 CREATE INDEX IF NOT EXISTS approval_row_id_idx ON final.approval (row_id);
-CREATE INDEX IF NOT EXISTS participation_person_id_idx ON final.participation (person_id);
 CREATE INDEX IF NOT EXISTS participation_project_id_idx ON final.participation (project_id);
 CREATE INDEX IF NOT EXISTS project_client_id_idx ON master.project (client_id);
 CREATE INDEX IF NOT EXISTS project_program_id_idx ON master.project (program_id);
-CREATE INDEX IF NOT EXISTS outbox_status_next_retry_at_idx ON ops.outbox (status, next_retry_at);
 CREATE INDEX IF NOT EXISTS row_person_id_idx ON source."row" (person_id);
 CREATE INDEX IF NOT EXISTS career_review_status_idx ON work.career (review_status);
 CREATE INDEX IF NOT EXISTS decision_log_item_id_idx ON work.decision_log (item_id);
