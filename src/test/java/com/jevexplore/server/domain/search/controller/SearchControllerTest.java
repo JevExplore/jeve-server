@@ -355,8 +355,15 @@ class SearchControllerTest {
         mockMvc.perform(get("/api/v1/people/V0067").param("sessionId", "s-{1}")
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk());
-        assertThat(java.net.URLDecoder.decode(agent.lastQuery(), java.nio.charset.StandardCharsets.UTF_8))
-                .contains("session_id=s-{1}");
+        assertThat(agent.lastQuery().split("&")).contains("session_id=s-%7B1%7D");
+    }
+
+    @Test
+    void 에이전트가_200에_잘린_JSON을_주면_SEARCH5021() throws Exception {
+        agent.respond(200, "{\"nodes\": [");
+        mockMvc.perform(get("/api/v1/graph/nodes/V0067/neighbors").header("Authorization", "Bearer " + token))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.code").value("SEARCH5021"));
     }
 
     @Test
@@ -442,7 +449,8 @@ class SearchControllerTest {
                 FakeAgent agent = new FakeAgent(server);
                 server.createContext("/", exchange -> {
                     agent.lastPath = exchange.getRequestURI().getPath();
-                    agent.lastQuery = exchange.getRequestURI().getQuery();
+                    // 인코딩된 그대로 (이중 인코딩을 잡으려고)
+                    agent.lastQuery = exchange.getRequestURI().getRawQuery();
                     agent.lastMethod = exchange.getRequestMethod();
                     agent.lastInternalToken = exchange.getRequestHeaders().getFirst("X-Internal-Token");
                     agent.lastBody = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
