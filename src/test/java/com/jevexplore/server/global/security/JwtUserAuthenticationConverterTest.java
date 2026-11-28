@@ -17,7 +17,8 @@ class JwtUserAuthenticationConverterTest {
 
     private final UUID userId = UUID.randomUUID();
     private final JwtUserAuthenticationConverter converter =
-            new JwtUserAuthenticationConverter(id -> Optional.of(new ActiveTokenUser("USER", 1L)), true);
+            new JwtUserAuthenticationConverter(id -> Optional.of(new ActiveTokenUser("USER", 1L)),
+                    new AccessTokenVersionPolicy(true));
 
     @Test
     void 정수_ver가_DB_버전과_같으면_통과() {
