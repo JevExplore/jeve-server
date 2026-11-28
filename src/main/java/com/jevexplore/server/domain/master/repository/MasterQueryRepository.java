@@ -25,35 +25,38 @@ public class MasterQueryRepository {
             WITH entries AS (
                 SELECT 'client' AS type, 1 AS type_order, c.client_id AS code, c.display_name AS name,
                        COALESCE(d.name, '') AS category, true AS has_alias,
-                       concat_ws(' ', c.client_id, c.name, c.display_name, c.abbr) AS search_text
+                       ARRAY[c.client_id, c.name, c.display_name, c.abbr]::text[] AS search_fields
                   FROM master.client c
                   LEFT JOIN master.domain d ON d.domain_id = c.domain_id
                 UNION ALL
                 SELECT 'project', 2, p.project_id, p.name,
                        concat_ws(' · ', c.display_name,
                                  to_char(p.contract_start, 'YYYY.MM') || ' – ' || to_char(p.contract_end, 'YYYY.MM')),
-                       false, concat_ws(' ', p.project_id, p.name, c.display_name)
+                       false, ARRAY[p.project_id, p.name, c.display_name]::text[]
                   FROM master.project p
                   LEFT JOIN master.client c ON c.client_id = p.client_id
                 UNION ALL
-                SELECT 'tech', 3, t.tech_id, t.name, t.category, true, concat_ws(' ', t.tech_id, t.name, t.category)
+                SELECT 'tech', 3, t.tech_id, t.name, t.category, true, ARRAY[t.tech_id, t.name, t.category]::text[]
                   FROM master.tech t
                 UNION ALL
                 SELECT 'role', 4, r.role_id, r.name, r.role_group, true,
-                       concat_ws(' ', r.role_id, r.name, r.full_name, r.ko_name, r.role_group)
+                       ARRAY[r.role_id, r.name, r.full_name, r.ko_name, r.role_group]::text[]
                   FROM master.role r
                 UNION ALL
-                SELECT 'domain', 5, d.domain_id, d.name, '', false, concat_ws(' ', d.domain_id, d.name)
+                SELECT 'domain', 5, d.domain_id, d.name, '', false, ARRAY[d.domain_id, d.name]::text[]
                   FROM master.domain d
                 UNION ALL
                 SELECT 'program', 6, g.program_id, g.name, concat_ws(' · ', c.display_name, g.type), false,
-                       concat_ws(' ', g.program_id, g.name, c.display_name)
+                       ARRAY[g.program_id, g.name, c.display_name]::text[]
                   FROM master.program g
                   LEFT JOIN master.client c ON c.client_id = g.client_id
             ), matched AS (
                 SELECT * FROM entries
+                 -- 칸마다 따로 봄 (이어 붙이면 'SZQ1 ZQ마스터'처럼 두 칸에 걸친 검색어도 걸림).
+                 -- strpos라 %, _도 글자 그대로
                  WHERE CAST(:query AS text) IS NULL
-                    OR search_text ILIKE '%' || replace(replace(replace(CAST(:query AS text), '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '%'
+                    OR EXISTS (SELECT 1 FROM unnest(search_fields) AS field(value)
+                                WHERE strpos(lower(field.value), lower(CAST(:query AS text))) > 0)
             )
             """;
 
@@ -79,13 +82,17 @@ public class MasterQueryRepository {
                        IN (SELECT type, code FROM paged WHERE has_alias)
                    AND NOT EXISTS (SELECT 1 FROM dictionary.rule_version newer
                                     WHERE newer.rule_id = v.rule_id AND newer.revision > v.revision)
+            ), alias_counts AS (
+                -- 한 번만 묶어서 페이지에 붙임 (행마다 서브쿼리면 rule_version을 행 수만큼 읽을 수 있음)
+                SELECT entity_type, target, CAST(COUNT(*) AS int) AS alias_count
+                  FROM latest
+                 WHERE status = 'active'
+                 GROUP BY entity_type, target
             )
             SELECT p.type, p.code, p.name, p.category,
-                   CASE WHEN p.has_alias THEN
-                       (SELECT CAST(COUNT(*) AS int) FROM latest l
-                         WHERE l.status = 'active' AND l.entity_type = p.type AND l.target = p.code)
-                   END AS alias_count
+                   CASE WHEN p.has_alias THEN COALESCE(a.alias_count, 0) END AS alias_count
               FROM paged p
+              LEFT JOIN alias_counts a ON a.entity_type = p.type AND a.target = p.code
              ORDER BY p.type_order, p.code
             """;
 

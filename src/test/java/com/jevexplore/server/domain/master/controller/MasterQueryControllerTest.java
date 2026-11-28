@@ -125,6 +125,8 @@ class MasterQueryControllerTest {
         list("?query=szq2").andExpect(jsonPath("$.result.entries[0].code").value("SZQ2"));
         list("?query=zqm&type=client").andExpect(jsonPath("$.result.entries[0].code").value("CZQ1"));
         list("?query=ZQ마스터 역할").andExpect(jsonPath("$.result.entries[0].code").value("RZQ1"));
+        // 두 칸(코드 + 이름)에 걸친 검색어는 안 걸림
+        list("?query=SZQ1 ZQ마스터").andExpect(jsonPath("$.result.total").value(0));
         // %, _ 는 글자 그대로 (모든 행에 걸리지 않게)
         // 이스케이프가 없으면 %는 모든 ZQ 행, _는 'ZQ마스터 Boot' 같은 행에도 걸림
         jdbc.update("INSERT INTO master.tech (tech_id, name, category) VALUES ('SZQ3', 'ZQ마스터%a', 'ZQ 분류')");
@@ -197,6 +199,7 @@ class MasterQueryControllerTest {
         list("?size=0").andExpect(status().isBadRequest());
         list("?size=201").andExpect(status().isBadRequest());
         list("?page=-1").andExpect(status().isBadRequest());
+        list("?query=" + "a".repeat(101)).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("COMMON400"));
         mockMvc.perform(get(API).param("query", "a\u0000b").header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isBadRequest());
     }
