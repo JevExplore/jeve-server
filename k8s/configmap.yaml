@@ -14,3 +14,5 @@ data:
   SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT: "10000"
   # 검색 에이전트(jeve-agent) 내부 주소. Ingress 없이 ClusterIP로만 열림
   SEARCH_AGENT_BASE_URL: "http://jeve-agent:8000"
+  # 정규화 서버(jeve-jev FastAPI) 내부 주소 (#55). jeve-jev k8s/service.yaml의 Service jeve-jev:8000
+  NORMALIZATION_API_BASE_URL: "http://jeve-jev:8000"
