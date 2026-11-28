@@ -5,10 +5,6 @@ on:
     branches: [main]
   workflow_dispatch:
 
-concurrency:
-  group: deploy-server-${{ github.ref }}
-  cancel-in-progress: false
-
 permissions:
   id-token: write
   contents: read
@@ -22,10 +18,41 @@ env:
   DEPLOYMENT_NAME: jeve-server
 
 jobs:
+  # 배포 대기열에 들어가기 전에 main인지 확인. 표현식 == 는 대소문자를 안 가려서(refs/heads/Main도 통과)
+  # 그대로 deploy에 두면 Main 수동 실행이 대기 중인 main 배포를 밀어낼 수 있음. 그래서 bash로 한 번 더 정확히 비교
+  # push는 on.push.branches: [main]으로 이미 main만 들어오니 수동 실행(workflow_dispatch)만 따로 확인.
+  # push까지 이 job을 거치면 앞 push의 확인이 늦을 때 뒤 커밋이 먼저 배포되고 앞 커밋이 덮어쓸 수 있음
+  check-ref:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      allowed: ${{ steps.ref.outputs.allowed }}
+    steps:
+      - id: ref
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
+            echo "allowed=true" >> "$GITHUB_OUTPUT"
+          fi
+
   deploy:
+    needs: check-ref
+    if: >-
+      ${{ !cancelled() &&
+          (github.event_name == 'push' || needs.check-ref.outputs.allowed == 'true') }}
+    # 배포 대상 기준으로 하나씩. 그룹 이름은 예전 main 실행의 그룹(deploy-server-${{ github.ref }})과 같은 값으로 둬서
+    # 이 변경이 머지되는 순간 돌고 있던 예전 배포와도 겹치지 않게 함
+    concurrency:
+      group: deploy-server-refs/heads/main
+      cancel-in-progress: false
     runs-on: self-hosted
     steps:
+      # 실행을 시작한 커밋이 아니라 배포 job이 잠금을 잡은 시점의 main 최신을 받음.
+      # 늦게 들어온 실행(수동 실행 확인 대기 등)이 먼저 끝난 새 배포를 옛 커밋으로 되돌리지 않게
       - uses: actions/checkout@v4
+        with:
+          ref: refs/heads/main
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: arn:aws:iam::881490135253:role/gha-p2-3
@@ -34,10 +61,15 @@ jobs:
         id: ecr
       - name: Build & push linux/amd64 image to ECR
         run: |
-          IMAGE="${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPO }}:${{ env.SERVICE_NAME }}-${{ github.sha }}"
+          # 이미지 태그도 실제로 받은 커밋으로. 두 실행이 같은 최신 커밋을 받아도 태그가 겹치지 않게 실행 번호를 붙임
+          # (같은 태그를 다시 푸시하면 Deployment 이미지가 안 바뀌어 롤아웃이 안 되거나, 태그 불변이면 푸시가 실패)
+          GIT_SHA=$(git rev-parse HEAD)
+          TAG_SUFFIX="${GIT_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          IMAGE="${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPO }}:${{ env.SERVICE_NAME }}-${TAG_SUFFIX}"
           docker build --platform linux/amd64 -t "$IMAGE" .
           docker push "$IMAGE"
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          echo "GIT_SHA=$GIT_SHA" >> "$GITHUB_ENV"
       - name: Deploy to EKS (skala-pg / p2-3)
         run: |
           aws eks update-kubeconfig --name "${{ env.EKS_CLUSTER }}" --region "${{ env.AWS_REGION }}"
@@ -46,6 +78,8 @@ jobs:
           kubectl -n "${{ env.K8S_NAMESPACE }}" apply -f k8s/ingress.yaml
           sed "s|__IMAGE__|${IMAGE}|g" k8s/deployment.yaml | kubectl -n "${{ env.K8S_NAMESPACE }}" apply -f -
           kubectl -n "${{ env.K8S_NAMESPACE }}" rollout status "deployment/${{ env.DEPLOYMENT_NAME }}" --timeout=300s
+          # 롤아웃이 끝난 뒤에만 남김 (실패해서 되돌린 실행에 새 커밋이 찍히지 않게)
+          echo "배포 커밋 \`$GIT_SHA\`" >> "$GITHUB_STEP_SUMMARY"
       - name: Rollout failure diagnostics
         if: failure()
         run: |
