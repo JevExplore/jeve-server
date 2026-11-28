@@ -47,7 +47,12 @@ public class SearchAgentClient {
         requestFactory.setReadTimeout(properties.readTimeout());
 
         this.configured = StringUtils.hasText(properties.baseUrl());
-        RestClient.Builder builder = RestClient.builder().requestFactory(requestFactory);
+        RestClient.Builder builder = RestClient.builder()
+                .requestFactory(requestFactory)
+                // 리다이렉트는 안 따라감. 3xx 본문을 정상 결과로 읽지 않게 외부 호출 실패로
+                .defaultStatusHandler(status -> status.is3xxRedirection(), (request, response) -> {
+                    throw new ApiException(ErrorStatus.SEARCH_UPSTREAM_FAILED);
+                });
         if (configured) {
             builder.baseUrl(properties.baseUrl());
         }
