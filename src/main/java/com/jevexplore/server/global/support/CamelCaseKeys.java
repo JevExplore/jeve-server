@@ -1,11 +1,11 @@
-package com.jevexplore.server.domain.search.support;
+package com.jevexplore.server.global.support;
 
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
- * 에이전트 응답(snake_case)의 키를 화면용 camelCase로. 안쪽 객체, 배열 안 객체 키까지 바꿈 (people, evidence, context).
+ * 내부 Python 서버(검색 에이전트, 정규화 서버) 응답(snake_case)의 키를 화면용 camelCase로. 안쪽 객체, 배열 안 객체 키까지 바꿈.
  * 값은 안 바꿈 (top_n, PARTICIPATED 같은 값은 그대로). null 값도 그대로 둠
  */
 public final class CamelCaseKeys {
