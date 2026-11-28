@@ -47,13 +47,20 @@ public class SearchService {
         UUID user = UUID.fromString(userId);
         SearchResponse response = SearchResponse.from(
                 searchAgentClient.sendAnswers(request.sessionId(), request.answers(), userId));
+        if (!READY.equals(response.status()) && !ASK.equals(response.status())) {
+            return response;
+        }
         Optional<UUID> historyId = sessionHistory.find(request.sessionId(), user);
         if (historyId.isEmpty()) {
             return response;
         }
-        if (READY.equals(response.status())) {
-            // 인원을 모르는 모양(group_count)이면 null로 바꿔서 앞 단계 인원이 남지 않게
-            questionHistoryService.recordResult(user, historyId.get(), resultCount(response));
+        // ready면 결과 인원을 남김 (인원을 모르는 모양이면 null로 덮어서 앞 단계 인원이 안 남게).
+        // 그사이 지운 기록이면 ID를 안 붙임
+        boolean visible = READY.equals(response.status())
+                ? questionHistoryService.recordResult(user, historyId.get(), resultCount(response))
+                : questionHistoryService.isVisible(user, historyId.get());
+        if (!visible) {
+            return response;
         }
         remember(response, user, historyId.get());
         return response.withHistoryId(historyId.get());

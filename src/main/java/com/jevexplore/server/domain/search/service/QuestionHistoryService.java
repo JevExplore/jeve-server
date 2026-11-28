@@ -28,13 +28,9 @@ public class QuestionHistoryService {
     }
 
     public QuestionHistoryResponse update(UUID userId, UUID historyId, QuestionHistoryUpdateRequest request) {
-        String title = request.trimmedTitle();
+        String title = request.title();
         boolean clearTitle = title != null && title.isEmpty();
-        int updated = repository.updateDisplay(historyId, userId, clearTitle ? null : title, clearTitle, request.pinned());
-        if (updated == 0) {
-            throw new ApiException(ErrorStatus.SEARCH_HISTORY_NOT_FOUND);
-        }
-        return repository.findVisible(historyId, userId)
+        return repository.updateDisplay(historyId, userId, clearTitle ? null : title, clearTitle, request.pinned())
                 .map(QuestionHistoryResponse::from)
                 .orElseThrow(() -> new ApiException(ErrorStatus.SEARCH_HISTORY_NOT_FOUND));
     }
@@ -57,8 +53,13 @@ public class QuestionHistoryService {
         return repository.create(userId, question, resultCount);
     }
 
-    /** 되묻기에 답해서 결과가 나왔을 때. 그사이 지운 기록이면 아무것도 안 함 */
-    void recordResult(UUID userId, UUID historyId, Integer resultCount) {
-        repository.updateResultCount(historyId, userId, resultCount);
+    /** 되묻기에 답해서 결과가 나왔을 때. 그사이 지운 기록이면 false */
+    boolean recordResult(UUID userId, UUID historyId, Integer resultCount) {
+        return repository.updateResultCount(historyId, userId, resultCount) > 0;
+    }
+
+    /** 지우지 않은 내 기록인지 */
+    boolean isVisible(UUID userId, UUID historyId) {
+        return repository.findVisible(historyId, userId).isPresent();
     }
 }

@@ -544,6 +544,26 @@ class SearchControllerTest {
     }
 
     @Test
+    void 되묻기_중에_기록을_지웠으면_답에_historyId를_안_붙인다() throws Exception {
+        String askSession = UUID.randomUUID().toString();
+        agent.respond(200, """
+                {"status": "ask", "session_id": "%s",
+                 "questions": [{"id": "q1", "text": "어느 고객사?", "multi": false,
+                                "options": [{"label": "SK하이닉스", "codes": ["C0001"]}]}]}
+                """.formatted(askSession));
+        String historyId = historyIdOf(askQuestion("{\"question\": \"하이닉스 사람\", \"previousSessionId\": null}"));
+        questionHistoryRepository.hide(UUID.fromString(historyId), user.getUserId());
+
+        agent.respond(200, ready(UUID.randomUUID().toString(), 7));
+        mockMvc.perform(post("/api/v1/search/answers")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"sessionId\": \"" + askSession + "\", \"answers\": {\"q1\": [0]}}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.historyId").doesNotExist());
+    }
+
+    @Test
     void 결과_인원은_답_모양마다_다르게_읽는다() throws Exception {
         // count: total은 늘 1, 인원은 rows[0].value
         agent.respond(200, """
