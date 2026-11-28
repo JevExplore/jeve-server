@@ -146,6 +146,30 @@ class AdminUserConcurrencyTest {
     }
 
     @Test
+    void 초기화_전_토큰을_유예_뒤에_다시_써도_초기화_뒤_세션은_안_끊긴다() {
+        UUID userId = adminB.getUserId();
+        String before = refreshTokenService.issue(userId, true, 0);
+        adminUserService.resetPassword(adminA.getUserId(), userId, "reset-password-12");
+        assertRefreshRejected(before);
+        String after = refreshTokenService.issue(userId, true, 1);
+
+        // 유예(10초) 지난 것처럼 grace 키를 지우고 예전 토큰을 다시 씀 → 지난 버전이라 전체 폐기 안 함
+        redisTemplate.delete("auth:refresh-grace:" + sha256(before));
+        assertRefreshRejected(before);
+        assertThat(authService.refresh(after).refreshToken()).isNotBlank();
+    }
+
+    @Test
+    void 지금_버전_토큰을_유예_뒤에_다시_쓰면_전부_폐기된다() {
+        UUID userId = adminB.getUserId();
+        String first = refreshTokenService.issue(userId, true, 0);
+        String second = authService.refresh(first).refreshToken();
+        redisTemplate.delete("auth:refresh-grace:" + sha256(first));
+        assertRefreshRejected(first);
+        assertRefreshRejected(second);
+    }
+
+    @Test
     void 막았다_다시_열어도_막기_전에_받은_토큰은_안_된다() {
         UUID userId = adminB.getUserId();
         String before = refreshTokenService.issue(userId, true, 0);
