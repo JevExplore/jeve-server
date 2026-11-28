@@ -20,10 +20,10 @@ class SwaggerDisabledTest {
 
     @Test
     void 꺼져_있으면_API_문서와_Swagger_UI가_404() throws Exception {
-        mockMvc.perform(get("/v3/api-docs"))
+        mockMvc.perform(get("/api/v3/api-docs"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("COMMON404"));
-        mockMvc.perform(get("/swagger-ui/index.html"))
+        mockMvc.perform(get("/api/swagger-ui/index.html"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("COMMON404"));
     }

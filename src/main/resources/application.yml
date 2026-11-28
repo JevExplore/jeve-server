@@ -23,8 +23,12 @@ spring:
     create-schemas: true
 
 springdoc:
+  # dev ingress가 /api만 server로 보내서 Swagger도 /api 아래에 둠 (https://p2-3.skala-ai.com/api/swagger-ui.html)
   api-docs:
-    enabled: ${SWAGGER_ENABLED:false}   # 끄면 Swagger UI도 같이 꺼짐. local은 .env에서 true, dev는 필요할 때만
+    enabled: ${SWAGGER_ENABLED:false}   # 끄면 Swagger UI도 같이 꺼짐. local은 .env에서 true, dev는 configmap에서 true
+    path: /api/v3/api-docs
+  swagger-ui:
+    path: /api/swagger-ui.html
 
 management:
   endpoints:
