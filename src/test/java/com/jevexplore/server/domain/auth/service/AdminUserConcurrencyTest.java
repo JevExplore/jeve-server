@@ -44,6 +44,9 @@ class AdminUserConcurrencyTest {
     private AuthService authService;
 
     @Autowired
+    private org.springframework.data.redis.core.StringRedisTemplate redisTemplate;
+
+    @Autowired
     private org.springframework.transaction.support.TransactionTemplate transactionTemplate;
 
     private final List<UUID> reactivateAfter = new ArrayList<>();
@@ -118,8 +121,11 @@ class AdminUserConcurrencyTest {
 
     @Test
     void 버전이_안_바뀐_계정은_버전_없는_예전_토큰도_재발급된다() {
-        // #47 전에 저장된 토큰(버전 키 없음 → 0), 관리자가 손댄 적 없는 계정(0)
-        String old = refreshTokenService.issue(adminA.getUserId(), true, 0);
+        // #47 전에 저장된 토큰: 주인 키만 있고 버전 키 없음 (→ 0). 관리자가 손댄 적 없는 계정(0)
+        String old = UUID.randomUUID().toString();
+        redisTemplate.opsForValue().set("auth:refresh:" + sha256(old), adminA.getUserId().toString(),
+                java.time.Duration.ofMinutes(1));
+        assertThat(redisTemplate.hasKey("auth:refresh-version:" + sha256(old))).isFalse();
         assertThat(authService.refresh(old).refreshToken()).isNotBlank();
     }
 
@@ -156,6 +162,15 @@ class AdminUserConcurrencyTest {
             status.setRollbackOnly();
         });
         assertThat(appUserRepository.findById(userId).orElseThrow().getRefreshVersion()).isZero();
+    }
+
+    private static String sha256(String value) {
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private void assertRefreshRejected(String token) {
