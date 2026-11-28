@@ -67,8 +67,9 @@ public class LoginAttemptRepository {
         return new Acquired(Result.ALLOWED, toLong(reply.get(1)), toLong(reply.get(2)));
     }
 
-    public void delete(String keyHash) {
-        redisTemplate.delete(KEY + keyHash);
+    /** 두 횟수를 DEL 한 번에 지움. 따로 지우면 그 사이에 온 시도가 한쪽에만 남음 */
+    public void deleteBoth(String ipKeyHash, String accountKeyHash) {
+        redisTemplate.delete(List.of(KEY + ipKeyHash, KEY + accountKeyHash));
     }
 
     private static long toLong(Object value) {

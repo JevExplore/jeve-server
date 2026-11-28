@@ -38,10 +38,10 @@ public class LoginAttemptLimiter {
             case ALLOWED -> {
                 // 이번 시도로 한도를 다 썼을 때 한 번만 남김 (다음 요청부터 막힘)
                 if (acquired.ipCount() == properties.maxAttempts()) {
-                    log.warn("로그인 시도 한도 다 씀 (아이디 + IP) ip={}", clientIp);
+                    log.warn("로그인 시도 한도 다 씀 (아이디 + IP)");
                 }
                 if (acquired.accountCount() == properties.accountMaxAttempts()) {
-                    log.warn("로그인 시도 한도 다 씀 (아이디) ip={}", clientIp);
+                    log.warn("로그인 시도 한도 다 씀 (아이디)");
                 }
             }
         }
@@ -49,8 +49,7 @@ public class LoginAttemptLimiter {
 
     /** 로그인 성공하면 센 횟수를 지움 */
     public void reset(String loginId, String clientIp) {
-        loginAttemptRepository.delete(ipKey(loginId, clientIp));
-        loginAttemptRepository.delete(accountKey(loginId));
+        loginAttemptRepository.deleteBoth(ipKey(loginId, clientIp), accountKey(loginId));
     }
 
     private String ipKey(String loginId, String clientIp) {
