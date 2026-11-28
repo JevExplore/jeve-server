@@ -231,6 +231,8 @@ class ReviewControllerTest {
                 .andExpect(status().isBadRequest());
         decide("{\"action\": \"approve\", \"decisionRevision\": 3, \"projectId\": \"\"}")
                 .andExpect(status().isBadRequest());
+        decide("{\"action\": \"approve\", \"decisionRevision\": 3, \"clientId\": \" \"}")
+                .andExpect(status().isBadRequest());
         decide("{\"action\": \"approve\", \"decisionRevision\": 3, \"itemIds\": [null]}")
                 .andExpect(status().isBadRequest());
         assertThat(server.lastPath).isNull();

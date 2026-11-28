@@ -18,8 +18,9 @@ public record ReviewDecisionRequest(
         @NotNull @Positive Long decisionRevision,
         @Size(max = 2000) String note,
         @Size(max = 100) List<@NotNull @NotBlank @Size(max = 64) String> itemIds,
-        @Size(min = 1, max = 20) String projectId,
-        @Size(min = 1, max = 20) String clientId,
+        // master 코드 (P0505, C0002). 빈 값, 공백은 400
+        @Pattern(regexp = "^[A-Za-z0-9_-]{1,20}$") String projectId,
+        @Pattern(regexp = "^[A-Za-z0-9_-]{1,20}$") String clientId,
         Boolean preHire,
         Boolean registerAlias,
         @Size(max = 50) List<@NotNull @Valid Alias> aliases
