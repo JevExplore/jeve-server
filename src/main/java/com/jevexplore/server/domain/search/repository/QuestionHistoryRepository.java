@@ -99,16 +99,19 @@ public class QuestionHistoryRepository {
      * 이름·고정만 바꿈. null인 칸은 그대로. 이름을 바꿔도 최근 순서(updated_at)는 안 바뀜.
      * clearTitle이면 이름을 지워서 처음 질문으로 돌아감
      */
-    public int updateDisplay(UUID historyId, UUID userId, String title, boolean clearTitle, Boolean pinned) {
-        return jdbc.update("""
+    /** 이 요청이 바꾼 행을 바로 돌려줌 (따로 다시 읽으면 그사이 다른 PATCH·DELETE가 섞임). 없으면 empty */
+    public Optional<QuestionHistoryRow> updateDisplay(UUID historyId, UUID userId, String title, boolean clearTitle,
+                                                      Boolean pinned) {
+        return jdbc.query("""
                 UPDATE search.query_history
                    SET title = CASE WHEN CAST(:clearTitle AS boolean) THEN NULL ELSE COALESCE(CAST(:title AS varchar), title) END,
                        is_pinned = COALESCE(CAST(:pinned AS boolean), is_pinned)
                  WHERE history_id = :historyId AND user_id = :userId AND is_hidden = false
+                RETURNING history_id, question_text, title, is_pinned, result_count, last_step, created_at, updated_at
                 """, params(historyId, userId)
                 .addValue("title", title)
                 .addValue("clearTitle", clearTitle)
-                .addValue("pinned", pinned));
+                .addValue("pinned", pinned), ROW).stream().findFirst();
     }
 
     /** 지우기 = 숨김 (ERD is_hidden). 다시 보이게 하는 API는 없음 */

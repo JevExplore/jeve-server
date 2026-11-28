@@ -107,6 +107,8 @@ class QuestionHistoryControllerTest {
 
         patchHistory(id, "{}").andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("COMMON400"));
         patchHistory(id, "{\"title\": \"" + "가".repeat(61) + "\"}").andExpect(status().isBadRequest());
+        // 앞뒤 공백을 빼고 60자면 통과
+        patchHistory(id, "{\"title\": \"  " + "가".repeat(60) + "  \"}").andExpect(status().isOk());
     }
 
     @Test
