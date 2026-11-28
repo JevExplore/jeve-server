@@ -67,6 +67,16 @@ public class AppUser {
         this.updatedAt = Instant.now();
     }
 
+    public void activate() {
+        this.active = true;
+        this.updatedAt = Instant.now();
+    }
+
+    public void changePasswordHash(String passwordHash) {
+        this.passwordHash = passwordHash;
+        this.updatedAt = Instant.now();
+    }
+
     public void changeRole(UserRole userRole) {
         this.userRole = userRole;
         this.updatedAt = Instant.now();

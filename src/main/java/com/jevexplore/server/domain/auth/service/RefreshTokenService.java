@@ -66,6 +66,11 @@ public class RefreshTokenService {
         return Optional.empty();
     }
 
+    /** 그 계정의 refresh token 전부 폐기 (계정을 막거나 비밀번호를 바꿨을 때) */
+    public void revokeAll(UUID userId) {
+        refreshTokenRepository.deleteAllByUserId(userId);
+    }
+
     /** 로그아웃. 이미 없는 토큰이어도 그냥 넘어감 */
     public void revoke(String token) {
         if (token != null && !token.isBlank()) {
