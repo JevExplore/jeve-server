@@ -8,6 +8,7 @@ import com.jevexplore.server.domain.review.repository.PersonNameRepository;
 import com.jevexplore.server.global.support.CamelCaseKeys;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 
 import java.util.LinkedHashMap;
@@ -62,9 +63,10 @@ public class ReviewService {
                     return entry;
                 })
                 .toList());
-        Map<String, Object> result = withPersonName(CamelCaseKeys.convertMap(normalizationApiClient.decide(taskId, body)));
+        Map<String, Object> decided = CamelCaseKeys.convertMap(normalizationApiClient.decide(taskId, body));
+        // 결정은 이미 저장됨. 이름 조회가 실패해도 성공으로 응답 (실패로 주면 같은 revision으로 다시 보내서 409)
         log.info("검토 결정 actor={} taskId={} action={}", actorId, taskId, request.action());
-        return result;
+        return withPersonName(decided);
     }
 
     /**
@@ -77,16 +79,24 @@ public class ReviewService {
                 .filter(String.class::isInstance)
                 .map(String.class::cast)
                 .collect(Collectors.toSet());
-        Map<String, String> names = personNameRepository.findNames(personIds);
+        Map<String, String> names = findNamesOrEmpty(personIds);
         return reviews.stream().map(review -> withName(review, names)).toList();
     }
 
     private Map<String, Object> withPersonName(Map<String, Object> review) {
         Object personId = review.get("personId");
-        Map<String, String> names = personId instanceof String id
-                ? personNameRepository.findNames(List.of(id))
-                : Map.of();
+        Map<String, String> names = personId instanceof String id ? findNamesOrEmpty(List.of(id)) : Map.of();
         return withName(review, names);
+    }
+
+    /** 이름은 보조 정보라 조회가 실패해도 카드는 그대로 주고 personName만 null. 메시지에 SQL이 들어가서 종류만 남김 */
+    private Map<String, String> findNamesOrEmpty(java.util.Collection<String> personIds) {
+        try {
+            return personNameRepository.findNames(personIds);
+        } catch (DataAccessException e) {
+            log.warn("검토 카드 이름 조회 실패: {}", e.getClass().getSimpleName());
+            return Map.of();
+        }
     }
 
     private static Map<String, Object> withName(Map<String, Object> review, Map<String, String> names) {

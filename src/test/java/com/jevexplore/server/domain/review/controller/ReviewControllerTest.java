@@ -73,6 +73,9 @@ class ReviewControllerTest {
     @Autowired
     private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+    private com.jevexplore.server.domain.review.repository.PersonNameRepository personNameRepository;
+
     private AppUser admin;
     private String adminToken;
     private String userToken;
@@ -128,6 +131,19 @@ class ReviewControllerTest {
 
         server.respond(200, CARD);
         open().andExpect(status().isOk()).andExpect(jsonPath("$.result.personName").value("김민수"));
+    }
+
+    @Test
+    void 이름_조회가_실패해도_결정은_성공으로_주고_이름만_null() throws Exception {
+        org.mockito.Mockito.doThrow(new org.springframework.dao.DataAccessResourceFailureException("db down"))
+                .when(personNameRepository).findNames(org.mockito.ArgumentMatchers.any());
+        server.respond(200, CARD);
+
+        decide("{\"action\": \"approve\", \"decisionRevision\": 3}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.taskId").value(7))
+                .andExpect(jsonPath("$.result.personName").value(org.hamcrest.Matchers.nullValue()));
+        org.mockito.Mockito.reset(personNameRepository);
     }
 
     @Test
