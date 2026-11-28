@@ -41,7 +41,8 @@ public class SwaggerConfig {
 
                 ## 인증
                 - 로그인(`POST /api/v1/auth/login`) 응답의 accessToken을 오른쪽 위 Authorize에 넣으면 모든 요청에 Bearer가 붙음
-                - refresh token은 HttpOnly 쿠키라 `/api/v1/auth/*`는 credentials include로 호출
+                - refresh token은 `refresh_token` 쿠키(HttpOnly, Secure, SameSite=Strict, Path=/api/v1/auth). body로는 안 옴
+                - 쿠키가 SameSite=Strict라 프론트와 API가 같은 사이트(HTTPS)여야 재발급이 됨. 로그인·재발급·로그아웃은 credentials include로 호출 (다른 사이트면 쿠키가 안 가서 AUTH4002)
                 - 401 AUTH4003이면 refresh 한 번, AUTH4002면 다시 로그인. `/api/v1/admin/**`은 ADMIN만 (아니면 403 AUTH4004)
 
                 ## 규칙
