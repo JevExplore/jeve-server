@@ -1,5 +1,6 @@
 package com.jevexplore.server.domain.auth.service;
 
+import com.jevexplore.server.domain.auth.dto.RefreshTokenOwner;
 import com.jevexplore.server.domain.auth.repository.RefreshTokenRepository;
 import com.jevexplore.server.global.security.JwtProperties;
 import lombok.RequiredArgsConstructor;
@@ -33,11 +34,11 @@ public class RefreshTokenService {
     private final RefreshTokenRepository refreshTokenRepository;
     private final JwtProperties jwtProperties;
 
-    public String issue(UUID userId) {
+    public String issue(UUID userId, boolean remember) {
         byte[] bytes = new byte[TOKEN_BYTES];
         RANDOM.nextBytes(bytes);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-        refreshTokenRepository.save(hash(token), userId, jwtProperties.refreshTokenValidity());
+        refreshTokenRepository.save(hash(token), userId, remember, jwtProperties.refreshTokenValidity());
         return token;
     }
 
@@ -45,21 +46,22 @@ public class RefreshTokenService {
      * 토큰을 한 번 쓰고 폐기함 (재발급마다 교체). 유효하면 그 계정 userId.
      * 이미 교체돼서 폐기된 토큰이 다시 오면 탈취로 보고 그 계정의 refresh token을 전부 폐기함 (REUSE_GRACE 이후만)
      */
-    public Optional<UUID> consume(String token) {
+    public Optional<RefreshTokenOwner> consume(String token) {
         if (token == null || token.isBlank()) {
             return Optional.empty();
         }
         String tokenHash = hash(token);
-        Optional<UUID> userId = refreshTokenRepository.getAndDelete(tokenHash);
-        if (userId.isPresent()) {
-            refreshTokenRepository.markUsed(tokenHash, userId.get(), jwtProperties.refreshTokenValidity(), REUSE_GRACE);
-            return userId;
+        Optional<RefreshTokenOwner> owner = refreshTokenRepository.getAndDelete(tokenHash);
+        if (owner.isPresent()) {
+            refreshTokenRepository.markUsed(tokenHash, owner.get().userId(), jwtProperties.refreshTokenValidity(),
+                    REUSE_GRACE);
+            return owner;
         }
         refreshTokenRepository.findUsedTokenOwner(tokenHash)
-                .filter(owner -> !refreshTokenRepository.isInGracePeriod(tokenHash))
-                .ifPresent(owner -> {
-                    log.warn("이미 교체된 refresh token 재사용. 계정 토큰 전부 폐기 userId={}", owner);
-                    refreshTokenRepository.deleteAllByUserId(owner);
+                .filter(usedOwner -> !refreshTokenRepository.isInGracePeriod(tokenHash))
+                .ifPresent(usedOwner -> {
+                    log.warn("이미 교체된 refresh token 재사용. 계정 토큰 전부 폐기 userId={}", usedOwner);
+                    refreshTokenRepository.deleteAllByUserId(usedOwner);
                 });
         return Optional.empty();
     }

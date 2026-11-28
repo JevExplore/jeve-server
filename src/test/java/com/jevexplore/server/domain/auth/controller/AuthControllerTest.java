@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
@@ -63,10 +64,15 @@ class AuthControllerTest {
     @Autowired
     private JwtDecoder jwtDecoder;
 
+    @Autowired
+    private StringRedisTemplate redisTemplate;
+
     private AppUser user;
 
     @BeforeEach
     void setUp() {
+        // 로그인 시도 횟수는 Redis에 남아서 테스트끼리, 실행끼리 쌓임
+        redisTemplate.delete(redisTemplate.keys("auth:login-attempt:*"));
         String hash = passwordEncoder.encode(PASSWORD);
         appUserRepository.save(AppUser.create(ADMIN_LOGIN_ID, hash, "인증 테스트", UserRole.ADMIN));
         user = appUserRepository.save(AppUser.create(USER_LOGIN_ID, hash, "인증 테스트 사용자", UserRole.USER));
@@ -205,7 +211,7 @@ class AuthControllerTest {
 
     @Test
     void 로그인_요청_toString에_비밀번호가_안_찍힌다() {
-        String text = new com.jevexplore.server.domain.auth.dto.LoginRequest("admin", "secret-pw").toString();
+        String text = new com.jevexplore.server.domain.auth.dto.LoginRequest("admin", "secret-pw", true).toString();
         assertThat(text).doesNotContain("secret-pw").contains("admin");
     }
 

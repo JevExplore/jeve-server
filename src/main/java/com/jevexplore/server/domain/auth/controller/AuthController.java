@@ -8,6 +8,7 @@ import com.jevexplore.server.global.response.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
@@ -29,10 +30,16 @@ public class AuthController {
     private final AuthService authService;
     private final RefreshTokenCookie refreshTokenCookie;
 
-    @Operation(summary = "로그인", description = "성공하면 refresh_token 쿠키(HttpOnly)도 같이 내려감. 실패하면 401 AUTH4001")
+    @Operation(summary = "로그인",
+            description = "성공하면 refresh_token 쿠키(HttpOnly)도 같이 내려감. "
+                    + "app.auth.session-refresh-cookie가 켜져 있고 remember=false면 세션 쿠키, 그 밖에는 14일 쿠키 (지금 dev는 꺼짐). "
+                    + "실패하면 401 AUTH4001. 15분 안에 같은 아이디 + IP로 5번, 같은 아이디로 20번 넘게 시도하면 "
+                    + "429 AUTH4291 (비밀번호가 맞아도)")
     @PostMapping("/login")
-    public ResponseEntity<ApiResponse<LoginResponse>> login(@Valid @RequestBody LoginRequest request) {
-        return withRefreshCookie(authService.login(request));
+    public ResponseEntity<ApiResponse<LoginResponse>> login(@Valid @RequestBody LoginRequest request,
+                                                            HttpServletRequest servletRequest) {
+        // server.forward-headers-strategy=native라 ingress 뒤에서도 X-Forwarded-For의 실제 접속 IP
+        return withRefreshCookie(authService.login(request, servletRequest.getRemoteAddr()));
     }
 
     @Operation(summary = "토큰 재발급", description = "refresh_token 쿠키로 access token 재발급. refresh token도 새로 바뀜. 쿠키가 없거나 만료·폐기됐으면 401 AUTH4002")
@@ -54,7 +61,8 @@ public class AuthController {
 
     private ResponseEntity<ApiResponse<LoginResponse>> withRefreshCookie(LoginResult result) {
         return ResponseEntity.ok()
-                .header(HttpHeaders.SET_COOKIE, refreshTokenCookie.create(result.refreshToken()).toString())
+                .header(HttpHeaders.SET_COOKIE,
+                        refreshTokenCookie.create(result.refreshToken(), result.remember()).toString())
                 .body(ApiResponse.onSuccess(result.response()));
     }
 }

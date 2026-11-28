@@ -20,6 +20,7 @@ public enum ErrorStatus {
     REFRESH_TOKEN_INVALID(HttpStatus.UNAUTHORIZED, "AUTH4002", "다시 로그인해 주세요."),
     UNAUTHENTICATED(HttpStatus.UNAUTHORIZED, "AUTH4003", "인증이 필요합니다."),
     ACCESS_DENIED(HttpStatus.FORBIDDEN, "AUTH4004", "접근 권한이 없습니다."),
+    LOGIN_TOO_MANY_ATTEMPTS(HttpStatus.TOO_MANY_REQUESTS, "AUTH4291", "로그인 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요."),
 
     // 검색. 검색 에이전트 오류 키를 바꾼 것 (SearchAgentClient)
     SEARCH_INVALID_PREVIOUS(HttpStatus.BAD_REQUEST, "SEARCH4001", "이어서 검색할 수 없습니다. 새 검색으로 다시 보내 주세요."),

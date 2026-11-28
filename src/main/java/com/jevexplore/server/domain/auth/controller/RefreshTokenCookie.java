@@ -18,8 +18,13 @@ public class RefreshTokenCookie {
 
     private final JwtProperties jwtProperties;
 
-    public ResponseCookie create(String refreshToken) {
-        return base(refreshToken).maxAge(jwtProperties.refreshTokenValidity()).build();
+    /** remember가 false면 Max-Age 없이 세션 쿠키로. 브라우저를 닫으면 사라짐 (서버 쪽 토큰 만료는 같음) */
+    public ResponseCookie create(String refreshToken, boolean remember) {
+        ResponseCookie.ResponseCookieBuilder builder = base(refreshToken);
+        if (remember) {
+            builder.maxAge(jwtProperties.refreshTokenValidity());
+        }
+        return builder.build();
     }
 
     /** 브라우저에 남은 쿠키를 지우는 용도 (Max-Age=0) */

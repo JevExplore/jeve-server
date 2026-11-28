@@ -33,7 +33,19 @@ http://localhost:8080/swagger-ui/index.html
 - `.env`를 예전에 만들었다면 `.env.example`의 `JWT_*`, `REDIS_*`를 `.env`에 추가해야 실행됨. 없으면 서버가 안 뜸
 - local 프로필에서는 테스트 계정이 자동으로 들어감 (`user` / `admin`, 비밀번호 둘 다 `jeve1234!`)
 - `POST /api/v1/auth/login`, 토큰 없이 호출 가능. 성공하면 `result`에 `{accessToken, expiresIn, role, displayName}`, 실패하면 401 `AUTH4001`
-- 로그인 응답에 `refresh_token` 쿠키(HttpOnly, 14일)가 같이 내려감. 프론트는 `/api/v1/auth/*` 호출에 `credentials: 'include'` 필요
+- 로그인 응답에 `refresh_token` 쿠키(HttpOnly)가 같이 내려감. 프론트는 `/api/v1/auth/*` 호출에 `credentials: 'include'` 필요
+  - 요청에 `"remember": false`면 세션 쿠키(브라우저 닫으면 사라짐), `true`거나 안 보내면 14일 쿠키. 재발급해도 처음 고른 방식 그대로
+  - 지금은 `app.auth.session-refresh-cookie: false`라 꺼져 있음(전부 14일 쿠키). 세션 토큰 읽기, 폐기가 들어간 버전이 dev에 다 배포된 뒤 켬
+  - 켠 뒤에 #36 이전 버전으로 롤백하면 안 됨. 예전 버전은 `auth:refresh-session:` 키를 몰라서 로그아웃해도 세션 토큰이 Redis에 남음. 꼭 롤백해야 하면 롤백 뒤 아래로 세션 토큰을 지움 (세션 쿠키로 로그인한 사람은 다시 로그인)
+    ```bash
+    # dev Redis에 붙은 셸에서 (비밀번호는 -a 대신 REDISCLI_AUTH 환경변수로)
+    # 조회나 삭제가 실패하면 실패로 끝나게 (pipefail, -e). 실패했으면 다시 돌림
+    set -o pipefail
+    redis-cli --scan --pattern 'auth:refresh-session:*' | xargs -r -n 100 redis-cli -e UNLINK
+    ```
+- 같은 아이디 + IP로 15분 안에 5번, IP가 달라도 같은 아이디로 20번 넘게 시도하면 429 `AUTH4291` (비밀번호가 맞아도). 처음 시도부터 15분 지나면 풀리고, 로그인에 성공하면 센 횟수는 지워짐
+  - 접속 IP는 dev에서만 `X-Forwarded-For`로 봄(`application-dev.yml`). local은 직접 붙는 주소
+  - 로컬에서 막혔으면 `docker exec jeve-redis redis-cli --scan --pattern 'auth:login-attempt:*' | xargs docker exec jeve-redis redis-cli del`
   - 쿠키가 Secure라 로컬 `http://localhost`에서는 Chrome으로 확인. Safari는 localhost에서 Secure 쿠키를 안 받을 수 있음
 - 나머지 API는 `Authorization: Bearer <accessToken>` 헤더 필요. `/api/v1/admin/**`은 ADMIN 계정만
 - access token 만료(기본 1시간)되면 `POST /api/v1/auth/refresh`로 재발급. 응답은 로그인과 같고 refresh token 쿠키도 새로 바뀜. 401 `AUTH4002`면 다시 로그인
