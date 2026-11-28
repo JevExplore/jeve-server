@@ -26,7 +26,7 @@ import java.util.UUID;
 
 /**
  * /api/v1/admin/** 이라 ADMIN만 (SecurityConfig).
- * app.admin.account-management-enabled가 true일 때만 뜸 (꺼져 있으면 404). app.auth.refresh-version-enabled가
+ * app.admin.account-management-enabled가 true일 때만 뜸 (기본 true, 꺼져 있으면 404). app.auth.refresh-version-enabled가
  * 전체 Pod에서 켜진 다음 배포에서 켬. 먼저 켜면 롤링 배포 중 예전 설정의 Pod가 초기화 전 토큰으로 재발급하거나
  * 초기화 뒤 새 세션까지 지울 수 있음
  */
