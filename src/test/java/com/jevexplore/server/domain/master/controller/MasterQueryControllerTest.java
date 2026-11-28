@@ -141,6 +141,16 @@ class MasterQueryControllerTest {
     }
 
     @Test
+    void 아무것도_안_주면_검색_없이_첫_페이지_50개() throws Exception {
+        long techCount = jdbc.queryForObject("SELECT COUNT(*) FROM master.tech", Long.class);
+        list("")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.page").value(0))
+                .andExpect(jsonPath("$.result.size").value(50))
+                .andExpect(jsonPath("$.result.counts.tech").value(techCount));
+    }
+
+    @Test
     void 페이지로_나눈다() throws Exception {
         list("?query=" + KEY + "&size=3&page=1")
                 .andExpect(jsonPath("$.result.total").value(7))
