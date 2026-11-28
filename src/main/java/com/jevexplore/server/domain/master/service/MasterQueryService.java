@@ -6,6 +6,7 @@ import com.jevexplore.server.domain.master.dto.MasterType;
 import com.jevexplore.server.domain.master.repository.MasterQueryRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -17,8 +18,11 @@ public class MasterQueryService {
 
     private final MasterQueryRepository repository;
 
-    /** query는 앞뒤 공백을 빼고, 비면 전체. 같은 트랜잭션에서 읽어서 목록과 개수가 같은 시점 */
-    @Transactional(readOnly = true)
+    /**
+     * query는 앞뒤 공백을 빼고, 비면 전체.
+     * 개수와 목록을 같은 스냅샷에서 읽게 REPEATABLE_READ (READ COMMITTED면 그사이 적재·삭제로 total과 entries가 어긋남)
+     */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public MasterListResponse list(MasterType type, String query, int page, int size) {
         String keyword = query == null || query.isBlank() ? null : query.strip();
         Map<String, Long> counts = repository.countByType(keyword);
