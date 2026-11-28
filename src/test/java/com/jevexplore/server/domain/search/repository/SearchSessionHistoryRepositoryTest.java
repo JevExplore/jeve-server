@@ -25,4 +25,13 @@ class SearchSessionHistoryRepositoryTest {
         assertThatCode(() -> repository.save("s-1", userId, UUID.randomUUID())).doesNotThrowAnyException();
         assertThat(repository.find("s-1", userId)).isEmpty();
     }
+
+    @Test
+    void TTL이_0이나_음수면_시작할_때_막는다() {
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> new SearchSessionHistoryRepository(redis, Duration.ZERO))
+                .isInstanceOf(IllegalArgumentException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> new SearchSessionHistoryRepository(redis, Duration.ofSeconds(-1)))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
 }

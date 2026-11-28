@@ -28,6 +28,10 @@ public class SearchSessionHistoryRepository {
 
     public SearchSessionHistoryRepository(StringRedisTemplate redisTemplate,
                                           @Value("${app.search.session-history-ttl:24h}") Duration ttl) {
+        // 0이나 음수면 Redis가 저장을 거부하는데 저장 예외는 삼켜서, 조용히 이어 묻기가 새 기록으로 갈라짐. 시작할 때 막음
+        if (ttl == null || ttl.compareTo(Duration.ofMillis(1)) < 0) {
+            throw new IllegalArgumentException("app.search.session-history-ttl은 1ms 이상이어야 합니다");
+        }
         this.redisTemplate = redisTemplate;
         this.ttl = ttl;
     }
