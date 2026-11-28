@@ -34,7 +34,7 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 
 | 노드 | `id` | `code` |
 |---|---|---|
-| 사람 | `person_id` 그대로 (예: `V0067`) | 사번 |
+| 사람 | `person_id` 그대로 (예: `V0067`) | null. 사번은 Spring이 `person_id`로 RDB에서 찾아 채움 |
 | 프로젝트 | 프로젝트 코드 (예: `P0505`) | 같음 |
 | 사업 | 사업 코드 (예: `B0012`) | 같음 |
 | 고객사 | 고객사 코드 (예: `C0002`) | 같음 |
@@ -80,7 +80,7 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 | `session_id` | 기존 | 다음 질문의 `previous_session_id`로 씀 |
 | `notes` | 기존 | 해석하면서 넣은 가정, 안내 (빈 배열 가능) |
 | `shape` | 기존 | 답 모양. 아래 2-1 |
-| `total` | 기존 | 조건에 맞은 전체 수 (`rows`가 잘렸어도 전체) |
+| `total` | 기존 | `rows` 전체 행 수 (`rows`가 잘렸어도 전체). `find`, `top_n`은 사람 수, `group_count`는 그룹 수, `count`, `aggregate`는 항상 1 (사람이 0명이어도 결과 행 한 줄) |
 | `rows` | 기존 | 답 모양별 행. 아래 2-1 |
 | `context` | **[추가]** | 질문에서 정해진 조건. 화면 필터 초기값과 제목. 없는 칸은 `null` |
 | `people` | **[추가]** | 결과 인물 요약. 사람이 나오는 답(`find`, `top_n`)에서만. 아래 2-2 |
@@ -146,7 +146,7 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 ```json
 {
   "nodes": [
-    {"id": "V0067", "kind": "person", "name": "김민수", "code": "V0067", "caption": null},
+    {"id": "V0067", "kind": "person", "name": "김민수", "code": null, "caption": null},
     {"id": "P0768", "kind": "project", "name": "KEPLA 1차", "code": "P0768", "caption": "2022-01 ~ 2022-12"},
     {"id": "B0012", "kind": "business", "name": "KEPLA", "code": "B0012", "caption": null},
     {"id": "C0002", "kind": "client", "name": "SK하이닉스", "code": "C0002", "caption": null},
@@ -170,7 +170,7 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 | 관계 `id` | `{source}-{type}-{target}`. 같은 두 노드 사이 같은 관계는 하나로 합침 |
 
 - 질문 조건에 쓰인 노드, 관계만. 사람 하나에 경로가 여러 개면 전부
-- 노드 500개를 넘으면 자르고 `notes`에 알림 **[확인 필요]**
+- 노드 500개를 넘으면 자르고 `notes`에 알림 **[확인 필요]**. 자른 뒤에는 양 끝 노드가 모두 남은 관계만 줌
 - 사람이 안 나오는 답(`count`, `group_count`, `aggregate`)은 `people: []`, `evidence: {"nodes": [], "edges": []}`
 
 ### `ask`, `end`
@@ -217,6 +217,7 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 ```json
 {
   "scope": "result",
+  "notes": [],
   "items": [{"person_id": "V0071", "label": "이성진 — React 보유", "in_result": true}],
   "evidence": {"nodes": [...], "edges": [...]}
 }
@@ -225,6 +226,7 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 | 칸 | 설명 |
 |---|---|
 | `scope` | `result`: 결과 인물 안에서 좁힘 ("이 중 ~"), `all`: 그래프 전체에서 찾음. 에이전트가 질문 보고 정함 |
+| `notes` | 해석 가정, 근거 그래프를 자른 경우 안내 (2-3과 같은 상한, 같은 자르기 규칙). 없으면 빈 배열 |
 | `items` | 답에 든 사람과 까닭 한 줄. `in_result`는 `result_people`에 있던 사람인지 |
 | `evidence` | 답을 보여 주는 노드, 관계 (강조용). 2-3과 같은 형식 |
 
@@ -234,7 +236,8 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 
 인물 상세 모달의 프로젝트 이력.
 
-- 쿼리: `user_id`, `business_code`(선택. 주면 그 사업 프로젝트를 따로 묶어 줌)
+- 쿼리: `user_id`, `session_id`(선택. 이 사람이 나온 검색 결과 세션), `business_code`(선택. 주면 그 사업 프로젝트를 따로 묶어 줌)
+- `session_id`를 주면 세션 주인이 `user_id`인지 확인. 아니거나 없는 세션이면 404 `SESSION_NOT_FOUND`
 - 응답
 
 ```json
@@ -259,7 +262,7 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 |---|---|
 | `clients` | 참여한 고객사 (최근 순, 중복 없음) |
 | `skills` | 숙련 순 |
-| `reason` | 이 사람이 결과에 든 까닭 한 줄. `business_code`가 없으면 null |
+| `reason` | 그 세션 검색에서 이 사람이 결과에 든 까닭 한 줄. 같은 사람도 검색마다 다르니 `session_id`로 정함. `session_id`가 없거나 그 결과에 이 사람이 없으면 null |
 | `business_projects` | `business_code` 사업의 프로젝트 (최근 순). 없으면 빈 배열 |
 | `history` | 전체 프로젝트 이력 (최근 순). 입사 전 이력 포함 |
 | `phase` | 사업 안 단계. 없으면 null |
@@ -274,4 +277,5 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 - 키를 camelCase로 (`person_id` → `personId`, `follow_ups` → `followUps`). 지금은 최상위 키만 바꿔서, 중첩 객체가 생긴 `people`, `evidence`, `context`도 바꾸도록 Spring 쪽 변환을 늘릴 예정
 - 되묻기 보기의 `codes`는 빼고 `isNone`만 (기존)
 - 인물 요약, 상세에 RDB 인사 정보를 붙임
-- Spring API 경로 (예정): `POST /api/v1/search/questions`, `/answers`(기존), `GET /api/v1/graph/nodes/{id}/neighbors`, `POST /api/v1/graph/query`, `GET /api/v1/people/{personId}`
+- 사람 노드 `code`(사번)를 Spring이 채움
+- Spring API 경로 (예정): `POST /api/v1/search/questions`, `/answers`(기존), `GET /api/v1/graph/nodes/{id}/neighbors`, `POST /api/v1/graph/query`, `GET /api/v1/people/{personId}?sessionId=`
