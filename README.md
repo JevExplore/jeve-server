@@ -87,8 +87,10 @@ curl -X POST localhost:8080/api/v1/admin/users \
 
 질문 보내기(`POST /api/v1/search/questions`)가 ready, ask로 끝나면 자동으로 남아요. 응답의 `historyId`가 그 기록이에요.
 
-- 새 검색: `historyId` 없이 보내면 새 기록. 같은 검색에서 이어 물을 때는 `previousSessionId`와 함께 받은 `historyId`를 보내면 그 기록에 붙어요
-- 되묻기 답(`POST /api/v1/search/answers`)에 ask 응답의 `historyId`를 같이 보내면 결과가 나왔을 때 결과 인원(`resultCount`)이 남아요
+- 새 검색(`previousSessionId: null`)이면 새 기록. 이어 물을 때 `previousSessionId`만 보내면 서버가 그 세션의 기록을 찾아 붙여요 (프론트가 기록 ID를 따로 안 보냄)
+- 되묻기 답(`POST /api/v1/search/answers`)도 서버가 `sessionId`로 기록을 찾아서, 결과가 나오면 결과 인원(`resultCount`)을 남겨요
+- 세션 → 기록 연결은 Redis(`search:session-history:{sessionId}`, TTL `SEARCH_SESSION_HISTORY_TTL` 기본 24시간). 지나면 그 세션에서 이어 물어도 새 기록
+- 결과 인원: find·top_n은 `total`, count는 `rows[0].value`, aggregate는 `rows[0].people`, group_count는 모름(null)
 - `GET /api/v1/search/histories`: 내 기록 `{histories: [{id, title, question, pinned, resultCount, askedAt, updatedAt}]}`. 최근 순, 최대 100건
 - `PATCH /api/v1/search/histories/{id}`: `{"title": "..."}`, `{"pinned": true}` 처럼 바꿀 칸만. title `""`이면 처음 질문으로 되돌림. 순서는 안 바뀜
 - `DELETE /api/v1/search/histories/{id}`: 목록에서 숨김
