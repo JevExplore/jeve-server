@@ -76,6 +76,8 @@ app:
     read-timeout: ${NORMALIZATION_API_READ_TIMEOUT:30s}  # 결정은 참여 재계산까지 한 트랜잭션이라 여유 있게
   review:
     person-name-query-timeout-seconds: ${REVIEW_PERSON_NAME_QUERY_TIMEOUT_SECONDS:2}  # 검토 카드 이름 조회(identity.person) 쿼리 제한. 넘기면 이름만 null
+  search:
+    session-history-ttl: ${SEARCH_SESSION_HISTORY_TTL:24h}   # 검색 세션 → 질문 기록 연결(Redis) 유지 시간 (#81)
   search-agent:
     base-url: ${SEARCH_AGENT_BASE_URL:}                  # 검색 에이전트(FastAPI) 내부 주소. 비어 있으면 검색 API만 COMMON500
     internal-token: ${INTERNAL_API_TOKEN:}              # X-Internal-Token 헤더로 보냄. dev는 app-secrets, 로컬은 비워 둠

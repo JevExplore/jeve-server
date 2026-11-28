@@ -4,17 +4,18 @@ import com.jevexplore.server.domain.search.client.SearchAgentClient;
 import com.jevexplore.server.domain.search.dto.SearchAnswerRequest;
 import com.jevexplore.server.domain.search.dto.SearchQuestionRequest;
 import com.jevexplore.server.domain.search.dto.SearchResponse;
-import com.jevexplore.server.domain.search.repository.QuestionHistoryRepository;
-import com.jevexplore.server.global.exception.ApiException;
-import com.jevexplore.server.global.exception.ErrorStatus;
+import com.jevexplore.server.domain.search.repository.SearchSessionHistoryRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
  * userId를 같이 넘겨서 에이전트가 세션 주인을 확인함 (남의 sessionId로 이어서 검색 못 하게).
- * 질문이 받아들여지면(ready, ask) 질문 기록을 남김 (#81). end(검색할 수 없는 질문)는 안 남김
+ * 질문이 받아들여지면(ready, ask) 질문 기록을 남김 (#81). end(검색할 수 없는 질문)는 안 남김.
+ * 어느 기록에 붙일지는 서버가 에이전트 sessionId로 정함 (SearchSessionHistoryRepository)
  */
 @Service
 @RequiredArgsConstructor
@@ -25,40 +26,43 @@ public class SearchService {
 
     private final SearchAgentClient searchAgentClient;
     private final QuestionHistoryService questionHistoryService;
-    private final QuestionHistoryRepository questionHistoryRepository;
+    private final SearchSessionHistoryRepository sessionHistory;
 
     public SearchResponse sendQuestion(String userId, SearchQuestionRequest request) {
         UUID user = UUID.fromString(userId);
-        // 남의 기록이나 지운 기록에 이어 붙이려 하면 에이전트를 부르기 전에 막음
-        requireOwnHistory(request.historyId(), user);
         SearchResponse response = SearchResponse.from(
                 searchAgentClient.sendQuestion(request.question(), request.previousSessionId(), userId));
         if (!READY.equals(response.status()) && !ASK.equals(response.status())) {
             return response;
         }
-        UUID historyId = questionHistoryService.recordQuestion(user, request.historyId(), request.question(),
+        // 이어 묻기면 앞 세션의 기록에 붙임. 모르는 세션(TTL 지남 등)이거나 그 기록을 지웠으면 새 기록
+        Optional<UUID> previous = sessionHistory.find(request.previousSessionId(), user);
+        UUID historyId = questionHistoryService.recordQuestion(user, previous.orElse(null), request.question(),
                 READY.equals(response.status()), resultCount(response));
+        remember(response, user, historyId);
         return response.withHistoryId(historyId);
     }
 
     public SearchResponse sendAnswers(String userId, SearchAnswerRequest request) {
         UUID user = UUID.fromString(userId);
-        requireOwnHistory(request.historyId(), user);
         SearchResponse response = SearchResponse.from(
                 searchAgentClient.sendAnswers(request.sessionId(), request.answers(), userId));
-        if (request.historyId() == null) {
+        Optional<UUID> historyId = sessionHistory.find(request.sessionId(), user);
+        if (historyId.isEmpty()) {
             return response;
         }
         if (READY.equals(response.status())) {
             // 인원을 모르는 모양(group_count)이면 null로 바꿔서 앞 단계 인원이 남지 않게
-            questionHistoryService.recordResult(user, request.historyId(), resultCount(response));
+            questionHistoryService.recordResult(user, historyId.get(), resultCount(response));
         }
-        return response.withHistoryId(request.historyId());
+        remember(response, user, historyId.get());
+        return response.withHistoryId(historyId.get());
     }
 
-    private void requireOwnHistory(UUID historyId, UUID userId) {
-        if (historyId != null && questionHistoryRepository.findVisible(historyId, userId).isEmpty()) {
-            throw new ApiException(ErrorStatus.SEARCH_HISTORY_NOT_FOUND);
+    /** 새로 받은 sessionId로 다음 이어 묻기·답이 같은 기록을 찾게 */
+    private void remember(SearchResponse response, UUID userId, UUID historyId) {
+        if (response.sessionId() != null) {
+            sessionHistory.save(response.sessionId(), userId, historyId);
         }
     }
 
@@ -72,8 +76,7 @@ public class SearchService {
         if (!READY.equals(response.status()) || response.shape() == null) {
             return null;
         }
-        Object type = response.shape().get("type");
-        Object value = switch (String.valueOf(type)) {
+        Object value = switch (String.valueOf(response.shape().get("type"))) {
             case "find", "top_n" -> response.total();
             case "count" -> firstRow(response).get("value");
             case "aggregate" -> firstRow(response).get("people");
@@ -85,7 +88,7 @@ public class SearchService {
         return (int) Math.min(Math.max(number.longValue(), 0), Integer.MAX_VALUE);
     }
 
-    private static java.util.Map<String, Object> firstRow(SearchResponse response) {
-        return response.rows() == null || response.rows().isEmpty() ? java.util.Map.of() : response.rows().get(0);
+    private static Map<String, Object> firstRow(SearchResponse response) {
+        return response.rows() == null || response.rows().isEmpty() ? Map.of() : response.rows().get(0);
     }
 }

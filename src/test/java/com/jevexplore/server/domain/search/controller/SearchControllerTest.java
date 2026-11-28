@@ -69,6 +69,9 @@ class SearchControllerTest {
     @Autowired
     private QuestionHistoryRepository questionHistoryRepository;
 
+    @Autowired
+    private com.jevexplore.server.domain.search.repository.SearchSessionHistoryRepository sessionHistory;
+
     private AppUser user;
     private String token;
 
@@ -454,9 +457,7 @@ class SearchControllerTest {
 
     @Test
     void ready면_새_질문_기록을_남기고_historyId와_결과_인원을_준다() throws Exception {
-        agent.respond(200, """
-                {"status": "ready", "session_id": "s-1", "notes": [], "shape": {"type": "find"}, "total": 3, "rows": []}
-                """);
+        agent.respond(200, ready("h-new-1", 3));
 
         String body = askQuestion("""
                 {"question": "SOFA 사업 AWS 경험자", "previousSessionId": null}
@@ -474,17 +475,15 @@ class SearchControllerTest {
     }
 
     @Test
-    void historyId를_주면_새_기록_대신_그_기록에_이어_붙인다() throws Exception {
-        UUID historyId = questionHistoryRepository.create(user.getUserId(), "처음 질문", 5);
-        agent.respond(200, """
-                {"status": "ready", "session_id": "s-2", "notes": [], "shape": {"type": "find"}, "total": 2, "rows": []}
-                """);
+    void 이어_물으면_서버가_세션으로_같은_기록을_찾아_붙인다() throws Exception {
+        String first = UUID.randomUUID().toString();
+        agent.respond(200, ready(first, 5));
+        String historyId = historyIdOf(askQuestion("{\"question\": \"처음 질문\", \"previousSessionId\": null}"));
 
-        askQuestion("""
-                {"question": "이 중 PM", "previousSessionId": "s-1", "historyId": "%s"}
-                """.formatted(historyId))
+        agent.respond(200, ready(UUID.randomUUID().toString(), 2));
+        askQuestion("{\"question\": \"이 중 PM\", \"previousSessionId\": \"" + first + "\"}")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result.historyId").value(historyId.toString()));
+                .andExpect(jsonPath("$.result.historyId").value(historyId));
 
         List<QuestionHistoryRow> rows = questionHistoryRepository.findVisible(user.getUserId(), 10);
         assertThat(rows).hasSize(1);
@@ -494,35 +493,19 @@ class SearchControllerTest {
     }
 
     @Test
-    void 결과_인원은_답_모양마다_다르게_읽는다() throws Exception {
-        // count: total은 늘 1, 인원은 rows[0].value
-        agent.respond(200, """
-                {"status": "ready", "session_id": "s-c", "notes": [], "shape": {"type": "count"}, "total": 1,
-                 "rows": [{"value": 0}]}
-                """);
-        askQuestion("{\"question\": \"몇 명\", \"previousSessionId\": null}").andExpect(status().isOk());
-        assertThat(questionHistoryRepository.findVisible(user.getUserId(), 10).get(0).resultCount()).isZero();
+    void 모르는_세션이나_남의_세션으로_이어_물으면_내_새_기록이_생긴다() throws Exception {
+        AppUser other = appUserRepository.saveAndFlush(AppUser.create("search-other-user", "unused-hash", "다른 사람", UserRole.USER));
+        UUID othersHistory = questionHistoryRepository.create(other.getUserId(), "남의 질문", null);
+        String othersSession = UUID.randomUUID().toString();
+        sessionHistory.save(othersSession, other.getUserId(), othersHistory);
 
-        // aggregate: rows[0].people
-        agent.respond(200, """
-                {"status": "ready", "session_id": "s-a", "notes": [], "shape": {"type": "aggregate", "func": "avg", "field": "days"},
-                 "total": 1, "rows": [{"value": 120.5, "people": 4}]}
-                """);
-        String id = com.jayway.jsonpath.JsonPath.read(askQuestion(
-                "{\"question\": \"평균\", \"previousSessionId\": null}").andReturn().getResponse().getContentAsString(),
-                "$.result.historyId");
-        assertThat(questionHistoryRepository.findVisible(UUID.fromString(id), user.getUserId()).get().resultCount())
-                .isEqualTo(4);
+        agent.respond(200, ready(UUID.randomUUID().toString(), 1));
+        String mine = historyIdOf(askQuestion(
+                "{\"question\": \"이 중 PM\", \"previousSessionId\": \"" + othersSession + "\"}"));
 
-        // group_count: 전체 인원을 몰라서 null. 이어 물으면 앞 단계 인원(4)이 남지 않게 null로 바꿈
-        agent.respond(200, """
-                {"status": "ready", "session_id": "s-g", "notes": [], "shape": {"type": "group_count", "by": "role"},
-                 "total": 3, "rows": [{"key": "R1", "label": "PM", "value": 2}]}
-                """);
-        askQuestion("{\"question\": \"역할별\", \"previousSessionId\": \"s-a\", \"historyId\": \"" + id + "\"}")
-                .andExpect(status().isOk());
-        assertThat(questionHistoryRepository.findVisible(UUID.fromString(id), user.getUserId()).get().resultCount())
-                .isNull();
+        assertThat(mine).isNotEqualTo(othersHistory.toString());
+        assertThat(questionHistoryRepository.findVisible(othersHistory, other.getUserId()).get().lastStep()).isEqualTo(1);
+        assertThat(questionHistoryRepository.findVisible(user.getUserId(), 10)).hasSize(1);
     }
 
     @Test
@@ -540,42 +523,66 @@ class SearchControllerTest {
     }
 
     @Test
-    void 남의_historyId로_이어_물으면_에이전트를_부르지_않고_404() throws Exception {
-        AppUser other = appUserRepository.saveAndFlush(AppUser.create("search-other-user", "unused-hash", "다른 사람", UserRole.USER));
-        UUID othersHistory = questionHistoryRepository.create(other.getUserId(), "남의 질문", null);
-
-        askQuestion("""
-                {"question": "이 중 PM", "previousSessionId": "s-1", "historyId": "%s"}
-                """.formatted(othersHistory))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("SEARCH4043"));
-        assertThat(agent.lastPath()).isNull();
-    }
-
-    @Test
-    void ask에서_받은_historyId로_답하면_결과_인원을_남긴다() throws Exception {
+    void ask에_답하면_서버가_세션으로_기록을_찾아_결과_인원을_남긴다() throws Exception {
+        String askSession = UUID.randomUUID().toString();
         agent.respond(200, """
-                {"status": "ask", "session_id": "s-ask",
+                {"status": "ask", "session_id": "%s",
                  "questions": [{"id": "q1", "text": "어느 고객사?", "multi": false,
                                 "options": [{"label": "SK하이닉스", "codes": ["C0001"]}]}]}
-                """);
-        String historyId = com.jayway.jsonpath.JsonPath.read(askQuestion("""
-                {"question": "하이닉스 사람", "previousSessionId": null}
-                """).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.result.historyId");
+                """.formatted(askSession));
+        String historyId = historyIdOf(askQuestion("{\"question\": \"하이닉스 사람\", \"previousSessionId\": null}"));
         assertThat(questionHistoryRepository.findVisible(user.getUserId(), 10).get(0).resultCount()).isNull();
 
-        agent.respond(200, """
-                {"status": "ready", "session_id": "s-3", "notes": [], "shape": {"type": "find"}, "total": 7, "rows": []}
-                """);
+        agent.respond(200, ready(UUID.randomUUID().toString(), 7));
         mockMvc.perform(post("/api/v1/search/answers")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"sessionId": "s-ask", "answers": {"q1": [0]}, "historyId": "%s"}
-                                """.formatted(historyId)))
+                        .content("{\"sessionId\": \"" + askSession + "\", \"answers\": {\"q1\": [0]}}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result.historyId").value(historyId));
         assertThat(questionHistoryRepository.findVisible(user.getUserId(), 10).get(0).resultCount()).isEqualTo(7);
+    }
+
+    @Test
+    void 결과_인원은_답_모양마다_다르게_읽는다() throws Exception {
+        // count: total은 늘 1, 인원은 rows[0].value
+        agent.respond(200, """
+                {"status": "ready", "session_id": "%s", "notes": [], "shape": {"type": "count"}, "total": 1,
+                 "rows": [{"value": 0}]}
+                """.formatted(UUID.randomUUID()));
+        askQuestion("{\"question\": \"몇 명\", \"previousSessionId\": null}").andExpect(status().isOk());
+        assertThat(questionHistoryRepository.findVisible(user.getUserId(), 10).get(0).resultCount()).isZero();
+
+        // aggregate: rows[0].people
+        String aggSession = UUID.randomUUID().toString();
+        agent.respond(200, """
+                {"status": "ready", "session_id": "%s", "notes": [], "shape": {"type": "aggregate", "func": "avg", "field": "days"},
+                 "total": 1, "rows": [{"value": 120.5, "people": 4}]}
+                """.formatted(aggSession));
+        String id = historyIdOf(askQuestion("{\"question\": \"평균\", \"previousSessionId\": null}"));
+        assertThat(questionHistoryRepository.findVisible(UUID.fromString(id), user.getUserId()).get().resultCount())
+                .isEqualTo(4);
+
+        // group_count: 전체 인원을 몰라서 null. 이어 물으면 앞 단계 인원(4)이 남지 않게 null로 바꿈
+        agent.respond(200, """
+                {"status": "ready", "session_id": "%s", "notes": [], "shape": {"type": "group_count", "by": "role"},
+                 "total": 3, "rows": [{"key": "R1", "label": "PM", "value": 2}]}
+                """.formatted(UUID.randomUUID()));
+        askQuestion("{\"question\": \"역할별\", \"previousSessionId\": \"" + aggSession + "\"}")
+                .andExpect(status().isOk());
+        assertThat(questionHistoryRepository.findVisible(UUID.fromString(id), user.getUserId()).get().resultCount())
+                .isNull();
+    }
+
+    private static String ready(String sessionId, int total) {
+        return """
+                {"status": "ready", "session_id": "%s", "notes": [], "shape": {"type": "find"}, "total": %d, "rows": []}
+                """.formatted(sessionId, total);
+    }
+
+    private static String historyIdOf(ResultActions result) throws Exception {
+        return com.jayway.jsonpath.JsonPath.read(
+                result.andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.result.historyId");
     }
 
     private ResultActions askQuestion(String body) throws Exception {

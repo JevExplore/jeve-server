@@ -45,21 +45,20 @@ public class QuestionHistoryService {
         }
     }
 
-    /** 검색 결과가 나왔을 때 기록 저장 (SearchService). 새 검색이면 새 기록, historyId가 있으면 거기 이어 붙임 */
-    UUID recordQuestion(UUID userId, UUID historyId, String question, boolean ready, Integer resultCount) {
-        if (historyId == null) {
-            return repository.create(userId, question, resultCount);
+    /**
+     * 검색 결과가 나왔을 때 기록 저장 (SearchService). previousHistoryId가 없으면 새 기록.
+     * 있으면 거기 이어 붙이는데, 그사이 지운 기록이면 새 기록으로 (검색은 이미 됐으니 실패로 주지 않음)
+     */
+    UUID recordQuestion(UUID userId, UUID previousHistoryId, String question, boolean ready, Integer resultCount) {
+        if (previousHistoryId != null
+                && repository.appendFollowup(previousHistoryId, userId, question, ready, resultCount) > 0) {
+            return previousHistoryId;
         }
-        if (repository.appendFollowup(historyId, userId, question, ready, resultCount) == 0) {
-            throw new ApiException(ErrorStatus.SEARCH_HISTORY_NOT_FOUND);
-        }
-        return historyId;
+        return repository.create(userId, question, resultCount);
     }
 
-    /** 되묻기에 답해서 결과가 나왔을 때 */
+    /** 되묻기에 답해서 결과가 나왔을 때. 그사이 지운 기록이면 아무것도 안 함 */
     void recordResult(UUID userId, UUID historyId, Integer resultCount) {
-        if (repository.updateResultCount(historyId, userId, resultCount) == 0) {
-            throw new ApiException(ErrorStatus.SEARCH_HISTORY_NOT_FOUND);
-        }
+        repository.updateResultCount(historyId, userId, resultCount);
     }
 }
