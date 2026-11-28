@@ -31,8 +31,10 @@ public class AuthController {
     private final RefreshTokenCookie refreshTokenCookie;
 
     @Operation(summary = "로그인",
-            description = "성공하면 refresh_token 쿠키(HttpOnly)도 같이 내려감. remember가 false면 세션 쿠키, 안 보내면 true. "
-                    + "실패하면 401 AUTH4001. 같은 아이디 + IP로 15분에 5번 넘게 시도하면 429 AUTH4291 (비밀번호가 맞아도)")
+            description = "성공하면 refresh_token 쿠키(HttpOnly)도 같이 내려감. "
+                    + "app.auth.session-refresh-cookie가 켜져 있고 remember=false면 세션 쿠키, 그 밖에는 14일 쿠키 (지금 dev는 꺼짐). "
+                    + "실패하면 401 AUTH4001. 15분 안에 같은 아이디 + IP로 5번, 같은 아이디로 20번 넘게 시도하면 "
+                    + "429 AUTH4291 (비밀번호가 맞아도)")
     @PostMapping("/login")
     public ResponseEntity<ApiResponse<LoginResponse>> login(@Valid @RequestBody LoginRequest request,
                                                             HttpServletRequest servletRequest) {
