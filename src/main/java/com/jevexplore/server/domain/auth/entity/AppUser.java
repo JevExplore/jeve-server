@@ -42,6 +42,10 @@ public class AppUser {
     @Column(name = "is_active", nullable = false)
     private boolean active;
 
+    /** 막기, 비밀번호 초기화 때 +1. 재발급 때 토큰에 저장된 버전과 다르면 거절 (#47) */
+    @Column(name = "refresh_version", nullable = false)
+    private long refreshVersion;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -64,6 +68,22 @@ public class AppUser {
     /** 계정은 지우지 않고 막음 (검토 이력이 user_id를 가리키기 때문) */
     public void deactivate() {
         this.active = false;
+        this.updatedAt = Instant.now();
+    }
+
+    /** 지금까지 나간 refresh token을 전부 못 쓰게 함 */
+    public void invalidateRefreshTokens() {
+        this.refreshVersion++;
+        this.updatedAt = Instant.now();
+    }
+
+    public void activate() {
+        this.active = true;
+        this.updatedAt = Instant.now();
+    }
+
+    public void changePasswordHash(String passwordHash) {
+        this.passwordHash = passwordHash;
         this.updatedAt = Instant.now();
     }
 
