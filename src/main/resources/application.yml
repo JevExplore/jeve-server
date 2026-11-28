@@ -50,9 +50,9 @@ app:
       window: ${LOGIN_ATTEMPT_WINDOW:15m}
     # 상태 유지 안 하면 refresh 쿠키를 세션 쿠키로 (#36). 켠 뒤로는 #36 이전 버전으로 롤백 안 함 (README)
     session-refresh-cookie: ${SESSION_REFRESH_COOKIE:true}
-  admin:
-    # 계정 관리 API(#47). refresh_version을 보는 버전이 dev 전체 Pod에 배포된 뒤 true로 바꿈
-    account-management-enabled: ${ADMIN_ACCOUNT_MANAGEMENT_ENABLED:false}
+    # refresh_version으로 토큰 폐기 (#47). 켜야 계정 관리 API가 열리고 재사용 감지도 버전을 올림.
+    # 꺼져 있으면 재사용 감지는 예전처럼 Redis 토큰 삭제. 재발급 때 버전 검사하는 버전이 dev 전체 Pod에 배포된 뒤 true로
+    refresh-version-enabled: ${REFRESH_VERSION_ENABLED:false}
   bootstrap-admin:                                       # 활성 ADMIN이 없을 때만 초기 관리자 1개 생성(#29). 아이디 비면 꺼짐
     login-id: ${BOOTSTRAP_ADMIN_LOGIN_ID:}
     password: ${BOOTSTRAP_ADMIN_PASSWORD:}                # dev는 jeve-server-bootstrap-admin Secret. 12자 이상, 72바이트 이하

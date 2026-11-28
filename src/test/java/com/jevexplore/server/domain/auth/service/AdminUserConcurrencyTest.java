@@ -28,7 +28,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * 마지막 관리자 테스트는 활성 ADMIN이 둘뿐이어야 해서 다른 활성 ADMIN(로컬 시드 admin 등)을 잠깐 막았다가 되돌림.
  * 테스트가 도중에 죽어서 시드 admin이 막힌 채 남으면 R__local_test_users.sql을 다시 돌리면 됨 (is_active = true로 덮어씀)
  */
-@SpringBootTest
+@SpringBootTest(properties = "app.auth.refresh-version-enabled=true")
 class AdminUserConcurrencyTest {
 
     @Autowired

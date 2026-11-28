@@ -33,7 +33,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** 계정 관리 API (#47). Redis(docker compose)가 떠 있어야 돌아감 */
-@SpringBootTest(properties = "app.admin.account-management-enabled=true")
+@SpringBootTest(properties = "app.auth.refresh-version-enabled=true")
 @AutoConfigureMockMvc
 @Transactional
 class AdminUserControllerTest {
