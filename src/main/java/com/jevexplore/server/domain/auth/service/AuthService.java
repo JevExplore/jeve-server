@@ -37,7 +37,7 @@ public class AuthService {
 
     public AuthService(AppUserRepository appUserRepository, PasswordEncoder passwordEncoder, JwtProvider jwtProvider,
                        RefreshTokenService refreshTokenService, LoginAttemptLimiter loginAttemptLimiter,
-                       @Value("${app.auth.session-refresh-cookie:false}") boolean sessionRefreshCookieEnabled) {
+                       @Value("${app.auth.session-refresh-cookie:true}") boolean sessionRefreshCookieEnabled) {
         this.appUserRepository = appUserRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtProvider = jwtProvider;
