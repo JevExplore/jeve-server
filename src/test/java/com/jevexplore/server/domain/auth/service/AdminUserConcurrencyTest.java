@@ -1,10 +1,10 @@
 package com.jevexplore.server.domain.auth.service;
 
-import com.jevexplore.server.domain.auth.dto.RefreshTokenOwner;
 import com.jevexplore.server.domain.auth.entity.AppUser;
 import com.jevexplore.server.domain.auth.entity.UserRole;
 import com.jevexplore.server.domain.auth.repository.AppUserRepository;
 import com.jevexplore.server.global.exception.ApiException;
+import com.jevexplore.server.global.exception.ErrorStatus;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -21,6 +21,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * 트랜잭션이 실제로 커밋, 겹치는 경우 (#47). 클래스에 @Transactional이 없어서 데이터가 실제로 커밋됨.
@@ -40,7 +41,7 @@ class AdminUserConcurrencyTest {
     private RefreshTokenService refreshTokenService;
 
     @Autowired
-    private com.jevexplore.server.domain.auth.repository.RefreshTokenRepository refreshTokenRepository;
+    private AuthService authService;
 
     @Autowired
     private org.springframework.transaction.support.TransactionTemplate transactionTemplate;
@@ -116,44 +117,51 @@ class AdminUserConcurrencyTest {
     }
 
     @Test
-    void 전부_폐기한_뒤_늦게_저장된_예전_로그인의_토큰은_재발급이_안_된다() {
-        UUID userId = adminA.getUserId();
-        long beforeRevoke = System.currentTimeMillis() - 1;
-        refreshTokenService.revokeAll(userId);
-
-        // 폐기 전에 시작한 로그인, 재발급이 폐기 뒤에 토큰을 저장한 경우
-        String late = refreshTokenService.issue(userId, true, beforeRevoke);
-        assertThat(refreshTokenService.consume(late)).isEmpty();
-
-        // 폐기 뒤에 새로 로그인한 토큰은 그대로 됨
-        String fresh = refreshTokenService.issue(userId, true, System.currentTimeMillis() + 1);
-        assertThat(refreshTokenService.consume(fresh)).map(RefreshTokenOwner::userId).contains(userId);
-    }
-
-    @Test
-    void 폐기_기록이_없으면_예전_토큰도_재발급된다() {
-        // #47 전에 저장된 토큰(로그인 시각 0), 관리자가 손댄 적 없는 계정
+    void 버전이_안_바뀐_계정은_버전_없는_예전_토큰도_재발급된다() {
+        // #47 전에 저장된 토큰(버전 키 없음 → 0), 관리자가 손댄 적 없는 계정(0)
         String old = refreshTokenService.issue(adminA.getUserId(), true, 0);
-        assertThat(refreshTokenService.consume(old)).map(RefreshTokenOwner::userId).contains(adminA.getUserId());
+        assertThat(authService.refresh(old).refreshToken()).isNotBlank();
     }
 
     @Test
-    void 비밀번호_초기화의_토큰_폐기는_커밋_뒤에_한다() {
+    void 비밀번호를_초기화하면_전에_받은_토큰과_늦게_저장된_예전_버전_토큰이_막힌다() {
+        UUID userId = adminB.getUserId();
+        String before = refreshTokenService.issue(userId, true, 0);
+
+        adminUserService.resetPassword(adminA.getUserId(), userId, "reset-password-12");
+        assertThat(appUserRepository.findById(userId).orElseThrow().getRefreshVersion()).isEqualTo(1);
+
+        // 초기화 전에 받은 토큰 (Redis 정리가 실패했다고 쳐도 버전이 달라서 막힘)
+        assertRefreshRejected(before);
+        // 초기화와 동시에 진행 중이던 로그인이 예전 행(버전 0)을 읽고 초기화 뒤에 저장한 토큰
+        assertRefreshRejected(refreshTokenService.issue(userId, true, 0));
+        // 초기화 뒤 새로 로그인한 토큰은 됨
+        assertThat(authService.refresh(refreshTokenService.issue(userId, true, 1)).refreshToken()).isNotBlank();
+    }
+
+    @Test
+    void 막았다_다시_열어도_막기_전에_받은_토큰은_안_된다() {
+        UUID userId = adminB.getUserId();
+        String before = refreshTokenService.issue(userId, true, 0);
+        adminUserService.changeActive(adminA.getUserId(), userId, false);
+        adminUserService.changeActive(adminA.getUserId(), userId, true);
+        assertRefreshRejected(before);
+    }
+
+    @Test
+    void 버전_증가는_트랜잭션과_같이_롤백된다() {
         UUID userId = adminB.getUserId();
         transactionTemplate.executeWithoutResult(status -> {
             adminUserService.resetPassword(adminA.getUserId(), userId, "reset-password-12");
-            // 아직 커밋 전: 폐기 시각이 없어야 함 (있으면 그 사이 예전 비밀번호로 한 로그인이 살아남음)
-            assertThat(refreshTokenRepository.revokedAt(userId)).isZero();
+            status.setRollbackOnly();
         });
-        assertThat(refreshTokenRepository.revokedAt(userId)).isPositive();
+        assertThat(appUserRepository.findById(userId).orElseThrow().getRefreshVersion()).isZero();
     }
 
-    @Test
-    void 비밀번호를_초기화하면_전에_받은_refresh_token이_막힌다() {
-        UUID userId = adminB.getUserId();
-        String before = refreshTokenService.issue(userId, true, System.currentTimeMillis() - 1);
-        adminUserService.resetPassword(adminA.getUserId(), userId, "reset-password-12");
-        assertThat(refreshTokenService.consume(before)).isEmpty();
+    private void assertRefreshRejected(String token) {
+        assertThatThrownBy(() -> authService.refresh(token))
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.getErrorStatus()).isEqualTo(ErrorStatus.REFRESH_TOKEN_INVALID));
     }
 
     private String deactivate(CountDownLatch start, UUID actorId, UUID targetId) throws InterruptedException {
