@@ -375,6 +375,14 @@ class SearchControllerTest {
     }
 
     @Test
+    void 프록시가_502_HTML_페이지를_주면_SEARCH5021() throws Exception {
+        agent.respond(502, "<html><body>502 Bad Gateway</body></html>");
+        mockMvc.perform(get("/api/v1/graph/nodes/V0067/neighbors").header("Authorization", "Bearer " + token))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.code").value("SEARCH5021"));
+    }
+
+    @Test
     void 에이전트가_본문_없이_502를_주면_SEARCH5021() throws Exception {
         agent.respond(502, "");
         mockMvc.perform(get("/api/v1/graph/nodes/V0067/neighbors").header("Authorization", "Bearer " + token))

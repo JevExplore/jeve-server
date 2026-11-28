@@ -156,6 +156,11 @@ public class SearchAgentClient {
     /** 에이전트는 HTTP 상태 + {"error": "<키>"}로 응답함. CONFIG_MISSING, 모르는 키는 서버 오류로 */
     private ErrorStatus toErrorStatus(RestClientResponseException e) {
         String errorKey = errorKey(e);
+        // 오류 키 없이 앞단 프록시가 502, 503, 504 오류 페이지(HTML)를 준 경우. 본문 없을 때와 같게 외부 호출 실패로
+        int status = e.getStatusCode().value();
+        if (errorKey.isEmpty() && (status == 502 || status == 503 || status == 504)) {
+            return ErrorStatus.SEARCH_UPSTREAM_FAILED;
+        }
         return switch (errorKey) {
             case "INVALID_PREVIOUS" -> ErrorStatus.SEARCH_INVALID_PREVIOUS;
             case "INVALID_ANSWER" -> ErrorStatus.SEARCH_INVALID_ANSWER;
