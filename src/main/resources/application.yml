@@ -56,7 +56,8 @@ app:
     refresh-version-enabled: ${REFRESH_VERSION_ENABLED:true}
   admin:
     # 계정 관리 API (#47). refresh-version-enabled가 전체 Pod에서 켜진 뒤 true로. 꺼져 있으면 404
-    account-management-enabled: ${ADMIN_ACCOUNT_MANAGEMENT_ENABLED:true}
+    # 따로 안 정하면 refresh-version-enabled를 따라감. 버전 폐기를 끈 환경에서 API만 열리지 않게
+    account-management-enabled: ${ADMIN_ACCOUNT_MANAGEMENT_ENABLED:${app.auth.refresh-version-enabled}}
   bootstrap-admin:                                       # 활성 ADMIN이 없을 때만 초기 관리자 1개 생성(#29). 아이디 비면 꺼짐
     login-id: ${BOOTSTRAP_ADMIN_LOGIN_ID:}
     password: ${BOOTSTRAP_ADMIN_PASSWORD:}                # dev는 jeve-server-bootstrap-admin Secret. 12자 이상, 72바이트 이하
