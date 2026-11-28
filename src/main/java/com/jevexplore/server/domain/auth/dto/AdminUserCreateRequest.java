@@ -14,7 +14,7 @@ import jakarta.validation.constraints.Size;
 public record AdminUserCreateRequest(
         @Schema(description = "영문, 숫자, . _ - 3~50자. 이미 있으면 409", example = "hong.gd")
         @NotBlank @Pattern(regexp = "^[A-Za-z0-9._-]{3,50}$") String loginId,
-        @Schema(description = "초기 비밀번호 12자 이상, 72바이트 이하", example = "************")
+        @Schema(description = "초기 비밀번호 직접 입력. 12자 이상, UTF-8 72바이트 이하", format = "password", example = "<직접 입력>")
         @NotBlank @Size(min = 12, max = 100) String password,
         @Schema(description = "화면에 보일 이름", example = "홍길동")
         @NotBlank @Size(max = 100) String displayName,
