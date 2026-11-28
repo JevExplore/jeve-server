@@ -46,18 +46,18 @@ public class QuestionHistoryService {
     }
 
     /** 검색 결과가 나왔을 때 기록 저장 (SearchService). 새 검색이면 새 기록, historyId가 있으면 거기 이어 붙임 */
-    UUID recordQuestion(UUID userId, UUID historyId, String question, Integer resultCount) {
+    UUID recordQuestion(UUID userId, UUID historyId, String question, boolean ready, Integer resultCount) {
         if (historyId == null) {
             return repository.create(userId, question, resultCount);
         }
-        if (repository.appendFollowup(historyId, userId, question, resultCount) == 0) {
+        if (repository.appendFollowup(historyId, userId, question, ready, resultCount) == 0) {
             throw new ApiException(ErrorStatus.SEARCH_HISTORY_NOT_FOUND);
         }
         return historyId;
     }
 
     /** 되묻기에 답해서 결과가 나왔을 때 */
-    void recordResult(UUID userId, UUID historyId, int resultCount) {
+    void recordResult(UUID userId, UUID historyId, Integer resultCount) {
         if (repository.updateResultCount(historyId, userId, resultCount) == 0) {
             throw new ApiException(ErrorStatus.SEARCH_HISTORY_NOT_FOUND);
         }

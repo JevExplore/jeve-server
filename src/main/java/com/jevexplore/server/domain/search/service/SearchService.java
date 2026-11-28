@@ -37,7 +37,7 @@ public class SearchService {
             return response;
         }
         UUID historyId = questionHistoryService.recordQuestion(user, request.historyId(), request.question(),
-                resultCount(response));
+                READY.equals(response.status()), resultCount(response));
         return response.withHistoryId(historyId);
     }
 
@@ -49,9 +49,9 @@ public class SearchService {
         if (request.historyId() == null) {
             return response;
         }
-        Integer count = resultCount(response);
-        if (count != null) {
-            questionHistoryService.recordResult(user, request.historyId(), count);
+        if (READY.equals(response.status())) {
+            // 인원을 모르는 모양(group_count)이면 null로 바꿔서 앞 단계 인원이 남지 않게
+            questionHistoryService.recordResult(user, request.historyId(), resultCount(response));
         }
         return response.withHistoryId(request.historyId());
     }
@@ -62,11 +62,30 @@ public class SearchService {
         }
     }
 
-    /** ready일 때만 결과 인원. int 범위를 넘는 값은 없겠지만 넘으면 최댓값 */
-    private static Integer resultCount(SearchResponse response) {
-        if (!READY.equals(response.status()) || response.total() == null) {
+    /**
+     * ready의 결과 인원 (docs/search-agent-api.md 2-1). total은 결과 '행' 수라 모양마다 다르게 읽음
+     * - find, top_n: total (사람 수)
+     * - count: rows[0].value, aggregate: rows[0].people (둘 다 total은 늘 1)
+     * - group_count: 전체 인원을 알 수 없어서 null
+     */
+    static Integer resultCount(SearchResponse response) {
+        if (!READY.equals(response.status()) || response.shape() == null) {
             return null;
         }
-        return (int) Math.min(Math.max(response.total(), 0), Integer.MAX_VALUE);
+        Object type = response.shape().get("type");
+        Object value = switch (String.valueOf(type)) {
+            case "find", "top_n" -> response.total();
+            case "count" -> firstRow(response).get("value");
+            case "aggregate" -> firstRow(response).get("people");
+            default -> null;
+        };
+        if (!(value instanceof Number number)) {
+            return null;
+        }
+        return (int) Math.min(Math.max(number.longValue(), 0), Integer.MAX_VALUE);
+    }
+
+    private static java.util.Map<String, Object> firstRow(SearchResponse response) {
+        return response.rows() == null || response.rows().isEmpty() ? java.util.Map.of() : response.rows().get(0);
     }
 }

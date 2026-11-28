@@ -50,27 +50,28 @@ public class QuestionHistoryRepository {
     }
 
     /**
-     * 같은 검색에서 이어 물은 질문을 붙이고 단계를 하나 올림. resultCount가 있으면 같이 바꿈.
-     * 내 기록이 아니거나 지운 기록이면 0
+     * 같은 검색에서 이어 물은 질문을 붙이고 단계를 하나 올림. ready면 결과 인원을 바꿈(모르면 null로),
+     * ask면 결과가 아직 없어서 그대로. 내 기록이 아니거나 지운 기록이면 0
      */
-    public int appendFollowup(UUID historyId, UUID userId, String question, Integer resultCount) {
+    public int appendFollowup(UUID historyId, UUID userId, String question, boolean ready, Integer resultCount) {
         return jdbc.update("""
                 UPDATE search.query_history
                    SET followups = followups || jsonb_build_array(CAST(:question AS text)),
                        last_step = last_step + 1,
-                       result_count = COALESCE(CAST(:resultCount AS int), result_count),
+                       result_count = CASE WHEN CAST(:ready AS boolean) THEN CAST(:resultCount AS int) ELSE result_count END,
                        updated_at = now()
                  WHERE history_id = :historyId AND user_id = :userId AND is_hidden = false
                 """, params(historyId, userId)
                 .addValue("question", question)
+                .addValue("ready", ready)
                 .addValue("resultCount", resultCount));
     }
 
     /** 되묻기에 답해서 결과가 나왔을 때 결과 인원만 바꿈 */
-    public int updateResultCount(UUID historyId, UUID userId, int resultCount) {
+    public int updateResultCount(UUID historyId, UUID userId, Integer resultCount) {
         return jdbc.update("""
                 UPDATE search.query_history
-                   SET result_count = :resultCount, updated_at = now()
+                   SET result_count = CAST(:resultCount AS int), updated_at = now()
                  WHERE history_id = :historyId AND user_id = :userId AND is_hidden = false
                 """, params(historyId, userId).addValue("resultCount", resultCount));
     }

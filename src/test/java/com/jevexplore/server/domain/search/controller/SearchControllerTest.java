@@ -455,7 +455,7 @@ class SearchControllerTest {
     @Test
     void ready면_새_질문_기록을_남기고_historyId와_결과_인원을_준다() throws Exception {
         agent.respond(200, """
-                {"status": "ready", "session_id": "s-1", "notes": [], "shape": {"type": "list"}, "total": 3, "rows": []}
+                {"status": "ready", "session_id": "s-1", "notes": [], "shape": {"type": "find"}, "total": 3, "rows": []}
                 """);
 
         String body = askQuestion("""
@@ -477,7 +477,7 @@ class SearchControllerTest {
     void historyId를_주면_새_기록_대신_그_기록에_이어_붙인다() throws Exception {
         UUID historyId = questionHistoryRepository.create(user.getUserId(), "처음 질문", 5);
         agent.respond(200, """
-                {"status": "ready", "session_id": "s-2", "notes": [], "shape": {"type": "list"}, "total": 2, "rows": []}
+                {"status": "ready", "session_id": "s-2", "notes": [], "shape": {"type": "find"}, "total": 2, "rows": []}
                 """);
 
         askQuestion("""
@@ -491,6 +491,38 @@ class SearchControllerTest {
         assertThat(rows.get(0).question()).isEqualTo("처음 질문");
         assertThat(rows.get(0).lastStep()).isEqualTo(2);
         assertThat(rows.get(0).resultCount()).isEqualTo(2);
+    }
+
+    @Test
+    void 결과_인원은_답_모양마다_다르게_읽는다() throws Exception {
+        // count: total은 늘 1, 인원은 rows[0].value
+        agent.respond(200, """
+                {"status": "ready", "session_id": "s-c", "notes": [], "shape": {"type": "count"}, "total": 1,
+                 "rows": [{"value": 0}]}
+                """);
+        askQuestion("{\"question\": \"몇 명\", \"previousSessionId\": null}").andExpect(status().isOk());
+        assertThat(questionHistoryRepository.findVisible(user.getUserId(), 10).get(0).resultCount()).isZero();
+
+        // aggregate: rows[0].people
+        agent.respond(200, """
+                {"status": "ready", "session_id": "s-a", "notes": [], "shape": {"type": "aggregate", "func": "avg", "field": "days"},
+                 "total": 1, "rows": [{"value": 120.5, "people": 4}]}
+                """);
+        String id = com.jayway.jsonpath.JsonPath.read(askQuestion(
+                "{\"question\": \"평균\", \"previousSessionId\": null}").andReturn().getResponse().getContentAsString(),
+                "$.result.historyId");
+        assertThat(questionHistoryRepository.findVisible(UUID.fromString(id), user.getUserId()).get().resultCount())
+                .isEqualTo(4);
+
+        // group_count: 전체 인원을 몰라서 null. 이어 물으면 앞 단계 인원(4)이 남지 않게 null로 바꿈
+        agent.respond(200, """
+                {"status": "ready", "session_id": "s-g", "notes": [], "shape": {"type": "group_count", "by": "role"},
+                 "total": 3, "rows": [{"key": "R1", "label": "PM", "value": 2}]}
+                """);
+        askQuestion("{\"question\": \"역할별\", \"previousSessionId\": \"s-a\", \"historyId\": \"" + id + "\"}")
+                .andExpect(status().isOk());
+        assertThat(questionHistoryRepository.findVisible(UUID.fromString(id), user.getUserId()).get().resultCount())
+                .isNull();
     }
 
     @Test
@@ -533,7 +565,7 @@ class SearchControllerTest {
         assertThat(questionHistoryRepository.findVisible(user.getUserId(), 10).get(0).resultCount()).isNull();
 
         agent.respond(200, """
-                {"status": "ready", "session_id": "s-3", "notes": [], "shape": {"type": "list"}, "total": 7, "rows": []}
+                {"status": "ready", "session_id": "s-3", "notes": [], "shape": {"type": "find"}, "total": 7, "rows": []}
                 """);
         mockMvc.perform(post("/api/v1/search/answers")
                         .header("Authorization", "Bearer " + token)
