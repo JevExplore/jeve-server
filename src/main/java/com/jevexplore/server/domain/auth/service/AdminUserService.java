@@ -14,6 +14,8 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -76,7 +78,7 @@ public class AdminUserService {
                 throw new ApiException(ErrorStatus.ACCOUNT_LAST_ADMIN);
             }
             user.deactivate();
-            refreshTokenService.revokeAll(userId);
+            revokeTokensAfterCommit(userId);
         }
         log.info("계정 {} actor={} userId={}", active ? "활성화" : "비활성화", actorId, userId);
         return AdminUserResponse.from(user);
@@ -89,8 +91,26 @@ public class AdminUserService {
         String passwordHash = encode(password);
         AppUser user = lock(userId);
         user.changePasswordHash(passwordHash);
-        refreshTokenService.revokeAll(userId);
+        revokeTokensAfterCommit(userId);
         log.info("비밀번호 초기화 actor={} userId={}", actorId, userId);
+    }
+
+    /**
+     * 토큰 폐기는 DB 커밋 뒤에. 커밋 전에 폐기 시각을 남기면, 그 사이 시작한 로그인이 예전 비밀번호(아직 커밋 전)로
+     * 통과하면서 폐기 시각보다 늦은 로그인 시각을 받아 살아남음. 커밋 뒤면 그 전에 시작한 로그인은 다 폐기 시각보다 앞섬
+     */
+    private void revokeTokensAfterCommit(UUID userId) {
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                try {
+                    refreshTokenService.revokeAll(userId);
+                } catch (RuntimeException e) {
+                    // DB는 이미 바뀜. 막은 계정은 재발급 때 DB 활성 여부로 막히지만 비밀번호 초기화는 예전 세션이 남음
+                    log.error("refresh token 전부 폐기 실패 userId={}. 다시 초기화하거나 막았다 열어야 함", userId, e);
+                }
+            }
+        });
     }
 
     private AppUser lock(UUID userId) {

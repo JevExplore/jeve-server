@@ -122,6 +122,7 @@ class AdminUserControllerTest {
     @Test
     void 막으면_access_token과_refresh_token이_바로_막히고_다시_열면_로그인된다() throws Exception {
         String accessToken = bearer(USER_LOGIN_ID, PASSWORD);
+        // refresh는 Redis 폐기(커밋 뒤)가 아니라 재발급 때 DB 활성 여부로 막힘
         String refreshToken = login(USER_LOGIN_ID, PASSWORD).andReturn().getResponse().getCookie(COOKIE).getValue();
 
         send(patch(API + "/" + user.getUserId() + "/active"), "{\"active\": false}")
@@ -165,17 +166,14 @@ class AdminUserControllerTest {
     }
 
     @Test
-    void 비밀번호를_초기화하면_예전_비밀번호와_refresh_token이_막힌다() throws Exception {
-        String refreshToken = login(USER_LOGIN_ID, PASSWORD).andReturn().getResponse().getCookie(COOKIE).getValue();
-
+    void 비밀번호를_초기화하면_예전_비밀번호가_막힌다() throws Exception {
+        // refresh token 폐기는 커밋 뒤에 해서 롤백되는 이 테스트에서는 안 돎. AdminUserConcurrencyTest에서 확인
         send(put(API + "/" + user.getUserId() + "/password"), "{\"password\": \"reset-password-12\"}")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result").doesNotExist());
 
         login(USER_LOGIN_ID, PASSWORD).andExpect(status().isUnauthorized());
         login(USER_LOGIN_ID, "reset-password-12").andExpect(status().isOk());
-        mockMvc.perform(post("/api/v1/auth/refresh").cookie(new Cookie(COOKIE, refreshToken)))
-                .andExpect(status().isUnauthorized());
     }
 
     @Test
