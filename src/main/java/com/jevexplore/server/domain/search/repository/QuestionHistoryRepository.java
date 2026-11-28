@@ -1,10 +1,13 @@
 package com.jevexplore.server.domain.search.repository;
 
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import javax.sql.DataSource;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
@@ -33,8 +36,19 @@ public class QuestionHistoryRepository {
 
     private final NamedParameterJdbcTemplate jdbc;
 
-    public QuestionHistoryRepository(NamedParameterJdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    /**
+     * 기록 전용 템플릿에 짧은 쿼리 제한 시간. 검색 뒤 기록 저장이 잠금으로 길어지면 예외 → SearchService가
+     * historyId 없이 결과만 줌 (ingress 타임아웃까지 붙잡고 있지 않게)
+     */
+    public QuestionHistoryRepository(DataSource dataSource,
+                                     @Value("${app.search.history-query-timeout-seconds}") int timeoutSeconds) {
+        // 0이면 JDBC 제한이 풀리고 음수는 의미가 없어서 시작할 때 막음
+        if (timeoutSeconds < 1) {
+            throw new IllegalArgumentException("app.search.history-query-timeout-seconds는 1 이상이어야 합니다");
+        }
+        JdbcTemplate template = new JdbcTemplate(dataSource);
+        template.setQueryTimeout(timeoutSeconds);
+        this.jdbc = new NamedParameterJdbcTemplate(template);
     }
 
     public UUID create(UUID userId, String question, Integer resultCount) {
