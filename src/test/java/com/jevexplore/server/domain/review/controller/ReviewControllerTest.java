@@ -122,6 +122,15 @@ class ReviewControllerTest {
         mockMvc.perform(get("/api/v1/admin/reviews").header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isBadGateway())
                 .andExpect(jsonPath("$.code").value("REVIEW5021"));
+
+        server.respond(200, "[{}]");
+        mockMvc.perform(get("/api/v1/admin/reviews").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isBadGateway());
+
+        // 열기, 결정도 task_id, decision_revision이 없으면 502
+        server.respond(200, "{}");
+        open().andExpect(status().isBadGateway()).andExpect(jsonPath("$.code").value("REVIEW5021"));
+        decide("{\"action\": \"approve\", \"decisionRevision\": 3}").andExpect(status().isBadGateway());
     }
 
     @Test

@@ -18,7 +18,6 @@ import java.net.http.HttpClient;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.function.Supplier;
 
 /**
@@ -84,32 +83,43 @@ public class NormalizationApiClient {
                 })
                 .retrieve()
                 .body(LIST));
-        // [null]처럼 카드가 빠진 목록은 화면이 못 그림. 빈 목록([])은 정상
-        if (reviews.stream().anyMatch(Objects::isNull)) {
-            log.warn("정규화 서버 검토 목록에 빈 카드가 있음");
-            throw new ApiException(ErrorStatus.REVIEW_UPSTREAM_FAILED);
-        }
+        // [null], [{}]처럼 카드가 빠진 목록은 화면이 못 그림. 빈 목록([])은 정상
+        reviews.forEach(NormalizationApiClient::requireReview);
         return reviews;
     }
 
     /** POST /reviews. 이미 열린 카드면 그 카드를 그대로 돌려줌 */
     public Map<String, Object> openReview(Map<String, Object> body) {
-        return call(() -> restClient.post()
+        return requireReview(call(() -> restClient.post()
                 .uri("/reviews")
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(body)
                 .retrieve()
-                .body(MAP));
+                .body(MAP)));
     }
 
     /** POST /reviews/{task_id}/decision */
     public Map<String, Object> decide(long taskId, Map<String, Object> body) {
-        return call(() -> restClient.post()
+        return requireReview(call(() -> restClient.post()
                 .uri("/reviews/{taskId}/decision", Map.of("taskId", taskId))
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(body)
                 .retrieve()
-                .body(MAP));
+                .body(MAP)));
+    }
+
+    /**
+     * 카드 모양(card)은 갈래마다 달라서 안 보고, 다음 결정에 꼭 필요한 task_id, decision_revision만 확인.
+     * 없으면 화면이 결정 요청을 못 만드니 외부 호출 실패로
+     */
+    private static Map<String, Object> requireReview(Map<String, Object> review) {
+        if (review == null
+                || !(review.get("task_id") instanceof Number)
+                || !(review.get("decision_revision") instanceof Number)) {
+            log.warn("정규화 서버 검토 카드에 task_id, decision_revision이 없음");
+            throw new ApiException(ErrorStatus.REVIEW_UPSTREAM_FAILED);
+        }
+        return review;
     }
 
     private <T> T call(Supplier<T> request) {
