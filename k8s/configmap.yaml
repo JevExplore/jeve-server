@@ -14,3 +14,5 @@ data:
   SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT: "10000"
   # 검색 에이전트(jeve-agent) 내부 주소. Ingress 없이 ClusterIP로만 열림
   SEARCH_AGENT_BASE_URL: "http://jeve-agent:8000"
+  # Swagger UI (#63). https://p2-3.skala-ai.com/api/swagger-ui.html, 교육장 IP만 접속 가능 (ingress whitelist)
+  SWAGGER_ENABLED: "true"
