@@ -82,8 +82,9 @@ class AuthLoginLimitTest {
     }
 
     @Test
-    void 막혀도_다른_IP에서는_로그인된다() throws Exception {
-        for (int i = 0; i < 6; i++) {
+    void 한_IP가_막힌_뒤_계속_두드려도_다른_IP에서는_로그인된다() throws Exception {
+        // 막힌 뒤 요청이 아이디 상한(20)을 깎으면 다른 IP도 막힘
+        for (int i = 0; i < 30; i++) {
             login(LOGIN_ID, "wrong-password", IP);
         }
         login(LOGIN_ID, PASSWORD, OTHER_IP).andExpect(status().isOk());
@@ -170,6 +171,11 @@ class AuthLoginLimitTest {
         String hash = sha256(token);
         assertThat(redisTemplate.opsForValue().get("auth:refresh:" + hash)).matches("[0-9a-f-]{36}");
         assertThat(redisTemplate.hasKey("auth:refresh-session:" + hash)).isTrue();
+        // 표시가 토큰보다 먼저 만료되지 않게 같은 만료로 저장
+        long tokenTtl = redisTemplate.getExpire("auth:refresh:" + hash, java.util.concurrent.TimeUnit.MILLISECONDS);
+        long sessionTtl = redisTemplate.getExpire("auth:refresh-session:" + hash,
+                java.util.concurrent.TimeUnit.MILLISECONDS);
+        assertThat(Math.abs(tokenTtl - sessionTtl)).isLessThan(1000L);
     }
 
     @Test
