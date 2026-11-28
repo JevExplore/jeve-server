@@ -98,11 +98,12 @@ public class SearchAgentClient {
                     variables.put("personId", personId);
                     variables.put("userId", userId);
                     uri.path("/graph/people/{personId}/projects").queryParam("user_id", "{userId}");
-                    if (StringUtils.hasText(sessionId)) {
+                    // 빈 문자열만 생략. 공백만 있는 세션 id는 그대로 넘겨서 에이전트가 SESSION_NOT_FOUND로 거절하게
+                    if (StringUtils.hasLength(sessionId)) {
                         uri.queryParam("session_id", "{sessionId}");
                         variables.put("sessionId", sessionId);
                     }
-                    if (StringUtils.hasText(businessCode)) {
+                    if (StringUtils.hasLength(businessCode)) {
                         uri.queryParam("business_code", "{businessCode}");
                         variables.put("businessCode", businessCode);
                     }
