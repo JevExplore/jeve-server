@@ -16,7 +16,8 @@ import java.util.List;
 public record GraphQueryRequest(
         @Schema(description = "지금 결과의 검색 sessionId")
         @NotBlank @Size(max = 100) String sessionId,
-        @Schema(description = "결과 안에서 다시 묻는 질문 (500자)", example = "이 중 React를 써 본 사람")
+        @Schema(description = "그래프 관계 질문 (500자). 질문에 따라 에이전트가 지금 결과 인물 안에서(scope=result) 또는 그래프 전체에서(scope=all) 찾음",
+                example = "이 중 React를 써 본 사람")
         @NotBlank @Size(max = 500) String question,
         @Schema(description = "지금 화면의 결과 인물 ID (필터로 숨긴 사람 빼고, 500명까지)")
         @NotNull @Size(max = 500) List<@NotNull @Pattern(regexp = SearchIds.PATTERN) String> resultPeople,

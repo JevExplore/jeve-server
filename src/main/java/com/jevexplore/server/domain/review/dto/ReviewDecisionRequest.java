@@ -21,7 +21,8 @@ public record ReviewDecisionRequest(
         @NotNull @Positive Long decisionRevision,
         @Schema(description = "검토 메모 (2000자). changes_requested면 필수", example = "고객사 표기 확인 부탁드려요", nullable = true)
         @Size(max = 2000) String note,
-        @Schema(description = "지금 카드에서 이번 결정 대상으로 고른 항목 ID (100개까지). 안 보내거나 null이면 정규화 서버에 안 넘기고, []는 그대로 넘김", nullable = true)
+        @Schema(description = "검토 카드 응답 result.card 안의 항목 ID를 그대로 (taskId, master 코드 아님. 100개, 각 64자까지). "
+                + "안 보내거나 null이면 정규화 서버에 안 넘기고, []는 그대로 넘김", nullable = true)
         @Size(max = 100) List<@NotNull @NotBlank @Size(max = 64) String> itemIds,
         // master 코드 (P0505, C0002). 빈 값, 공백은 400
         @Schema(description = "고른 프로젝트 master 코드. 빈 값은 400", example = "P0505", nullable = true)
