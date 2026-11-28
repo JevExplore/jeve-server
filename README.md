@@ -62,12 +62,12 @@ curl -X POST localhost:8080/api/v1/auth/login \
 ## 계정 관리 (ADMIN)
 회원가입 없이 ADMIN이 만들어요. 전부 ADMIN 토큰 필요(`/api/v1/admin/**`).
 
-- 기본으로 꺼져 있어요(404). 롤링 배포 때문에 세 번에 나눠 켜요
+- 기본으로 켜져 있어요. 끄면(`ADMIN_ACCOUNT_MANAGEMENT_ENABLED=false`) 404. 롤링 배포 때문에 세 번에 나눠 켰어요
   1. 이 코드가 dev 전체 Pod에 배포됨 (둘 다 false) — #48로 끝남
-  2. `REFRESH_VERSION_ENABLED=true` 배포(기본값). 토큰 재사용 감지가 Redis 삭제 대신 `refresh_version`을 올림
+  2. `REFRESH_VERSION_ENABLED=true` 배포(기본값) — #50으로 끝남. 토큰 재사용 감지가 Redis 삭제 대신 `refresh_version`을 올림
      - 이 배포가 도는 1~2분 동안은, 재사용 감지로 다시 로그인한 사람의 새 세션이 예전 설정 Pod의 Redis 삭제로 한 번 더 끊길 수 있음 (다시 로그인하면 됨)
      - 예전 설정 Pod가 재사용을 먼저 감지했으면 계정 버전이 안 올라가서, 배포가 끝난 뒤에도 같은 옛 토큰이 다시 오면 다시 로그인한 세션이 한 번 끊길 수 있음 (그 옛 토큰의 재사용 기록 TTL 동안)
-  3. 2가 전체 Pod에 들어간 뒤 `ADMIN_ACCOUNT_MANAGEMENT_ENABLED=true` 배포. 계정 관리 API가 열림
+  3. 2가 전체 Pod에 들어간 뒤 `ADMIN_ACCOUNT_MANAGEMENT_ENABLED=true` 배포(기본값). 계정 관리 API가 열림
 
 - `GET /api/v1/admin/users`: 계정 목록 (막힌 계정 포함)
 - `POST /api/v1/admin/users`: `{loginId, password, displayName, role}`. 아이디는 영문, 숫자, `.`, `_`, `-` 3~50자, 초기 비밀번호 12자 이상. 같은 아이디면 409 `ACCOUNT4091`
