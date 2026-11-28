@@ -62,7 +62,7 @@ jobs:
         with:
           openai-api-key: ${{ secrets.OPENAI_API_KEY }}
           permission-profile: ":read-only"
-          model: gpt-6.2-astra
+          model: gpt-6.2-sol
           # 비워 두면 reasoning effort none으로 돌아서 얕게 봄
           effort: high
           # high로 길어지는 시간을 fast tier로 줄임. 모델이 fast를 지원 안 하면 이 줄 빼기
