@@ -190,7 +190,7 @@ class AdminUserControllerTest {
     @Test
     void 비밀번호를_초기화하면_그_전_access_token이_바로_막힌다() throws Exception {
         String accessToken = bearer(USER_LOGIN_ID, PASSWORD);
-        expectNotUnauthorized(accessToken);
+        expectAuthenticatedUser(accessToken);
 
         send(put(API + "/" + user.getUserId() + "/password"), "{\"password\": \"reset-password-12\"}")
                 .andExpect(status().isOk());
@@ -198,7 +198,7 @@ class AdminUserControllerTest {
         mockMvc.perform(get("/api/v1/anything").header("Authorization", accessToken))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("AUTH4003"));
-        expectNotUnauthorized(bearer(USER_LOGIN_ID, "reset-password-12"));
+        expectAuthenticatedUser(bearer(USER_LOGIN_ID, "reset-password-12"));
     }
 
     @Test
@@ -214,7 +214,7 @@ class AdminUserControllerTest {
                 .andReturn().getResponse().getContentAsString();
 
         // 재발급 경로가 ver를 빼거나 0을 넣으면 여기서 401
-        expectNotUnauthorized("Bearer " + JsonPath.read(body, "$.result.accessToken"));
+        expectAuthenticatedUser("Bearer " + JsonPath.read(body, "$.result.accessToken"));
     }
 
     @Test
@@ -226,13 +226,13 @@ class AdminUserControllerTest {
 
         mockMvc.perform(get("/api/v1/anything").header("Authorization", beforeBlock))
                 .andExpect(status().isUnauthorized());
-        expectNotUnauthorized(bearer(USER_LOGIN_ID, PASSWORD));
+        expectAuthenticatedUser(bearer(USER_LOGIN_ID, PASSWORD));
     }
 
     @Test
     void ver_없는_예전_토큰은_버전이_안_오른_계정만_통한다() throws Exception {
         String legacy = "Bearer " + tokenWithoutVersion(user.getUserId());
-        expectNotUnauthorized(legacy);
+        expectAuthenticatedUser(legacy);
 
         send(put(API + "/" + user.getUserId() + "/password"), "{\"password\": \"reset-password-12\"}")
                 .andExpect(status().isOk());
@@ -265,11 +265,14 @@ class AdminUserControllerTest {
                 .content("{\"loginId\": \"%s\", \"password\": \"%s\"}".formatted(loginId, password)));
     }
 
-    /** 인증은 통과 (없는 경로라 404 등). 401만 아니면 됨 */
-    private void expectNotUnauthorized(String authorization) throws Exception {
-        int status = mockMvc.perform(get("/api/v1/anything").header("Authorization", authorization))
-                .andReturn().getResponse().getStatus();
-        assertThat(status).isNotEqualTo(401);
+    /**
+     * USER 토큰이 인증은 통과하고 권한 검사에서 막히는지 (403 AUTH4004). 401이 아닌 것만 보면
+     * 접근 제어가 빠져서 익명에게 404를 줘도 통과해 버려서 구체적으로 봄
+     */
+    private void expectAuthenticatedUser(String authorization) throws Exception {
+        mockMvc.perform(get(API).header("Authorization", authorization))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("AUTH4004"));
     }
 
     /** #76 전에 발급된 형태 (ver 클레임 없음) */
