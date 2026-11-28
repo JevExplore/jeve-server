@@ -6,6 +6,7 @@ import com.jevexplore.server.global.exception.ApiException;
 import com.jevexplore.server.global.exception.ErrorStatus;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -28,6 +29,8 @@ import java.util.Map;
 public class SearchAgentClient {
 
     private static final String INTERNAL_TOKEN_HEADER = "X-Internal-Token";
+    private static final ParameterizedTypeReference<Map<String, Object>> MAP = new ParameterizedTypeReference<>() {
+    };
 
     private final RestClient restClient;
     private final boolean configured;
@@ -61,18 +64,68 @@ public class SearchAgentClient {
         return post("/search/answers", new AnswerRequest(sessionId, answers, userId));
     }
 
+    /** 노드 이웃 (명세 4절). 그래프에 없는 노드면 SEARCH4042 */
+    public Map<String, Object> neighbors(String nodeId, int limit, String userId) {
+        return call(() -> restClient.get()
+                .uri(uri -> uri.path("/graph/nodes/{nodeId}/neighbors")
+                        .queryParam("user_id", userId)
+                        .queryParam("limit", limit)
+                        .build(nodeId))
+                .retrieve()
+                .body(MAP));
+    }
+
+    /** 그래프에서 다시 묻기 (명세 5절) */
+    public Map<String, Object> queryGraph(String sessionId, String question, List<String> resultPeople,
+                                          List<String> excluded, String userId) {
+        return call(() -> restClient.post()
+                .uri("/graph/query")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(new GraphQueryRequest(sessionId, question, resultPeople, excluded, userId))
+                .retrieve()
+                .body(MAP));
+    }
+
+    /** 인물 프로젝트 이력 (명세 6절). sessionId, businessCode는 없으면 안 보냄 */
+    public Map<String, Object> personProjects(String personId, String sessionId, String businessCode,
+                                              String userId) {
+        return call(() -> restClient.get()
+                .uri(uri -> {
+                    uri.path("/graph/people/{personId}/projects").queryParam("user_id", userId);
+                    if (StringUtils.hasText(sessionId)) {
+                        uri.queryParam("session_id", sessionId);
+                    }
+                    if (StringUtils.hasText(businessCode)) {
+                        uri.queryParam("business_code", businessCode);
+                    }
+                    return uri.build(personId);
+                })
+                .retrieve()
+                .body(MAP));
+    }
+
     private AgentSearchResponse post(String path, Object body) {
+        return call(() -> restClient.post()
+                .uri(path)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body)
+                .retrieve()
+                .body(AgentSearchResponse.class));
+    }
+
+    /** 설정 확인, 오류 키 변환을 한 곳에서. 응답 본문이 비어 있으면 에이전트 문제로 봄 */
+    private <T> T call(java.util.function.Supplier<T> request) {
         if (!configured) {
             log.error("SEARCH_AGENT_BASE_URL이 설정되지 않아 검색 에이전트를 부를 수 없음");
             throw new ApiException(ErrorStatus.INTERNAL_SERVER_ERROR);
         }
         try {
-            return restClient.post()
-                    .uri(path)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(body)
-                    .retrieve()
-                    .body(AgentSearchResponse.class);
+            T body = request.get();
+            if (body == null) {
+                log.warn("검색 에이전트 응답 본문이 비어 있음");
+                throw new ApiException(ErrorStatus.SEARCH_UPSTREAM_FAILED);
+            }
+            return body;
         } catch (RestClientResponseException e) {
             throw new ApiException(toErrorStatus(e));
         } catch (ResourceAccessException e) {
@@ -89,6 +142,7 @@ public class SearchAgentClient {
             case "INVALID_PREVIOUS" -> ErrorStatus.SEARCH_INVALID_PREVIOUS;
             case "INVALID_ANSWER" -> ErrorStatus.SEARCH_INVALID_ANSWER;
             case "SESSION_NOT_FOUND" -> ErrorStatus.SEARCH_SESSION_NOT_FOUND;
+            case "NOT_FOUND" -> ErrorStatus.SEARCH_NOT_FOUND;
             case "UPSTREAM_FAILED" -> ErrorStatus.SEARCH_UPSTREAM_FAILED;
             default -> {
                 log.error("검색 에이전트 오류 status={}, error={}", e.getStatusCode().value(), errorKey);
@@ -116,6 +170,14 @@ public class SearchAgentClient {
     private record AnswerRequest(
             @JsonProperty("session_id") String sessionId,
             Map<String, List<Integer>> answers,
+            @JsonProperty("user_id") String userId) {
+    }
+
+    private record GraphQueryRequest(
+            @JsonProperty("session_id") String sessionId,
+            String question,
+            @JsonProperty("result_people") List<String> resultPeople,
+            List<String> excluded,
             @JsonProperty("user_id") String userId) {
     }
 
