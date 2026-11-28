@@ -23,7 +23,8 @@ public class MeController {
 
     @Operation(summary = "내 정보",
             description = "화면 이름·역할 표시용. USER, ADMIN 모두 호출 가능. "
-                    + "토큰이 없거나 만료·폐기됐거나 계정이 막혔으면 401 AUTH4003 (프론트는 refresh 한 번 시도)")
+                    + "토큰이 없거나 만료됐거나 계정이 막혔으면 401 AUTH4003 (프론트는 refresh 한 번 시도). "
+                    + "토큰 버전 검사(ACCESS_VERSION_CHECK_ENABLED)가 켜진 환경이면 비밀번호 초기화·막기 전에 받은 토큰도 401 AUTH4003")
     @GetMapping
     public ApiResponse<MeResponse> me(JwtAuthenticationToken authentication) {
         return ApiResponse.onSuccess(meService.get(UUID.fromString(authentication.getName()), authentication.getToken()));
