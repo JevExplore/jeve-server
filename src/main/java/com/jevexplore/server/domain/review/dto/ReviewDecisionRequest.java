@@ -18,8 +18,8 @@ public record ReviewDecisionRequest(
         @NotNull @Positive Long decisionRevision,
         @Size(max = 2000) String note,
         @Size(max = 100) List<@NotNull @NotBlank @Size(max = 64) String> itemIds,
-        @Size(max = 20) String projectId,
-        @Size(max = 20) String clientId,
+        @Size(min = 1, max = 20) String projectId,
+        @Size(min = 1, max = 20) String clientId,
         Boolean preHire,
         Boolean registerAlias,
         @Size(max = 50) List<@NotNull @Valid Alias> aliases
