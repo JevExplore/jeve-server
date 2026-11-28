@@ -31,14 +31,18 @@ public class LoginAttemptLimiter {
     /** 시도 한 번 쓰기. 이미 다 썼으면 429 (비밀번호가 맞아도) */
     public void acquire(String loginId, String clientIp) {
         long perIp = loginAttemptRepository.increment(ipKey(loginId, clientIp), properties.window());
+        if (perIp > properties.maxAttempts()) {
+            if (perIp == properties.maxAttempts() + 1L) {
+                log.warn("로그인 시도 제한 걸림 (아이디 + IP) ip={}", clientIp);
+            }
+            // 이미 막힌 IP의 요청은 아이디 횟수를 안 깎음. 한 IP가 계속 두드려서 다른 IP 사용자까지 막히지 않게
+            throw new ApiException(ErrorStatus.LOGIN_TOO_MANY_ATTEMPTS);
+        }
         long perAccount = loginAttemptRepository.increment(accountKey(loginId), properties.window());
-        if (perIp == properties.maxAttempts() + 1L) {
-            log.warn("로그인 시도 제한 걸림 (아이디 + IP) ip={}", clientIp);
-        }
-        if (perAccount == properties.accountMaxAttempts() + 1L) {
-            log.warn("로그인 시도 제한 걸림 (아이디) ip={}", clientIp);
-        }
-        if (perIp > properties.maxAttempts() || perAccount > properties.accountMaxAttempts()) {
+        if (perAccount > properties.accountMaxAttempts()) {
+            if (perAccount == properties.accountMaxAttempts() + 1L) {
+                log.warn("로그인 시도 제한 걸림 (아이디) ip={}", clientIp);
+            }
             throw new ApiException(ErrorStatus.LOGIN_TOO_MANY_ATTEMPTS);
         }
     }
