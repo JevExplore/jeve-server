@@ -1,3 +1,6 @@
+# 로컬 시드 관리자 비밀번호가 알려져 있어서 내 PC에서만 받음 (같은 네트워크 다른 사람 접속 막기)
+server:
+  address: 127.0.0.1
 spring:
   datasource:
     url: ${DB_URL}
