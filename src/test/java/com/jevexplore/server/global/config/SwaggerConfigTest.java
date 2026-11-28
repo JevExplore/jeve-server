@@ -8,6 +8,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** .env의 SWAGGER_ENABLED와 상관없이 켠 상태로 확인 */
@@ -45,5 +46,16 @@ class SwaggerConfigTest {
     @Test
     void 토큰_없이_Swagger_UI가_열린다() throws Exception {
         mockMvc.perform(get("/api/swagger-ui/index.html")).andExpect(status().isOk());
+    }
+
+    @Test
+    void Swagger_진입_주소에서_UI와_API_문서_주소로_이어진다() throws Exception {
+        mockMvc.perform(get("/api/swagger-ui.html"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/api/swagger-ui/index.html"));
+
+        mockMvc.perform(get("/api/v3/api-docs/swagger-config"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.url").value("/api/v3/api-docs"));
     }
 }
