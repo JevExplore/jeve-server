@@ -6,7 +6,7 @@ import com.jevexplore.server.global.response.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.core.Authentication;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -25,7 +25,7 @@ public class MeController {
             description = "화면 이름·역할 표시용. USER, ADMIN 모두 호출 가능. "
                     + "토큰이 없거나 만료·폐기됐거나 계정이 막혔으면 401 AUTH4003 (프론트는 refresh 한 번 시도)")
     @GetMapping
-    public ApiResponse<MeResponse> me(Authentication authentication) {
-        return ApiResponse.onSuccess(meService.get(UUID.fromString(authentication.getName())));
+    public ApiResponse<MeResponse> me(JwtAuthenticationToken authentication) {
+        return ApiResponse.onSuccess(meService.get(UUID.fromString(authentication.getName()), authentication.getToken()));
     }
 }
