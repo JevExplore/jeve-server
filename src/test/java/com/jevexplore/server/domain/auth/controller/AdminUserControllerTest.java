@@ -7,6 +7,7 @@ import com.jevexplore.server.domain.auth.repository.AppUserRepository;
 import com.jevexplore.server.domain.auth.service.AdminUserService;
 import com.jevexplore.server.global.exception.ApiException;
 import com.jevexplore.server.global.exception.ErrorStatus;
+import com.jevexplore.server.global.security.JwtProvider;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -16,11 +17,17 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.JwsHeader;
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -58,6 +65,9 @@ class AdminUserControllerTest {
 
     @Autowired
     private AdminUserService adminUserService;
+
+    @Autowired
+    private JwtEncoder jwtEncoder;
 
     private AppUser admin;
     private AppUser user;
@@ -177,6 +187,44 @@ class AdminUserControllerTest {
     }
 
     @Test
+    void 비밀번호를_초기화하면_그_전_access_token이_바로_막힌다() throws Exception {
+        String accessToken = bearer(USER_LOGIN_ID, PASSWORD);
+        expectNotUnauthorized(accessToken);
+
+        send(put(API + "/" + user.getUserId() + "/password"), "{\"password\": \"reset-password-12\"}")
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/anything").header("Authorization", accessToken))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("AUTH4003"));
+        expectNotUnauthorized(bearer(USER_LOGIN_ID, "reset-password-12"));
+    }
+
+    @Test
+    void 막았다가_다시_열어도_막기_전_access_token은_안_통한다() throws Exception {
+        String beforeBlock = bearer(USER_LOGIN_ID, PASSWORD);
+
+        send(patch(API + "/" + user.getUserId() + "/active"), "{\"active\": false}").andExpect(status().isOk());
+        send(patch(API + "/" + user.getUserId() + "/active"), "{\"active\": true}").andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/anything").header("Authorization", beforeBlock))
+                .andExpect(status().isUnauthorized());
+        expectNotUnauthorized(bearer(USER_LOGIN_ID, PASSWORD));
+    }
+
+    @Test
+    void ver_없는_예전_토큰은_버전이_안_오른_계정만_통한다() throws Exception {
+        String legacy = "Bearer " + tokenWithoutVersion(user.getUserId());
+        expectNotUnauthorized(legacy);
+
+        send(put(API + "/" + user.getUserId() + "/password"), "{\"password\": \"reset-password-12\"}")
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/anything").header("Authorization", legacy))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
     void 요청_toString에_비밀번호가_안_찍힌다() {
         String text = new com.jevexplore.server.domain.auth.dto.AdminUserCreateRequest(
                 "acct-x", "secret-password-1", "이름", UserRole.USER).toString();
@@ -198,6 +246,27 @@ class AdminUserControllerTest {
         return mockMvc.perform(post("/api/v1/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"loginId\": \"%s\", \"password\": \"%s\"}".formatted(loginId, password)));
+    }
+
+    /** 인증은 통과 (없는 경로라 404 등). 401만 아니면 됨 */
+    private void expectNotUnauthorized(String authorization) throws Exception {
+        int status = mockMvc.perform(get("/api/v1/anything").header("Authorization", authorization))
+                .andReturn().getResponse().getStatus();
+        assertThat(status).isNotEqualTo(401);
+    }
+
+    /** #76 전에 발급된 형태 (ver 클레임 없음) */
+    private String tokenWithoutVersion(UUID userId) {
+        Instant now = Instant.now();
+        JwtClaimsSet claims = JwtClaimsSet.builder()
+                .issuer(JwtProvider.ISSUER)
+                .subject(userId.toString())
+                .issuedAt(now)
+                .expiresAt(now.plusSeconds(600))
+                .claim(JwtProvider.ROLE_CLAIM, "USER")
+                .build();
+        return jwtEncoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims))
+                .getTokenValue();
     }
 
     private String bearer(String loginId, String password) throws Exception {

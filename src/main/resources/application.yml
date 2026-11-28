@@ -54,6 +54,9 @@ app:
     # 켜는 순서: 이 코드가 전체 Pod에 배포 → 이걸 true로 배포 → 다 바뀐 뒤 account-management-enabled를 true로 배포.
     # 한 번에 켜면 롤링 배포 중 꺼진 Pod의 Redis 삭제가 비밀번호 초기화 뒤 새 세션까지 지울 수 있음
     refresh-version-enabled: ${REFRESH_VERSION_ENABLED:true}
+    # access token의 ver(발급 때 refresh_version)를 DB와 비교 (#76). 막기·비밀번호 초기화 즉시 기존 access token도 막힘.
+    # ver 없는 예전 토큰은 0으로 봐서, 롤링 중 버전이 오른 적 있는 계정은 한 번 재로그인될 수 있음. 걱정되면 false로 먼저 배포
+    access-version-check-enabled: ${ACCESS_VERSION_CHECK_ENABLED:true}
   admin:
     # 계정 관리 API (#47). refresh-version-enabled가 전체 Pod에서 켜진 뒤 true로. 꺼져 있으면 404
     # 따로 안 정하면 refresh-version-enabled를 따라감. 버전 폐기를 끈 환경에서 API만 열리지 않게
