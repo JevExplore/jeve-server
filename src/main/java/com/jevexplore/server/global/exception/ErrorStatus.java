@@ -28,6 +28,12 @@ public enum ErrorStatus {
     ACCOUNT_LOGIN_ID_DUPLICATED(HttpStatus.CONFLICT, "ACCOUNT4091", "이미 있는 아이디입니다."),
     ACCOUNT_LAST_ADMIN(HttpStatus.CONFLICT, "ACCOUNT4092", "마지막 관리자 계정은 막을 수 없습니다."),
 
+    // 검토. 정규화 서버(jeve-jev) 응답 상태를 바꾼 것 (NormalizationApiClient)
+    REVIEW_INVALID(HttpStatus.BAD_REQUEST, "REVIEW4001", "검토 결정 내용이 올바르지 않습니다."),
+    REVIEW_NOT_FOUND(HttpStatus.NOT_FOUND, "REVIEW4041", "검토 카드나 원천 이력을 찾을 수 없습니다."),
+    REVIEW_CONFLICT(HttpStatus.CONFLICT, "REVIEW4091", "검토 카드가 바뀌었습니다. 최신 카드를 다시 열어 주세요."),
+    REVIEW_UPSTREAM_FAILED(HttpStatus.BAD_GATEWAY, "REVIEW5021", "정규화 서버 호출에 실패했습니다. 다시 시도해 주세요."),
+
     // 검색. 검색 에이전트 오류 키를 바꾼 것 (SearchAgentClient)
     SEARCH_INVALID_PREVIOUS(HttpStatus.BAD_REQUEST, "SEARCH4001", "이어서 검색할 수 없습니다. 새 검색으로 다시 보내 주세요."),
     SEARCH_INVALID_ANSWER(HttpStatus.BAD_REQUEST, "SEARCH4002", "답 번호가 올바르지 않습니다."),

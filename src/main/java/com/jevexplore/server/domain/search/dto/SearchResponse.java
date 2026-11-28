@@ -1,7 +1,7 @@
 package com.jevexplore.server.domain.search.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.jevexplore.server.domain.search.support.CamelCaseKeys;
+import com.jevexplore.server.global.support.CamelCaseKeys;
 
 import java.util.List;
 import java.util.Map;

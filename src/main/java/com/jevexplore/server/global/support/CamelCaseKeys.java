@@ -1,0 +1,93 @@
+package com.jevexplore.server.global.support;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 내부 Python 서버(검색 에이전트, 정규화 서버) 응답(snake_case)의 키를 화면용 camelCase로. 안쪽 객체, 배열 안 객체 키까지 바꿈.
+ * 값은 안 바꿈 (top_n, PARTICIPATED 같은 값은 그대로). null 값도 그대로 둠.
+ * 소문자 snake_case 키(project_name)만 바꿈. 데이터가 키인 객체(정규화 카드 signals의 {"판단 불가": 1.0},
+ * 대문자 코드 키 등)는 그대로 둬서 보기 이름이 바뀌지 않게
+ */
+public final class CamelCaseKeys {
+
+    /** 안쪽 키가 데이터(보기 이름)인 객체. 키를 하나도 안 바꿈 (model_a, modelA 두 보기가 하나로 합쳐지지 않게) */
+    private static final java.util.Set<String> DATA_KEYED = java.util.Set.of("signals");
+
+
+    private CamelCaseKeys() {
+    }
+
+    @SuppressWarnings("unchecked")
+    public static Object convert(Object value) {
+        if (value instanceof Map<?, ?> map) {
+            Map<String, Object> converted = new LinkedHashMap<>();
+            map.forEach((key, inner) -> {
+                String name = String.valueOf(key);
+                String camel = isSnakeKey(name) ? toCamel(name) : name;
+                if (DATA_KEYED.contains(name) && inner instanceof Map<?, ?> data) {
+                    Map<String, Object> kept = new LinkedHashMap<>();
+                    data.forEach((label, score) -> kept.put(String.valueOf(label), convert(score)));
+                    converted.put(camel, kept);
+                    return;
+                }
+                converted.put(camel, convert(inner));
+            });
+            return converted;
+        }
+        if (value instanceof List<?> list) {
+            return list.stream().map(CamelCaseKeys::convert).toList();
+        }
+        return value;
+    }
+
+    @SuppressWarnings("unchecked")
+    public static Map<String, Object> convertMap(Map<String, Object> map) {
+        return map == null ? null : (Map<String, Object>) convert(map);
+    }
+
+    @SuppressWarnings("unchecked")
+    public static List<Map<String, Object>> convertList(List<Map<String, Object>> list) {
+        return list == null ? null : (List<Map<String, Object>>) convert(list);
+    }
+
+    /**
+     * 소문자로 시작하고 소문자·숫자 구간을 '_' 하나로 이은 키인지 (project_name, top_n_2). 정규식 반복 그룹은 구간이 아주 많으면
+     * 스택을 넘칠 수 있어서 한 글자씩 봄
+     */
+    static boolean isSnakeKey(String key) {
+        if (key.isEmpty() || key.charAt(0) < 'a' || key.charAt(0) > 'z') {
+            return false;
+        }
+        boolean hasUnderscore = false;
+        char previous = 0;
+        for (int i = 0; i < key.length(); i++) {
+            char c = key.charAt(i);
+            if (c == '_') {
+                if (previous == '_') {
+                    return false;
+                }
+                hasUnderscore = true;
+            } else if (!(c >= 'a' && c <= 'z') && !(c >= '0' && c <= '9')) {
+                return false;
+            }
+            previous = c;
+        }
+        return hasUnderscore && previous != '_';
+    }
+
+    static String toCamel(String snake) {
+        StringBuilder camel = new StringBuilder(snake.length());
+        boolean upperNext = false;
+        for (char c : snake.toCharArray()) {
+            if (c == '_') {
+                upperNext = true;
+                continue;
+            }
+            camel.append(upperNext ? Character.toUpperCase(c) : c);
+            upperNext = false;
+        }
+        return camel.toString();
+    }
+}

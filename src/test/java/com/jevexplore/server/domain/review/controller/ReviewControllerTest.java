@@ -1,0 +1,322 @@
+package com.jevexplore.server.domain.review.controller;
+
+import com.jayway.jsonpath.JsonPath;
+import com.jevexplore.server.domain.auth.entity.AppUser;
+import com.jevexplore.server.domain.auth.entity.UserRole;
+import com.jevexplore.server.domain.auth.repository.AppUserRepository;
+import com.jevexplore.server.global.security.JwtProvider;
+import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/** 정규화 서버 대신 JDK HttpServer로 가짜 서버를 띄워서 확인 (#55) */
+@SpringBootTest
+@AutoConfigureMockMvc
+@Transactional
+class ReviewControllerTest {
+
+    private static final String INTERNAL_TOKEN = "test-internal-token";
+    private static final FakeServer server = FakeServer.start();
+
+    /** jeve-jev review_response 모양 */
+    private static final String CARD = """
+            {"task_id": 7, "person_id": "V0067", "row_id": "V0067-009", "source_revision": 2,
+             "decision_revision": 3, "branch": "client_project", "status": "open",
+             "card": {"raw_value": "SKB 고객센터", "candidates": [{"project_id": "P0505", "probability": 0.62}]},
+             "last_decision": null}
+            """;
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+        registry.add("app.normalization-api.base-url", server::baseUrl);
+        registry.add("app.normalization-api.internal-token", () -> INTERNAL_TOKEN);
+        registry.add("app.normalization-api.read-timeout", () -> "1s");
+    }
+
+    @AfterAll
+    static void stopServer() {
+        server.stop();
+    }
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private AppUserRepository appUserRepository;
+
+    @Autowired
+    private JwtProvider jwtProvider;
+
+    private AppUser admin;
+    private String adminToken;
+    private String userToken;
+
+    @BeforeEach
+    void setUp() {
+        admin = appUserRepository.save(AppUser.create("review-test-admin", "unused", "검토 테스트", UserRole.ADMIN));
+        AppUser user = appUserRepository.save(AppUser.create("review-test-user", "unused", "검색 사용자", UserRole.USER));
+        adminToken = jwtProvider.createAccessToken(admin.getUserId(), "ADMIN");
+        userToken = jwtProvider.createAccessToken(user.getUserId(), "USER");
+        server.reset();
+    }
+
+    @Test
+    void USER는_검토_API를_못_쓴다() throws Exception {
+        mockMvc.perform(get("/api/v1/admin/reviews").header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isForbidden());
+        assertThat(server.lastPath).isNull();
+    }
+
+    @Test
+    void 목록은_쿼리를_넘기고_안쪽_키까지_camelCase로_감싼다() throws Exception {
+        server.respond(200, "[" + CARD + "]");
+
+        mockMvc.perform(get("/api/v1/admin/reviews").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.reviews[0].taskId").value(7))
+                .andExpect(jsonPath("$.result.reviews[0].decisionRevision").value(3))
+                .andExpect(jsonPath("$.result.reviews[0].card.rawValue").value("SKB 고객센터"))
+                .andExpect(jsonPath("$.result.reviews[0].card.candidates[0].projectId").value("P0505"))
+                .andExpect(jsonPath("$.result.reviews[0].lastDecision").doesNotExist());
+
+        assertThat(server.lastMethod).isEqualTo("GET");
+        assertThat(server.lastPath).isEqualTo("/reviews");
+        assertThat(server.lastQuery.split("&")).contains("status=open", "limit=50", "offset=0");
+        assertThat(server.lastQuery).doesNotContain("person_id");
+        assertThat(server.lastInternalToken).isEqualTo(INTERNAL_TOKEN);
+    }
+
+    @Test
+    void 목록이_비면_빈_배열() throws Exception {
+        server.respond(200, "[]");
+        mockMvc.perform(get("/api/v1/admin/reviews").param("personId", "V0067")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.reviews").isEmpty());
+        assertThat(server.lastQuery.split("&")).contains("person_id=V0067");
+    }
+
+    @Test
+    void 목록에_빈_카드가_있으면_502() throws Exception {
+        server.respond(200, "[null]");
+        mockMvc.perform(get("/api/v1/admin/reviews").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.code").value("REVIEW5021"));
+
+        server.respond(200, "[{}]");
+        mockMvc.perform(get("/api/v1/admin/reviews").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isBadGateway());
+
+        // 열기, 결정도 task_id, decision_revision이 없으면 502
+        server.respond(200, "{}");
+        open().andExpect(status().isBadGateway()).andExpect(jsonPath("$.code").value("REVIEW5021"));
+        decide("{\"action\": \"approve\", \"decisionRevision\": 3}").andExpect(status().isBadGateway());
+
+        // 결정 요청에 다시 못 쓰는 값 (0, 소수)
+        server.respond(200, "{\"task_id\": 7, \"decision_revision\": 0}");
+        open().andExpect(status().isBadGateway());
+        server.respond(200, "{\"task_id\": 7.5, \"decision_revision\": 3}");
+        open().andExpect(status().isBadGateway());
+    }
+
+    @Test
+    void 목록_status나_limit이_틀리면_정규화_서버를_안_부르고_400() throws Exception {
+        mockMvc.perform(get("/api/v1/admin/reviews").param("status", "all")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/v1/admin/reviews").param("limit", "500")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isBadRequest());
+        assertThat(server.lastPath).isNull();
+    }
+
+    @Test
+    void 카드_열기는_snake_case로_보내고_404_409를_바꾼다() throws Exception {
+        server.respond(200, CARD);
+        open().andExpect(status().isOk()).andExpect(jsonPath("$.result.rowId").value("V0067-009"));
+        assertThat(server.lastBody)
+                .contains("\"row_id\":\"V0067-009\"").contains("\"source_revision\":2")
+                .contains("\"branch\":\"client_project\"");
+
+        server.respond(404, "{\"detail\": \"원천 이력을 찾을 수 없습니다.\"}");
+        open().andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("REVIEW4041"));
+
+        server.respond(409, "{\"detail\": \"원천 이력이 수정됐습니다.\"}");
+        open().andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("REVIEW4091"));
+    }
+
+    @Test
+    void 결정의_actor는_본문이_아니라_로그인한_관리자() throws Exception {
+        server.respond(200, CARD);
+
+        decide("""
+                {"action": "approve", "decisionRevision": 3, "projectId": "P0505", "actor": "someone-else",
+                 "registerAlias": true, "aliases": [{"text": "SKB 고객센터", "itemId": "i-1"}]}
+                """)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.taskId").value(7));
+
+        assertThat(server.lastPath).isEqualTo("/reviews/7/decision");
+        assertThat(server.lastBody)
+                .contains("\"actor\":\"" + admin.getUserId() + "\"")
+                .doesNotContain("someone-else")
+                .contains("\"decision_revision\":3")
+                .contains("\"project_id\":\"P0505\"")
+                .contains("\"register_alias\":true");
+        // 필드 순서에 기대지 않게 파싱해서 봄
+        List<Map<String, Object>> aliases = JsonPath.read(server.lastBody, "$.aliases");
+        assertThat(aliases).containsExactly(Map.of("text", "SKB 고객센터", "item_id", "i-1"));
+    }
+
+    @Test
+    void 결정의_선택_칸은_값이_있을_때만_보낸다() throws Exception {
+        server.respond(200, CARD);
+        decide("{\"action\": \"approve\", \"decisionRevision\": 3}").andExpect(status().isOk());
+        assertThat(server.lastBody)
+                .doesNotContain("note").doesNotContain("item_ids").doesNotContain("aliases")
+                .doesNotContain("project_id").doesNotContain("pre_hire")
+                .contains("\"register_alias\":false");
+    }
+
+    @Test
+    void 결정_오류를_바꾼다() throws Exception {
+        server.respond(409, "{\"detail\": \"이미 결정이 변경됐습니다.\"}");
+        decide("{\"action\": \"approve\", \"decisionRevision\": 3}")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("REVIEW4091"))
+                // 정규화 서버 내부 문구는 화면에 안 내보냄
+                .andExpect(jsonPath("$.message").value("검토 카드가 바뀌었습니다. 최신 카드를 다시 열어 주세요."));
+
+        server.respond(422, "{\"detail\": \"수정 요청에는 작성자에게 전달할 note를 입력하세요.\"}");
+        decide("{\"action\": \"changes_requested\", \"decisionRevision\": 3}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("REVIEW4001"));
+
+        server.respond(503, "");
+        decide("{\"action\": \"approve\", \"decisionRevision\": 3}")
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.code").value("REVIEW5021"));
+
+        server.respond(200, "{\"task_id\": ");
+        decide("{\"action\": \"approve\", \"decisionRevision\": 3}")
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.code").value("REVIEW5021"));
+    }
+
+    @Test
+    void 결정_입력이_틀리면_정규화_서버를_안_부르고_400() throws Exception {
+        decide("{\"action\": \"delete\", \"decisionRevision\": 3}").andExpect(status().isBadRequest());
+        decide("{\"action\": \"approve\"}").andExpect(status().isBadRequest());
+        decide("{\"action\": \"approve\", \"decisionRevision\": 3, \"aliases\": [{\"text\": \"\"}]}")
+                .andExpect(status().isBadRequest());
+        decide("{\"action\": \"approve\", \"decisionRevision\": 3, \"aliases\": [null]}")
+                .andExpect(status().isBadRequest());
+        decide("{\"action\": \"approve\", \"decisionRevision\": 3, \"projectId\": \"\"}")
+                .andExpect(status().isBadRequest());
+        decide("{\"action\": \"approve\", \"decisionRevision\": 3, \"clientId\": \" \"}")
+                .andExpect(status().isBadRequest());
+        decide("{\"action\": \"approve\", \"decisionRevision\": 3, \"itemIds\": [null]}")
+                .andExpect(status().isBadRequest());
+        assertThat(server.lastPath).isNull();
+    }
+
+    private ResultActions open() throws Exception {
+        return mockMvc.perform(post("/api/v1/admin/reviews")
+                .header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"rowId\": \"V0067-009\", \"sourceRevision\": 2, \"branch\": \"client_project\"}"));
+    }
+
+    private ResultActions decide(String body) throws Exception {
+        return mockMvc.perform(post("/api/v1/admin/reviews/7/decision")
+                .header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body));
+    }
+
+    /** 다음 요청에 줄 응답을 정해 두고, 받은 요청을 기록함 */
+    private static final class FakeServer {
+
+        private final HttpServer httpServer;
+        private volatile int status;
+        private volatile String responseBody;
+        volatile String lastMethod;
+        volatile String lastPath;
+        volatile String lastQuery;
+        volatile String lastBody;
+        volatile String lastInternalToken;
+
+        private FakeServer(HttpServer httpServer) {
+            this.httpServer = httpServer;
+        }
+
+        static FakeServer start() {
+            try {
+                HttpServer httpServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+                FakeServer fake = new FakeServer(httpServer);
+                httpServer.createContext("/", exchange -> {
+                    fake.lastMethod = exchange.getRequestMethod();
+                    fake.lastPath = exchange.getRequestURI().getPath();
+                    fake.lastQuery = exchange.getRequestURI().getRawQuery();
+                    fake.lastInternalToken = exchange.getRequestHeaders().getFirst("X-Internal-Token");
+                    fake.lastBody = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                    byte[] bytes = fake.responseBody.getBytes(StandardCharsets.UTF_8);
+                    exchange.getResponseHeaders().add("Content-Type", "application/json");
+                    exchange.sendResponseHeaders(fake.status, bytes.length == 0 ? -1 : bytes.length);
+                    try (OutputStream out = exchange.getResponseBody()) {
+                        out.write(bytes);
+                    }
+                });
+                httpServer.start();
+                return fake;
+            } catch (IOException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+
+        String baseUrl() {
+            return "http://127.0.0.1:" + httpServer.getAddress().getPort();
+        }
+
+        void reset() {
+            respond(200, "{}");
+            lastMethod = null;
+            lastPath = null;
+            lastQuery = null;
+            lastBody = null;
+            lastInternalToken = null;
+        }
+
+        void respond(int status, String body) {
+            this.status = status;
+            this.responseBody = body;
+        }
+
+        void stop() {
+            httpServer.stop(0);
+        }
+    }
+}

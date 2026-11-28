@@ -2,7 +2,7 @@ package com.jevexplore.server.domain.search.service;
 
 import com.jevexplore.server.domain.search.client.SearchAgentClient;
 import com.jevexplore.server.domain.search.dto.GraphQueryRequest;
-import com.jevexplore.server.domain.search.support.CamelCaseKeys;
+import com.jevexplore.server.global.support.CamelCaseKeys;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
