@@ -65,6 +65,7 @@ curl -X POST localhost:8080/api/v1/auth/login \
 - 기본으로 꺼져 있어요(404). 롤링 배포 때문에 세 번에 나눠 켜요
   1. 이 코드가 dev 전체 Pod에 배포됨 (둘 다 false) — #48로 끝남
   2. `REFRESH_VERSION_ENABLED=true` 배포(기본값). 토큰 재사용 감지가 Redis 삭제 대신 `refresh_version`을 올림
+     - 이 배포가 도는 1~2분 동안은, 재사용 감지로 다시 로그인한 사람의 새 세션이 예전 설정 Pod의 Redis 삭제로 한 번 더 끊길 수 있음 (다시 로그인하면 됨). 다 바뀌면 조건부 UPDATE가 막아 줌
   3. 2가 전체 Pod에 들어간 뒤 `ADMIN_ACCOUNT_MANAGEMENT_ENABLED=true` 배포. 계정 관리 API가 열림
 
 - `GET /api/v1/admin/users`: 계정 목록 (막힌 계정 포함)
