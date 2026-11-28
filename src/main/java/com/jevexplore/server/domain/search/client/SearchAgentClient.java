@@ -148,8 +148,8 @@ public class SearchAgentClient {
             }
             throw new ApiException(toErrorStatus(e));
         } catch (ResourceAccessException e) {
-            // 연결 실패, 타임아웃. 메시지엔 주소와 원인만 있고 본문은 없음
-            log.warn("검색 에이전트 호출 실패: {}", e.getMessage());
+            // 연결 실패, 타임아웃. 메시지엔 요청 경로, 쿼리(인물 id, user_id)가 들어가서 원인 종류만 남김
+            log.warn("검색 에이전트 호출 실패: {}", e.getMostSpecificCause().getClass().getSimpleName());
             throw new ApiException(ErrorStatus.SEARCH_UPSTREAM_FAILED);
         } catch (RestClientException e) {
             // 200인데 JSON이 잘렸거나 모양이 다름. 메시지에 본문이 들어갈 수 있어서 안 남김
