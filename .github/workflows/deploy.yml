@@ -20,8 +20,10 @@ env:
 jobs:
   # 배포 대기열에 들어가기 전에 main인지 확인. 표현식 == 는 대소문자를 안 가려서(refs/heads/Main도 통과)
   # 그대로 deploy에 두면 Main 수동 실행이 대기 중인 main 배포를 밀어낼 수 있음. 그래서 bash로 한 번 더 정확히 비교
+  # push는 on.push.branches: [main]으로 이미 main만 들어오니 수동 실행(workflow_dispatch)만 따로 확인.
+  # push까지 이 job을 거치면 앞 push의 확인이 늦을 때 뒤 커밋이 먼저 배포되고 앞 커밋이 덮어쓸 수 있음
   check-ref:
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions: {}
     outputs:
@@ -36,7 +38,9 @@ jobs:
 
   deploy:
     needs: check-ref
-    if: needs.check-ref.outputs.allowed == 'true'
+    if: >-
+      ${{ !cancelled() &&
+          (github.event_name == 'push' || needs.check-ref.outputs.allowed == 'true') }}
     # 배포 대상 기준으로 하나씩. 그룹 이름은 예전 main 실행의 그룹(deploy-server-${{ github.ref }})과 같은 값으로 둬서
     # 이 변경이 머지되는 순간 돌고 있던 예전 배포와도 겹치지 않게 함
     concurrency:
