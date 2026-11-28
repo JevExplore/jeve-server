@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
 import java.net.http.HttpClient;
@@ -143,6 +144,10 @@ public class SearchAgentClient {
         } catch (ResourceAccessException e) {
             // 연결 실패, 타임아웃. 메시지엔 주소와 원인만 있고 본문은 없음
             log.warn("검색 에이전트 호출 실패: {}", e.getMessage());
+            throw new ApiException(ErrorStatus.SEARCH_UPSTREAM_FAILED);
+        } catch (RestClientException e) {
+            // 200인데 JSON이 잘렸거나 모양이 다름. 메시지에 본문이 들어갈 수 있어서 안 남김
+            log.warn("검색 에이전트 응답을 읽지 못함: {}", e.getClass().getSimpleName());
             throw new ApiException(ErrorStatus.SEARCH_UPSTREAM_FAILED);
         }
     }
