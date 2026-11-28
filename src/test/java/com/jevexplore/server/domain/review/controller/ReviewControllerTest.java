@@ -131,6 +131,12 @@ class ReviewControllerTest {
         server.respond(200, "{}");
         open().andExpect(status().isBadGateway()).andExpect(jsonPath("$.code").value("REVIEW5021"));
         decide("{\"action\": \"approve\", \"decisionRevision\": 3}").andExpect(status().isBadGateway());
+
+        // 결정 요청에 다시 못 쓰는 값 (0, 소수)
+        server.respond(200, "{\"task_id\": 7, \"decision_revision\": 0}");
+        open().andExpect(status().isBadGateway());
+        server.respond(200, "{\"task_id\": 7.5, \"decision_revision\": 3}");
+        open().andExpect(status().isBadGateway());
     }
 
     @Test

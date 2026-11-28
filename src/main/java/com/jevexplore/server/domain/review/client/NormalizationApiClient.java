@@ -114,12 +114,22 @@ public class NormalizationApiClient {
      */
     private static Map<String, Object> requireReview(Map<String, Object> review) {
         if (review == null
-                || !(review.get("task_id") instanceof Number)
-                || !(review.get("decision_revision") instanceof Number)) {
+                || !isPositiveLong(review.get("task_id"))
+                || !isPositiveLong(review.get("decision_revision"))) {
             log.warn("정규화 서버 검토 카드에 task_id, decision_revision이 없음");
             throw new ApiException(ErrorStatus.REVIEW_UPSTREAM_FAILED);
         }
         return review;
+    }
+
+    /** 결정 API가 받는 양의 long인지 (JSON 정수는 크기에 따라 Integer, Long, BigInteger로 읽힘) */
+    private static boolean isPositiveLong(Object value) {
+        return switch (value) {
+            case Integer n -> n > 0;
+            case Long n -> n > 0;
+            case java.math.BigInteger n -> n.signum() > 0 && n.bitLength() <= 63;
+            case null, default -> false;
+        };
     }
 
     private <T> T call(Supplier<T> request) {
