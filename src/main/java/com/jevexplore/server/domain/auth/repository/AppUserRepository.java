@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Optional;
@@ -28,6 +29,19 @@ public interface AppUserRepository extends JpaRepository<AppUser, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT u FROM AppUser u WHERE u.userRole = :role AND u.active = true ORDER BY u.userId")
     List<AppUser> lockActiveByRole(@Param("role") UserRole role);
+
+    /**
+     * refresh_version이 아직 usedVersion이면 +1 (조건 비교와 증가를 UPDATE 한 번에). 바뀐 행 수를 돌려줌.
+     * 탈취 의심(재사용) 때 씀. 그사이 비밀번호 초기화로 버전이 이미 올라갔으면 0이라 초기화 뒤 세션은 그대로
+     */
+    @Transactional
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            UPDATE AppUser u
+               SET u.refreshVersion = u.refreshVersion + 1, u.updatedAt = CURRENT_TIMESTAMP
+             WHERE u.userId = :userId AND u.refreshVersion = :usedVersion
+            """)
+    int invalidateRefreshTokensIfVersion(@Param("userId") UUID userId, @Param("usedVersion") long usedVersion);
 
     /** 그 계정 행을 잠그고 가져옴. 막기와 비밀번호 초기화가 겹쳐도 한쪽이 다른 쪽 변경을 덮어쓰지 않게 */
     @Lock(LockModeType.PESSIMISTIC_WRITE)

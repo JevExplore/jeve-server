@@ -166,7 +166,17 @@ class AdminUserConcurrencyTest {
         String second = authService.refresh(first).refreshToken();
         redisTemplate.delete("auth:refresh-grace:" + sha256(first));
         assertRefreshRejected(first);
+        assertThat(appUserRepository.findById(userId).orElseThrow().getRefreshVersion()).isEqualTo(1);
         assertRefreshRejected(second);
+    }
+
+    @Test
+    void 재사용_처리_전에_초기화로_버전이_올랐으면_버전을_또_안_올린다() {
+        // 재사용 감지가 버전을 읽은 뒤 초기화가 먼저 커밋된 경우: 조건부 UPDATE가 0건이라 초기화 뒤 세션은 그대로
+        UUID userId = adminB.getUserId();
+        adminUserService.resetPassword(adminA.getUserId(), userId, "reset-password-12");
+        assertThat(appUserRepository.invalidateRefreshTokensIfVersion(userId, 0)).isZero();
+        assertThat(appUserRepository.findById(userId).orElseThrow().getRefreshVersion()).isEqualTo(1);
     }
 
     @Test

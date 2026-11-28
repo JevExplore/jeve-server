@@ -68,17 +68,14 @@ public class RefreshTokenService {
     }
 
     /**
-     * 재사용된 토큰이 지금 버전 것일 때만 그 계정 토큰을 전부 폐기. 막기·비밀번호 초기화 전 토큰(지난 버전)은 어차피 못 쓰고,
-     * 그걸로 전체 폐기하면 초기화 뒤 새로 로그인한 세션까지 끊김
+     * 재사용된 토큰이 지금 버전 것일 때만 그 계정 refresh_version을 +1 해서 토큰을 전부 못 쓰게 함.
+     * 비교와 증가를 UPDATE 한 번에 해서, 그사이 비밀번호 초기화 뒤 새로 로그인한 세션은 안 건드림.
+     * 막기·초기화 전 토큰(지난 버전)은 어차피 못 쓰니 아무것도 안 함. Redis 키는 TTL로 사라짐
      */
     private void revokeIfCurrentVersion(String tokenHash, UUID userId) {
         long usedVersion = refreshTokenRepository.findUsedTokenVersion(tokenHash);
-        boolean current = appUserRepository.findById(userId)
-                .map(user -> user.getRefreshVersion() == usedVersion)
-                .orElse(false);
-        if (current) {
+        if (appUserRepository.invalidateRefreshTokensIfVersion(userId, usedVersion) == 1) {
             log.warn("이미 교체된 refresh token 재사용. 계정 토큰 전부 폐기 userId={}", userId);
-            refreshTokenRepository.deleteAllByUserId(userId);
         }
     }
 
