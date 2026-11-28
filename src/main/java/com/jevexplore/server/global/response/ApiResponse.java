@@ -1,15 +1,20 @@
 package com.jevexplore.server.global.response;
 
 import com.jevexplore.server.global.exception.ErrorStatus;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
  * 모든 API 응답 형식. result 키는 항상 넣음 (데이터 없는 성공, 실패는 null).
  * 목록은 result에 배열을 바로 넣지 말고 DTO로 감싸고, 비어 있으면 []로 보냄
  */
 public record ApiResponse<T>(
+        @Schema(description = "성공 여부", example = "true")
         boolean isSuccess,
+        @Schema(description = "COMMON200이면 성공. 실패 code는 Swagger 첫 화면 에러 코드 표", example = "COMMON200")
         String code,
+        @Schema(description = "사람이 읽는 메시지", example = "성공입니다.")
         String message,
+        @Schema(description = "응답 데이터. 데이터 없는 성공, 실패면 null", nullable = true)
         T result
 ) {
 
