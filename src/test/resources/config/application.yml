@@ -4,3 +4,7 @@ spring:
     redis:
       # 로컬 서버와 같은 Redis를 쓰니 DB를 나눔. 테스트가 시도 횟수, refresh token 키를 지워도 로컬 서버 상태는 그대로
       database: 15
+  datasource:
+    hikari:
+      # 테스트는 설정이 다른 @SpringBootTest마다 컨텍스트가 따로 떠서 풀이 여럿 생김. 작게 잡아서 PostgreSQL 연결 수(기본 100)를 안 넘게
+      maximum-pool-size: 3
