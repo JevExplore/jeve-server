@@ -50,8 +50,18 @@ class SwaggerConfigTest {
                 "$.info.description");
         for (com.jevexplore.server.global.exception.ErrorStatus status
                 : com.jevexplore.server.global.exception.ErrorStatus.values()) {
-            org.assertj.core.api.Assertions.assertThat(description).contains("`" + status.getCode() + "`");
+            // 상태·코드·메시지가 같은 줄에 있어야 함
+            String row = "| %d | `%s` | %s |".formatted(
+                    status.getHttpStatus().value(), status.getCode(), status.getMessage());
+            org.assertj.core.api.Assertions.assertThat(description.lines()).contains(row);
         }
+    }
+
+    @Test
+    void OpenAPI_30으로_내서_nullable이_그대로_나온다() throws Exception {
+        mockMvc.perform(get("/api/v3/api-docs"))
+                .andExpect(jsonPath("$.openapi").value(org.hamcrest.Matchers.startsWith("3.0")))
+                .andExpect(jsonPath("$.components.schemas.LoginRequest.properties.remember.nullable").value(true));
     }
 
     @Test
