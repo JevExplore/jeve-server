@@ -45,12 +45,16 @@ public class JwtUserAuthenticationConverter implements Converter<Jwt, AbstractAu
      * ver가 없는 예전 토큰(#76 전 발급)은 0으로 봄. 버전이 한 번도 안 오른 계정만 만료까지 통과
      */
     private long tokenVersion(Jwt jwt) {
-        Object ver = jwt.getClaims().get(JwtProvider.VERSION_CLAIM);
-        if (ver == null) {
+        if (!jwt.hasClaim(JwtProvider.VERSION_CLAIM)) {
             return 0L;
         }
-        if (ver instanceof Number number) {
-            return number.longValue();
+        // 정수만. 1.5처럼 소수부가 있는 값을 longValue()로 잘라서 1과 같게 보지 않음 (발급기는 long만 넣음)
+        Object ver = jwt.getClaims().get(JwtProvider.VERSION_CLAIM);
+        if (ver instanceof Integer version && version >= 0) {
+            return version.longValue();
+        }
+        if (ver instanceof Long version && version >= 0L) {
+            return version;
         }
         throw new InvalidBearerTokenException("잘못된 토큰입니다.");
     }
