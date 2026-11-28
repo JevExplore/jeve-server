@@ -14,8 +14,9 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 
 /**
- * 비밀번호 대입 막기. 아이디 + IP마다 시도를 세고, 비밀번호를 비교하기 전에 먼저 한 번 올림.
- * 비교 뒤에 세면 동시에 여러 요청을 보냈을 때 다 같이 검사를 통과함.
+ * 비밀번호 대입 막기. 비밀번호를 비교하기 전에 먼저 횟수를 올림 (비교 뒤에 세면 동시에 보낸 요청이 다 같이 통과함).
+ * - 아이디 + IP: 평소 막는 기준 (5번)
+ * - 아이디만: IP를 바꿔 가며 시도하는 경우의 상한 (20번). 클러스터 안에서 직접 부르면 X-Forwarded-For로 IP를 바꿀 수 있음
  * IP만으로는 안 막음. dev는 ingress가 교육장 IP 몇 개만 받아서 IP 하나에 사용자가 여럿임
  */
 @Slf4j
@@ -29,24 +30,37 @@ public class LoginAttemptLimiter {
 
     /** 시도 한 번 쓰기. 이미 다 썼으면 429 (비밀번호가 맞아도) */
     public void acquire(String loginId, String clientIp) {
-        long count = loginAttemptRepository.increment(keyHash(loginId, clientIp), properties.window());
-        if (count > properties.maxAttempts()) {
-            if (count == properties.maxAttempts() + 1L) {
-                log.warn("로그인 시도 제한 걸림 ip={}", clientIp);
-            }
+        long perIp = loginAttemptRepository.increment(ipKey(loginId, clientIp), properties.window());
+        long perAccount = loginAttemptRepository.increment(accountKey(loginId), properties.window());
+        if (perIp == properties.maxAttempts() + 1L) {
+            log.warn("로그인 시도 제한 걸림 (아이디 + IP) ip={}", clientIp);
+        }
+        if (perAccount == properties.accountMaxAttempts() + 1L) {
+            log.warn("로그인 시도 제한 걸림 (아이디) ip={}", clientIp);
+        }
+        if (perIp > properties.maxAttempts() || perAccount > properties.accountMaxAttempts()) {
             throw new ApiException(ErrorStatus.LOGIN_TOO_MANY_ATTEMPTS);
         }
     }
 
     /** 로그인 성공하면 센 횟수를 지움 */
     public void reset(String loginId, String clientIp) {
-        loginAttemptRepository.delete(keyHash(loginId, clientIp));
+        loginAttemptRepository.delete(ipKey(loginId, clientIp));
+        loginAttemptRepository.delete(accountKey(loginId));
     }
 
-    private String keyHash(String loginId, String clientIp) {
+    private String ipKey(String loginId, String clientIp) {
+        return sha256("ip\n" + loginId + "\n" + clientIp);
+    }
+
+    private String accountKey(String loginId) {
+        return sha256("account\n" + loginId);
+    }
+
+    private String sha256(String value) {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256")
-                    .digest((loginId + "\n" + clientIp).getBytes(StandardCharsets.UTF_8));
+                    .digest(value.getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(digest);
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);   // SHA-256은 JDK에 항상 있음

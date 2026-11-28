@@ -1,3 +1,8 @@
+server:
+  # ingress 뒤라 getRemoteAddr가 ingress Pod IP가 됨. X-Forwarded-For에서 내부 프록시가 아닌 맨 오른쪽 IP를 접속 IP로 씀 (로그인 시도 제한).
+  # local은 직접 붙는 요청이 헤더로 IP를 바꿀 수 있어서 안 켬. dev도 클러스터 안에서 직접 부르면 바꿀 수 있지만 아이디 단위 상한이 따로 막음
+  forward-headers-strategy: native
+
 spring:
   datasource:
     url: ${DB_URL}
