@@ -109,11 +109,12 @@ com.jevexplore.server
   - JWT가 아니라 랜덤 문자열. Redis에 SHA-256 해시로만 저장하고 TTL = `JWT_REFRESH_TOKEN_VALIDITY`(기본 `P14D`)
   - dev Redis는 p2-3 Namespace 단일 인스턴스, `noeviction`(maxmemory 200mb). 메모리가 차면 쓰기가 실패해서 로그인도 막히니 Redis 키에는 예외 없이 TTL을 건다
   - `refresh_token` 쿠키로만 준다. HttpOnly, Secure, SameSite=Strict, Path=`/api/v1/auth`. body에는 넣지 않는다
-  - 로그인 요청 `remember`가 false면 세션 쿠키(Max-Age 없음), true거나 없으면 14일 쿠키(#36). 재발급해도 처음 고른 방식을 이어간다. 상태 유지 토큰은 `auth:refresh:{hash}`, 세션 토큰은 `auth:refresh-session:{hash}`에 저장한다
+  - `SESSION_REFRESH_COOKIE=true`(기본)이고 로그인 요청 `remember`가 false면 세션 쿠키(Max-Age 없음), 그 밖에는 `JWT_REFRESH_TOKEN_VALIDITY`(기본 14일)를 Max-Age로 씀(#36, #44). 재발급해도 처음 고른 방식을 이어간다. 상태 유지 토큰은 `auth:refresh:{hash}`, 세션 토큰은 `auth:refresh-session:{hash}`에 저장한다
   - 재발급마다 새 토큰으로 바꾸고 쓴 토큰은 폐기한다. 폐기된 토큰이 다시 오면 탈취로 보고 그 계정의 refresh token을 전부 폐기한다
   - 단, 교체 후 10초 안에 다시 온 건 401만 준다. 응답이 유실돼서 프론트가 같은 토큰으로 다시 부르는 경우까지 전체 폐기하지 않게
   - 재발급 때도 계정을 DB에서 다시 본다. 비활성 계정이면 401
-  - 토큰마다 발급 때 계정의 `auth.app_user.refresh_version`을 같이 저장하고(`auth:refresh-version:{hash}`), 재발급 때 DB 값과 다르면 401(#47). 막기·비밀번호 초기화·재사용 감지는 Redis 키를 지우지 않고 버전을 올려서 끊는다. Redis 쓰기 실패나 동시에 진행 중이던 로그인과 엇갈려도 예전 토큰이 살아나지 않게
+  - 토큰마다 발급 때 계정의 `auth.app_user.refresh_version`을 같이 저장하고(`auth:refresh-version:{hash}`), 재발급 때 DB 값과 다르면 401(#47). 막기·비밀번호 초기화는 Redis 키를 지우지 않고 버전을 올려서 끊는다. Redis 쓰기 실패나 동시에 진행 중이던 로그인과 엇갈려도 예전 토큰이 살아나지 않게
+  - 유예 뒤 재사용 감지: `REFRESH_VERSION_ENABLED=true`(기본)면 재사용된 토큰이 지금 버전일 때만 조건부 UPDATE로 버전 +1 (지난 버전 토큰이면 아무것도 안 해서 초기화 뒤 세션은 유지). false면 예전처럼 Redis의 그 계정 토큰을 전부 지움
   - 로그아웃은 그 요청의 refresh token만 폐기하고 쿠키를 지운다
   - 실패 code: 로그인 `AUTH4001`(아이디 없음·비번 틀림·비활성 모두 같음), 재발급 `AUTH4002`, 토큰 없음·만료·서명 오류·비활성 `AUTH4003`, 권한 없음 `AUTH4004`. 프론트는 `AUTH4003`이면 refresh 한 번 시도, `AUTH4002`면 로그아웃
 - 경로 규칙은 `SecurityConfig` 한 곳에서 관리한다
@@ -128,10 +129,11 @@ com.jevexplore.server
   - 응답 시간도 맞춘다. 아이디가 없어도 더미 해시로 BCrypt 비교를 한 번 돌린다
   - BCrypt는 72바이트까지만 쓴다. 비밀번호는 바이트 기준으로 72를 넘으면 401, 글자 수 100을 넘으면 400
 - 비밀번호, 토큰이 들어가는 DTO는 `toString()`을 재정의해서 마스킹한다
-- 로그인 시도 제한(#36): 15분 안에 같은 아이디 + IP 5번, 같은 아이디 20번을 넘으면 429 `AUTH4291`(비밀번호가 맞아도). 비밀번호 비교 전에 Redis Lua 한 번으로 두 한도를 보고 통과한 요청만 센다. 키는 `auth:login-attempt:{sha256}`이라 아이디, IP 원문이 안 남는다
+- 로그인 시도 제한(#36): 각 키의 첫 시도부터 15분 동안 같은 아이디 + IP 5번, 같은 아이디 20번(`LOGIN_ATTEMPT_*`). 한도를 다 썼으면 비밀번호 비교 전에 429 `AUTH4291`(비밀번호가 맞아도). Redis Lua 한 번으로 두 한도를 보고 통과한 요청만 센다. 로그인에 성공하면 두 횟수를 지운다. 키는 `auth:login-attempt:{sha256}`이라 아이디, IP 원문이 안 남는다
   - IP만으로는 막지 않는다. dev ingress가 교육장 IP 몇 개만 받아서 IP 하나에 사용자가 여럿이다
   - 접속 IP는 dev에서만 `X-Forwarded-For`로 본다(`application-dev.yml`의 `server.forward-headers-strategy: native`). local은 직접 붙는 주소
 - 롤링 배포(파드 2개) 중에는 예전 버전과 새 버전이 같이 돈다. Redis 키 형식, 토큰 폐기 방식처럼 예전 버전이 읽어야 하는 걸 바꿀 때는 읽기를 먼저 배포하고 쓰기는 설정으로 꺼 둔 채 다음 배포에서 켠다(#41 → #45, #48 → #50 → #52)
+  - 계정 관리 API(`ADMIN_ACCOUNT_MANAGEMENT_ENABLED`)는 따로 안 주면 `REFRESH_VERSION_ENABLED`를 따라간다. 처음부터 다시 켜는 환경(새 클러스터, 롤백 뒤)이면 세 번에 나눈다: 둘 다 false로 배포 → `REFRESH_VERSION_ENABLED=true`, `ADMIN_ACCOUNT_MANAGEMENT_ENABLED=false`를 명시해서 배포 → 다 바뀐 뒤 `ADMIN_ACCOUNT_MANAGEMENT_ENABLED=true`. 한 번에 켜면 꺼진 Pod의 Redis 삭제가 비밀번호 초기화 뒤 새 세션까지 지울 수 있음
 - local 테스트 계정은 `db/seed/local`(repeatable 마이그레이션, local 프로필에서만)에 둔다. 실제 계정이나 dev 계정은 여기에 넣지 않는다
 - dev 초기 관리자는 `AdminBootstrapRunner`가 만든다(#29). 활성 ADMIN이 0명일 때만 1개 생성하고, 있으면 재시작해도 안 건드린다(비밀번호 덮어쓰기 없음). 값은 `jeve-server-bootstrap-admin` Secret(`optional`)에서만 받고 `app-secrets`에 넣지 않는다
 
@@ -162,7 +164,8 @@ JPA/Neo4j 트랜잭션 매니저 분리(Neo4j repository를 처음 만들 때), 
 - 내부 Python 서버 호출: 검색 에이전트(`search/client/SearchAgentClient`, `SEARCH_AGENT_BASE_URL`), 정규화 서버 검토 API(`review/client/NormalizationApiClient`, `NORMALIZATION_API_BASE_URL`)
   - 주소가 비어 있어도 서버는 뜨고 그 API만 `COMMON500`. 내부 토큰은 `X-Internal-Token`(`INTERNAL_API_TOKEN`)
   - 요청은 snake_case로 보내고 응답은 `CamelCaseKeys`(`global/support`)로 소문자 snake_case 키만 camelCase로 바꾼다. 데이터가 키인 객체(`signals`)는 안 바꾼다
-  - 연결 실패, 타임아웃, 본문 없음, 읽을 수 없는 응답, 3xx, 프록시 502·503·504는 502(`SEARCH5021`, `REVIEW5021`)
+  - 연결 실패, 타임아웃, 성공 응답인데 본문 없음, 읽을 수 없는 응답, 3xx, 502·503·504는 502(`SEARCH5021`, `REVIEW5021`)
+  - 오류 응답 매핑은 다름: 검색 에이전트는 본문의 오류 키(`{"error": ...}`)로, 본문이 비면 `SEARCH5021`. 정규화 서버는 오류 키가 없어서 HTTP 상태로(404 → `REVIEW4041`, 409 → `REVIEW4091`, 422 → `REVIEW4001`)
   - 쿼리 값은 URI 변수로 바인딩한다(`{sessionId}`). 값의 `{`를 템플릿으로 읽지 않게
   - 요청, 응답 본문에 실명이 있어서 로그에 안 남긴다. 연결 실패 로그도 예외 메시지(요청 경로, 쿼리) 대신 원인 종류만
   - 사람을 기록하는 값(검토 결정의 `actor`)은 요청 본문이 아니라 로그인한 계정의 userId를 넣는다
