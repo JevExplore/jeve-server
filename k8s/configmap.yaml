@@ -16,3 +16,5 @@ data:
   SEARCH_AGENT_BASE_URL: "http://jeve-agent:8000"
   # Swagger UI (#63). https://p2-3.skala-ai.com/api/swagger-ui.html, 교육장 IP만 접속 가능 (ingress whitelist)
   SWAGGER_ENABLED: "true"
+  # 정규화 서버(jeve-jev FastAPI) 내부 주소 (#55). jeve-jev k8s/service.yaml의 Service jeve-jev:8000
+  NORMALIZATION_API_BASE_URL: "http://jeve-jev:8000"
