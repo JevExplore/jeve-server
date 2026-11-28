@@ -8,13 +8,13 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * 목록은 result에 배열을 바로 넣지 말고 DTO로 감싸고, 비어 있으면 []로 보냄
  */
 public record ApiResponse<T>(
-        @Schema(description = "성공 여부", example = "true")
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "성공 여부", example = "true")
         boolean isSuccess,
-        @Schema(description = "COMMON200이면 성공. 실패 code는 Swagger 첫 화면 에러 코드 표", example = "COMMON200")
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "COMMON200이면 성공. 실패 code는 Swagger 첫 화면 에러 코드 표", example = "COMMON200")
         String code,
-        @Schema(description = "사람이 읽는 메시지", example = "성공입니다.")
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "사람이 읽는 메시지", example = "성공입니다.")
         String message,
-        @Schema(description = "응답 데이터. 데이터 없는 성공, 실패면 null", nullable = true)
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "응답 데이터. 데이터 없는 성공, 실패면 null", nullable = true)
         T result
 ) {
 

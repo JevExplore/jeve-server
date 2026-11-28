@@ -61,7 +61,11 @@ class SwaggerConfigTest {
     void OpenAPI_30으로_내서_nullable이_그대로_나온다() throws Exception {
         mockMvc.perform(get("/api/v3/api-docs"))
                 .andExpect(jsonPath("$.openapi").value(org.hamcrest.Matchers.startsWith("3.0")))
-                .andExpect(jsonPath("$.components.schemas.LoginRequest.properties.remember.nullable").value(true));
+                .andExpect(jsonPath("$.components.schemas.LoginRequest.properties.remember.nullable").value(true))
+                // 데이터 없는 응답(로그아웃 등)은 result 키가 늘 있고 null
+                .andExpect(jsonPath("$.components.schemas.ApiResponseVoid.required").value(
+                        org.hamcrest.Matchers.hasItems("isSuccess", "code", "message", "result")))
+                .andExpect(jsonPath("$.components.schemas.ApiResponseVoid.properties.result.nullable").value(true));
     }
 
     @Test
