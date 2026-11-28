@@ -278,8 +278,7 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 
 ## 7. Spring이 화면에 내려줄 때
 
-- 키를 camelCase로 (`person_id` → `personId`, `follow_ups` → `followUps`). 지금은 최상위 키만 바꿔서, 중첩 객체가 생긴 `people`, `evidence`, `context`도 바꾸도록 Spring 쪽 변환을 늘릴 예정
+- 키를 camelCase로 (`person_id` → `personId`, `follow_ups` → `followUps`). 안쪽 객체, 배열 안 객체 키까지 바꿈 (#53). 값은 안 바꿈
 - 되묻기 보기의 `codes`는 빼고 `isNone`만 (기존)
-- 인물 요약, 상세에 RDB 인사 정보를 붙임
-- 사람 노드 `code`(사번)를 Spring이 채움
-- Spring API 경로 (예정): `POST /api/v1/search/questions`, `/answers`(기존), `GET /api/v1/graph/nodes/{id}/neighbors`, `POST /api/v1/graph/query`, `GET /api/v1/people/{personId}?sessionId=&businessCode=`. 두 쿼리 다 선택이고 Spring이 내부 API의 `session_id`, `business_code`로 그대로 넘김
+- 인물 요약, 상세에 RDB 인사 정보를 붙임, 사람 노드 `code`(사번)를 Spring이 채움: RDB(`identity.person`)에 사번, 팀, 등급 칸이 아직 없어서 안 함
+- Spring API 경로 (#53에서 만듦, 에이전트 응답을 키만 바꿔서 넘김): `POST /api/v1/search/questions`, `/answers`(기존), `GET /api/v1/graph/nodes/{id}/neighbors`, `POST /api/v1/graph/query`, `GET /api/v1/people/{personId}?sessionId=&businessCode=`. 두 쿼리 다 선택이고 Spring이 내부 API의 `session_id`, `business_code`로 그대로 넘김
