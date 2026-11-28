@@ -6,9 +6,13 @@ import java.util.Map;
 
 /**
  * 내부 Python 서버(검색 에이전트, 정규화 서버) 응답(snake_case)의 키를 화면용 camelCase로. 안쪽 객체, 배열 안 객체 키까지 바꿈.
- * 값은 안 바꿈 (top_n, PARTICIPATED 같은 값은 그대로). null 값도 그대로 둠
+ * 값은 안 바꿈 (top_n, PARTICIPATED 같은 값은 그대로). null 값도 그대로 둠.
+ * 소문자 snake_case 키(project_name)만 바꿈. 데이터가 키인 객체(정규화 카드 signals의 {"판단 불가": 1.0},
+ * 대문자 코드 키 등)는 그대로 둬서 보기 이름이 바뀌지 않게
  */
 public final class CamelCaseKeys {
+
+    private static final java.util.regex.Pattern SNAKE_KEY = java.util.regex.Pattern.compile("^[a-z][a-z0-9]*(_[a-z0-9]+)+$");
 
     private CamelCaseKeys() {
     }
@@ -17,7 +21,10 @@ public final class CamelCaseKeys {
     public static Object convert(Object value) {
         if (value instanceof Map<?, ?> map) {
             Map<String, Object> converted = new LinkedHashMap<>();
-            map.forEach((key, inner) -> converted.put(toCamel(String.valueOf(key)), convert(inner)));
+            map.forEach((key, inner) -> {
+                String name = String.valueOf(key);
+                converted.put(SNAKE_KEY.matcher(name).matches() ? toCamel(name) : name, convert(inner));
+            });
             return converted;
         }
         if (value instanceof List<?> list) {
