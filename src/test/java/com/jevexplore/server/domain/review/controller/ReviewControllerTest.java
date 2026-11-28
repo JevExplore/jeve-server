@@ -1,5 +1,6 @@
 package com.jevexplore.server.domain.review.controller;
 
+import com.jayway.jsonpath.JsonPath;
 import com.jevexplore.server.domain.auth.entity.AppUser;
 import com.jevexplore.server.domain.auth.entity.UserRole;
 import com.jevexplore.server.domain.auth.repository.AppUserRepository;
@@ -22,6 +23,8 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -182,8 +185,10 @@ class ReviewControllerTest {
                 .doesNotContain("someone-else")
                 .contains("\"decision_revision\":3")
                 .contains("\"project_id\":\"P0505\"")
-                .contains("\"register_alias\":true")
-                .contains("\"aliases\":[{\"text\":\"SKB 고객센터\",\"item_id\":\"i-1\"}]");
+                .contains("\"register_alias\":true");
+        // 필드 순서에 기대지 않게 파싱해서 봄
+        List<Map<String, Object>> aliases = JsonPath.read(server.lastBody, "$.aliases");
+        assertThat(aliases).containsExactly(Map.of("text", "SKB 고객센터", "item_id", "i-1"));
     }
 
     @Test
