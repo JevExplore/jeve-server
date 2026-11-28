@@ -54,6 +54,7 @@ class AuthRefreshTest {
 
     @BeforeEach
     void setUp() {
+        redisTemplate.delete(redisTemplate.keys("auth:login-attempt:*"));
         user = appUserRepository.save(
                 AppUser.create(LOGIN_ID, passwordEncoder.encode(PASSWORD), "재발급 테스트", UserRole.USER));
     }
