@@ -61,9 +61,11 @@ jobs:
         id: ecr
       - name: Build & push linux/amd64 image to ECR
         run: |
-          # 이미지 태그도 실제로 받은 커밋으로
+          # 이미지 태그도 실제로 받은 커밋으로. 두 실행이 같은 최신 커밋을 받아도 태그가 겹치지 않게 실행 번호를 붙임
+          # (같은 태그를 다시 푸시하면 Deployment 이미지가 안 바뀌어 롤아웃이 안 되거나, 태그 불변이면 푸시가 실패)
           GIT_SHA=$(git rev-parse HEAD)
-          IMAGE="${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPO }}:${{ env.SERVICE_NAME }}-${GIT_SHA}"
+          TAG_SUFFIX="${GIT_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          IMAGE="${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPO }}:${{ env.SERVICE_NAME }}-${TAG_SUFFIX}"
           docker build --platform linux/amd64 -t "$IMAGE" .
           docker push "$IMAGE"
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
