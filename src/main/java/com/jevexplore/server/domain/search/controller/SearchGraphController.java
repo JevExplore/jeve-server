@@ -2,6 +2,7 @@ package com.jevexplore.server.domain.search.controller;
 
 import com.jevexplore.server.domain.search.dto.GraphQueryRequest;
 import com.jevexplore.server.domain.search.service.SearchGraphService;
+import com.jevexplore.server.domain.search.support.SearchIds;
 import com.jevexplore.server.global.response.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -29,9 +30,6 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class SearchGraphController {
 
-    /** 노드 id, 사람 id, 사업 코드: 영문, 숫자, '_', '-' (예: V0067, P0768, B0012) */
-    private static final String ID = "^[A-Za-z0-9_-]{1,40}$";
-
     private final SearchGraphService searchGraphService;
 
     @Operation(summary = "노드 이웃",
@@ -39,7 +37,7 @@ public class SearchGraphController {
                     + "실패: 400 COMMON400, 404 SEARCH4042(그래프에 없는 노드), 502 SEARCH5021")
     @GetMapping("/graph/nodes/{nodeId}/neighbors")
     public ApiResponse<Map<String, Object>> neighbors(
-            @PathVariable @Pattern(regexp = ID) String nodeId,
+            @PathVariable @Pattern(regexp = SearchIds.PATTERN) String nodeId,
             @RequestParam(defaultValue = "50") @Min(1) @Max(200) int limit,
             Authentication authentication) {
         return ApiResponse.onSuccess(searchGraphService.neighbors(authentication.getName(), nodeId, limit));
@@ -60,9 +58,9 @@ public class SearchGraphController {
                     + "404 SEARCH4041(없거나 남의 세션), 502 SEARCH5021")
     @GetMapping("/people/{personId}")
     public ApiResponse<Map<String, Object>> personProjects(
-            @PathVariable @Pattern(regexp = ID) String personId,
+            @PathVariable @Pattern(regexp = SearchIds.PATTERN) String personId,
             @RequestParam(required = false) @Size(max = 100) String sessionId,
-            @RequestParam(required = false) @Pattern(regexp = ID) String businessCode,
+            @RequestParam(required = false) @Pattern(regexp = SearchIds.PATTERN) String businessCode,
             Authentication authentication) {
         return ApiResponse.onSuccess(
                 searchGraphService.personProjects(authentication.getName(), personId, sessionId, businessCode));

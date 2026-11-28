@@ -1,7 +1,9 @@
 package com.jevexplore.server.domain.search.dto;
 
 import jakarta.validation.constraints.NotBlank;
+import com.jevexplore.server.domain.search.support.SearchIds;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 import java.util.List;
@@ -13,8 +15,8 @@ import java.util.List;
 public record GraphQueryRequest(
         @NotBlank @Size(max = 100) String sessionId,
         @NotBlank @Size(max = 500) String question,
-        @NotNull @Size(max = 500) List<@NotBlank @Size(max = 20) String> resultPeople,
-        @Size(max = 500) List<@NotBlank @Size(max = 20) String> excluded
+        @NotNull @Size(max = 500) List<@NotNull @Pattern(regexp = SearchIds.PATTERN) String> resultPeople,
+        @Size(max = 500) List<@NotNull @Pattern(regexp = SearchIds.PATTERN) String> excluded
 ) {
 
     public List<String> excludedOrEmpty() {

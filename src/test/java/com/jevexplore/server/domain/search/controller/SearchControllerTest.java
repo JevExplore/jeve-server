@@ -350,6 +350,34 @@ class SearchControllerTest {
     }
 
     @Test
+    void 세션_id에_중괄호가_있어도_그대로_넘긴다() throws Exception {
+        agent.respond(200, "{\"person_id\": \"V0067\", \"history\": []}");
+        mockMvc.perform(get("/api/v1/people/V0067").param("sessionId", "s-{1}")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+        assertThat(java.net.URLDecoder.decode(agent.lastQuery(), java.nio.charset.StandardCharsets.UTF_8))
+                .contains("session_id=s-{1}");
+    }
+
+    @Test
+    void 에이전트가_본문_없이_502를_주면_SEARCH5021() throws Exception {
+        agent.respond(502, "");
+        mockMvc.perform(get("/api/v1/graph/nodes/V0067/neighbors").header("Authorization", "Bearer " + token))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.code").value("SEARCH5021"));
+    }
+
+    @Test
+    void 다시_묻기의_사람_id도_같은_형식만_받는다() throws Exception {
+        mockMvc.perform(post("/api/v1/graph/query")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"sessionId\": \"s-1\", \"question\": \"q\", \"resultPeople\": [\"V/1\"]}"))
+                .andExpect(status().isBadRequest());
+        assertThat(agent.lastPath()).isNull();
+    }
+
+    @Test
     void 그래프에서_다시_묻기_입력이_비면_400() throws Exception {
         mockMvc.perform(post("/api/v1/graph/query")
                         .header("Authorization", "Bearer " + token)
