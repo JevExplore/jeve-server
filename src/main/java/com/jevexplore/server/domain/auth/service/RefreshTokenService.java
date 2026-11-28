@@ -34,12 +34,13 @@ public class RefreshTokenService {
     private final RefreshTokenRepository refreshTokenRepository;
     private final JwtProperties jwtProperties;
 
-    /** authTime: 이 토큰 줄기가 시작된 로그인 시각. 로그인은 비밀번호 확인 전 시각, 재발급은 쓴 토큰 값 그대로 */
-    public String issue(UUID userId, boolean remember, long authTime) {
+    /** refreshVersion: 로그인은 비밀번호를 확인한 계정 행의 값, 재발급은 쓴 토큰 값 그대로 */
+    public String issue(UUID userId, boolean remember, long refreshVersion) {
         byte[] bytes = new byte[TOKEN_BYTES];
         RANDOM.nextBytes(bytes);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-        refreshTokenRepository.save(hash(token), userId, remember, authTime, jwtProperties.refreshTokenValidity());
+        refreshTokenRepository.save(hash(token), userId, remember, refreshVersion,
+                jwtProperties.refreshTokenValidity());
         return token;
     }
 
@@ -56,12 +57,6 @@ public class RefreshTokenService {
         if (owner.isPresent()) {
             refreshTokenRepository.markUsed(tokenHash, owner.get().userId(), jwtProperties.refreshTokenValidity(),
                     REUSE_GRACE);
-            // 관리자가 전부 폐기한 계정이면, 그 전에 시작한 로그인, 재발급이 늦게 저장한 토큰은 거절.
-            // 폐기 기록이 없으면(0) 비교 안 함. 시각 키가 없는 예전 토큰(authTime 0)도 그대로 통과
-            long revokedAt = refreshTokenRepository.revokedAt(owner.get().userId());
-            if (revokedAt > 0 && owner.get().authTime() <= revokedAt) {
-                return Optional.empty();
-            }
             return owner;
         }
         refreshTokenRepository.findUsedTokenOwner(tokenHash)
@@ -73,10 +68,11 @@ public class RefreshTokenService {
         return Optional.empty();
     }
 
-    /** 그 계정의 refresh token 전부 폐기 (계정을 막거나 비밀번호를 바꿨을 때) */
+    /**
+     * 그 계정의 refresh token을 Redis에서 지움 (계정을 막거나 비밀번호를 바꿨을 때).
+     * 정리용. 못 쓰게 막는 건 DB refresh_version이 함 (지우다 실패해도 버전이 달라서 재발급 안 됨)
+     */
     public void revokeAll(UUID userId) {
-        // 표시를 먼저. 지우는 사이 저장된 토큰도 표시에 걸림
-        refreshTokenRepository.markRevoked(userId, System.currentTimeMillis(), jwtProperties.refreshTokenValidity());
         refreshTokenRepository.deleteAllByUserId(userId);
     }
 

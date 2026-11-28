@@ -78,6 +78,7 @@ public class AdminUserService {
                 throw new ApiException(ErrorStatus.ACCOUNT_LAST_ADMIN);
             }
             user.deactivate();
+            user.invalidateRefreshTokens();
             revokeTokensAfterCommit(userId);
         }
         log.info("계정 {} actor={} userId={}", active ? "활성화" : "비활성화", actorId, userId);
@@ -91,13 +92,14 @@ public class AdminUserService {
         String passwordHash = encode(password);
         AppUser user = lock(userId);
         user.changePasswordHash(passwordHash);
+        user.invalidateRefreshTokens();
         revokeTokensAfterCommit(userId);
         log.info("비밀번호 초기화 actor={} userId={}", actorId, userId);
     }
 
     /**
-     * 토큰 폐기는 DB 커밋 뒤에. 커밋 전에 폐기 시각을 남기면, 그 사이 시작한 로그인이 예전 비밀번호(아직 커밋 전)로
-     * 통과하면서 폐기 시각보다 늦은 로그인 시각을 받아 살아남음. 커밋 뒤면 그 전에 시작한 로그인은 다 폐기 시각보다 앞섬
+     * Redis 토큰 정리는 DB 커밋 뒤에 (롤백되면 안 지움). 못 쓰게 막는 건 같은 트랜잭션의 refresh_version +1이라
+     * 여기서 실패해도 남은 토큰은 재발급 때 버전이 달라서 거절됨
      */
     private void revokeTokensAfterCommit(UUID userId) {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
@@ -106,8 +108,8 @@ public class AdminUserService {
                 try {
                     refreshTokenService.revokeAll(userId);
                 } catch (RuntimeException e) {
-                    // DB는 이미 바뀜. 막은 계정은 재발급 때 DB 활성 여부로 막히지만 비밀번호 초기화는 예전 세션이 남음
-                    log.error("refresh token 전부 폐기 실패 userId={}. 다시 초기화하거나 막았다 열어야 함", userId, e);
+                    // 버전으로 이미 막혀 있어서 남은 키는 TTL로 사라짐
+                    log.warn("refresh token 정리 실패 userId={}. 버전이 바뀌어 재발급은 안 됨", userId, e);
                 }
             }
         });
