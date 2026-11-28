@@ -5,6 +5,7 @@ import com.jevexplore.server.global.support.CamelCaseKeys;
 
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * 에이전트 응답을 화면용 camelCase로 바꾼 것. status에 해당하는 칸만 내려감
@@ -13,6 +14,7 @@ import java.util.Map;
  * - ask: sessionId, questions
  * shape, rows, context, people, evidence는 모양이 바뀔 수 있어서 값은 그대로 두고 키 이름만 안쪽까지 바꿈
  * (person_id → personId). top_n, days 같은 값은 안 바꿈
+ * historyId: 이 질문이 남은 질문 기록 (ready, ask일 때). 결과 화면 주소와 이어 묻기에 씀. end면 기록 안 남아서 없음
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record SearchResponse(
@@ -27,8 +29,14 @@ public record SearchResponse(
         Map<String, Object> context,
         List<Map<String, Object>> people,
         Map<String, Object> evidence,
-        List<String> followUps
+        List<String> followUps,
+        UUID historyId
 ) {
+
+    public SearchResponse withHistoryId(UUID id) {
+        return new SearchResponse(status, sessionId, notes, guide, shape, total, rows, questions, context, people,
+                evidence, followUps, id);
+    }
 
     public record Question(String questionId, String text, boolean multi, List<Option> options) {
     }
@@ -50,7 +58,8 @@ public record SearchResponse(
                 CamelCaseKeys.convertMap(agent.context()),
                 CamelCaseKeys.convertList(agent.people()),
                 CamelCaseKeys.convertMap(agent.evidence()),
-                agent.followUps());
+                agent.followUps(),
+                null);
     }
 
     private static Question toQuestion(AgentSearchResponse.Question question) {

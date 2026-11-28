@@ -3,6 +3,8 @@ package com.jevexplore.server.domain.search.controller;
 import com.jevexplore.server.domain.auth.entity.AppUser;
 import com.jevexplore.server.domain.auth.entity.UserRole;
 import com.jevexplore.server.domain.auth.repository.AppUserRepository;
+import com.jevexplore.server.domain.search.repository.QuestionHistoryRepository;
+import com.jevexplore.server.domain.search.repository.QuestionHistoryRepository.QuestionHistoryRow;
 import com.jevexplore.server.global.security.JwtProvider;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterAll;
@@ -24,6 +26,8 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.nullValue;
@@ -62,12 +66,15 @@ class SearchControllerTest {
     @Autowired
     private JwtProvider jwtProvider;
 
+    @Autowired
+    private QuestionHistoryRepository questionHistoryRepository;
+
     private AppUser user;
     private String token;
 
     @BeforeEach
     void setUp() {
-        user = appUserRepository.save(AppUser.create("search-test-user", "unused-hash", "검색 테스트", UserRole.USER));
+        user = appUserRepository.saveAndFlush(AppUser.create("search-test-user", "unused-hash", "검색 테스트", UserRole.USER));
         token = jwtProvider.createAccessToken(user.getUserId(), "USER", user.getRefreshVersion());
         agent.reset();
     }
@@ -441,6 +448,102 @@ class SearchControllerTest {
         mockMvc.perform(get("/api/v1/people/V0067?sessionId=&businessCode=").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk());
         assertThat(agent.lastQuery()).doesNotContain("session_id").doesNotContain("business_code");
+    }
+
+    // ---- 질문 기록 (#81) ----
+
+    @Test
+    void ready면_새_질문_기록을_남기고_historyId와_결과_인원을_준다() throws Exception {
+        agent.respond(200, """
+                {"status": "ready", "session_id": "s-1", "notes": [], "shape": {"type": "list"}, "total": 3, "rows": []}
+                """);
+
+        String body = askQuestion("""
+                {"question": "SOFA 사업 AWS 경험자", "previousSessionId": null}
+                """)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.historyId").isNotEmpty())
+                .andReturn().getResponse().getContentAsString();
+
+        List<QuestionHistoryRow> rows = questionHistoryRepository.findVisible(user.getUserId(), 10);
+        assertThat(rows).hasSize(1);
+        assertThat(body).contains(rows.get(0).historyId().toString());
+        assertThat(rows.get(0).question()).isEqualTo("SOFA 사업 AWS 경험자");
+        assertThat(rows.get(0).resultCount()).isEqualTo(3);
+        assertThat(rows.get(0).lastStep()).isEqualTo(1);
+    }
+
+    @Test
+    void historyId를_주면_새_기록_대신_그_기록에_이어_붙인다() throws Exception {
+        UUID historyId = questionHistoryRepository.create(user.getUserId(), "처음 질문", 5);
+        agent.respond(200, """
+                {"status": "ready", "session_id": "s-2", "notes": [], "shape": {"type": "list"}, "total": 2, "rows": []}
+                """);
+
+        askQuestion("""
+                {"question": "이 중 PM", "previousSessionId": "s-1", "historyId": "%s"}
+                """.formatted(historyId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.historyId").value(historyId.toString()));
+
+        List<QuestionHistoryRow> rows = questionHistoryRepository.findVisible(user.getUserId(), 10);
+        assertThat(rows).hasSize(1);
+        assertThat(rows.get(0).question()).isEqualTo("처음 질문");
+        assertThat(rows.get(0).lastStep()).isEqualTo(2);
+        assertThat(rows.get(0).resultCount()).isEqualTo(2);
+    }
+
+    @Test
+    void end면_질문_기록을_안_남긴다() throws Exception {
+        agent.respond(200, """
+                {"status": "end", "guide": "인재 검색과 관계없는 질문이에요."}
+                """);
+
+        askQuestion("""
+                {"question": "오늘 날씨", "previousSessionId": null}
+                """)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.historyId").doesNotExist());
+        assertThat(questionHistoryRepository.findVisible(user.getUserId(), 10)).isEmpty();
+    }
+
+    @Test
+    void 남의_historyId로_이어_물으면_에이전트를_부르지_않고_404() throws Exception {
+        AppUser other = appUserRepository.saveAndFlush(AppUser.create("search-other-user", "unused-hash", "다른 사람", UserRole.USER));
+        UUID othersHistory = questionHistoryRepository.create(other.getUserId(), "남의 질문", null);
+
+        askQuestion("""
+                {"question": "이 중 PM", "previousSessionId": "s-1", "historyId": "%s"}
+                """.formatted(othersHistory))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("SEARCH4043"));
+        assertThat(agent.lastPath()).isNull();
+    }
+
+    @Test
+    void ask에서_받은_historyId로_답하면_결과_인원을_남긴다() throws Exception {
+        agent.respond(200, """
+                {"status": "ask", "session_id": "s-ask",
+                 "questions": [{"id": "q1", "text": "어느 고객사?", "multi": false,
+                                "options": [{"label": "SK하이닉스", "codes": ["C0001"]}]}]}
+                """);
+        String historyId = com.jayway.jsonpath.JsonPath.read(askQuestion("""
+                {"question": "하이닉스 사람", "previousSessionId": null}
+                """).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.result.historyId");
+        assertThat(questionHistoryRepository.findVisible(user.getUserId(), 10).get(0).resultCount()).isNull();
+
+        agent.respond(200, """
+                {"status": "ready", "session_id": "s-3", "notes": [], "shape": {"type": "list"}, "total": 7, "rows": []}
+                """);
+        mockMvc.perform(post("/api/v1/search/answers")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"sessionId": "s-ask", "answers": {"q1": [0]}, "historyId": "%s"}
+                                """.formatted(historyId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.historyId").value(historyId));
+        assertThat(questionHistoryRepository.findVisible(user.getUserId(), 10).get(0).resultCount()).isEqualTo(7);
     }
 
     private ResultActions askQuestion(String body) throws Exception {
