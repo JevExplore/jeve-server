@@ -85,8 +85,8 @@ class ReviewControllerTest {
     void setUp() {
         admin = appUserRepository.save(AppUser.create("review-test-admin", "unused", "검토 테스트", UserRole.ADMIN));
         AppUser user = appUserRepository.save(AppUser.create("review-test-user", "unused", "검색 사용자", UserRole.USER));
-        adminToken = jwtProvider.createAccessToken(admin.getUserId(), "ADMIN");
-        userToken = jwtProvider.createAccessToken(user.getUserId(), "USER");
+        adminToken = jwtProvider.createAccessToken(admin.getUserId(), "ADMIN", admin.getRefreshVersion());
+        userToken = jwtProvider.createAccessToken(user.getUserId(), "USER", user.getRefreshVersion());
         server.reset();
     }
 

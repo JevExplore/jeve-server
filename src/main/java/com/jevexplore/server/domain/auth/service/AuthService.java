@@ -93,7 +93,7 @@ public class AuthService {
 
     private LoginResult issueTokens(AppUser user, boolean remember, long refreshVersion) {
         LoginResponse response = new LoginResponse(
-                jwtProvider.createAccessToken(user.getUserId(), user.getUserRole().name()),
+                jwtProvider.createAccessToken(user.getUserId(), user.getUserRole().name(), refreshVersion),
                 jwtProvider.accessTokenValiditySeconds(),
                 user.getUserRole(),
                 user.getDisplayName()

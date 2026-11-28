@@ -68,7 +68,7 @@ class SearchControllerTest {
     @BeforeEach
     void setUp() {
         user = appUserRepository.save(AppUser.create("search-test-user", "unused-hash", "검색 테스트", UserRole.USER));
-        token = jwtProvider.createAccessToken(user.getUserId(), "USER");
+        token = jwtProvider.createAccessToken(user.getUserId(), "USER", user.getRefreshVersion());
         agent.reset();
     }
 
