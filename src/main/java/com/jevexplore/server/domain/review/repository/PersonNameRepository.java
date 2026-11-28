@@ -19,11 +19,14 @@ public class PersonNameRepository {
     private final NamedParameterJdbcTemplate jdbcTemplate;
 
     /**
-     * 이름 조회 전용 템플릿에 짧은 쿼리 제한 시간. 결정은 이미 저장된 뒤라 잠금 등으로 조회가 길어져서
-     * 응답이 끊기면 재시도가 409가 됨. 시간 넘기면 예외 → 호출부가 이름만 null로 줌
+     * 이름 조회 전용 템플릿에 짧은 쿼리 제한 시간 (목록·열기). 잠금 등으로 조회가 길어지면 예외 → 호출부가 이름만 null로 줌
      */
     public PersonNameRepository(DataSource dataSource,
                                 @Value("${app.review.person-name-query-timeout-seconds}") int timeoutSeconds) {
+        // 0이면 JDBC 제한이 풀리고 음수는 의미가 없어서 시작할 때 막음
+        if (timeoutSeconds < 1) {
+            throw new IllegalArgumentException("app.review.person-name-query-timeout-seconds는 1 이상이어야 합니다");
+        }
         JdbcTemplate lookupTemplate = new JdbcTemplate(dataSource);
         lookupTemplate.setQueryTimeout(timeoutSeconds);
         this.jdbcTemplate = new NamedParameterJdbcTemplate(lookupTemplate);
