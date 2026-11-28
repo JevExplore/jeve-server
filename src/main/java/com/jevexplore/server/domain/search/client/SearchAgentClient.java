@@ -16,6 +16,7 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
 import java.net.http.HttpClient;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -68,9 +69,9 @@ public class SearchAgentClient {
     public Map<String, Object> neighbors(String nodeId, int limit, String userId) {
         return call(() -> restClient.get()
                 .uri(uri -> uri.path("/graph/nodes/{nodeId}/neighbors")
-                        .queryParam("user_id", userId)
-                        .queryParam("limit", limit)
-                        .build(nodeId))
+                        .queryParam("user_id", "{userId}")
+                        .queryParam("limit", "{limit}")
+                        .build(Map.of("nodeId", nodeId, "userId", userId, "limit", limit)))
                 .retrieve()
                 .body(MAP));
     }
@@ -91,14 +92,20 @@ public class SearchAgentClient {
                                               String userId) {
         return call(() -> restClient.get()
                 .uri(uri -> {
-                    uri.path("/graph/people/{personId}/projects").queryParam("user_id", userId);
+                    // 값은 전부 URI 변수로 바인딩. 세션 id는 에이전트가 준 불투명한 값이라 '{'가 들어 있어도 템플릿으로 안 읽게
+                    Map<String, Object> variables = new HashMap<>();
+                    variables.put("personId", personId);
+                    variables.put("userId", userId);
+                    uri.path("/graph/people/{personId}/projects").queryParam("user_id", "{userId}");
                     if (StringUtils.hasText(sessionId)) {
-                        uri.queryParam("session_id", sessionId);
+                        uri.queryParam("session_id", "{sessionId}");
+                        variables.put("sessionId", sessionId);
                     }
                     if (StringUtils.hasText(businessCode)) {
-                        uri.queryParam("business_code", businessCode);
+                        uri.queryParam("business_code", "{businessCode}");
+                        variables.put("businessCode", businessCode);
                     }
-                    return uri.build(personId);
+                    return uri.build(variables);
                 })
                 .retrieve()
                 .body(MAP));
@@ -127,6 +134,11 @@ public class SearchAgentClient {
             }
             return body;
         } catch (RestClientResponseException e) {
+            // 앞단 프록시가 본문 없이 502, 504를 준 경우 등. 오류 키가 없으니 외부 호출 실패로
+            if (e.getResponseBodyAsByteArray().length == 0) {
+                log.warn("검색 에이전트 오류 응답 본문 없음 status={}", e.getStatusCode().value());
+                throw new ApiException(ErrorStatus.SEARCH_UPSTREAM_FAILED);
+            }
             throw new ApiException(toErrorStatus(e));
         } catch (ResourceAccessException e) {
             // 연결 실패, 타임아웃. 메시지엔 주소와 원인만 있고 본문은 없음
