@@ -45,11 +45,11 @@ app:
     refresh-token-validity: ${JWT_REFRESH_TOKEN_VALIDITY:P14D}
   auth:
     login-attempt:                                     # window 동안 아이디 + IP마다 max-attempts번, 아이디 하나에 account-max-attempts번까지 (#36)
-      max-attempts: 5
-      account-max-attempts: 20
-      window: 15m
+      max-attempts: ${LOGIN_ATTEMPT_MAX_ATTEMPTS:5}
+      account-max-attempts: ${LOGIN_ATTEMPT_ACCOUNT_MAX_ATTEMPTS:20}
+      window: ${LOGIN_ATTEMPT_WINDOW:15m}
     # 상태 유지 안 하면 refresh 쿠키를 세션 쿠키로 (#36). 세션 토큰 읽기, 폐기가 들어간 버전이 dev 전체 Pod에 배포된 뒤 true로 바꿈
-    session-refresh-cookie: false
+    session-refresh-cookie: ${SESSION_REFRESH_COOKIE:false}
   bootstrap-admin:                                       # 활성 ADMIN이 없을 때만 초기 관리자 1개 생성(#29). 아이디 비면 꺼짐
     login-id: ${BOOTSTRAP_ADMIN_LOGIN_ID:}
     password: ${BOOTSTRAP_ADMIN_PASSWORD:}                # dev는 jeve-server-bootstrap-admin Secret. 12자 이상, 72바이트 이하
