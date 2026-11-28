@@ -9,6 +9,7 @@ import com.jevexplore.server.domain.auth.repository.AppUserRepository;
 import com.jevexplore.server.global.exception.ApiException;
 import com.jevexplore.server.global.exception.ErrorStatus;
 import com.jevexplore.server.global.security.JwtProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -26,16 +27,23 @@ public class AuthService {
     private final JwtProvider jwtProvider;
     private final RefreshTokenService refreshTokenService;
     private final LoginAttemptLimiter loginAttemptLimiter;
+    /**
+     * '로그인 상태 유지' 안 하면 세션 쿠키로 줄지. 꺼져 있으면 remember=false여도 예전처럼 14일 쿠키.
+     * 세션 토큰을 읽고 폐기하는 코드가 모든 Pod에 배포된 뒤에 켬. 먼저 켜면 롤링 배포 중 예전 Pod가 세션 토큰을 못 지움
+     */
+    private final boolean sessionRefreshCookieEnabled;
     /** 없는 아이디일 때도 BCrypt 비교를 한 번 돌리려고 쓰는 해시. 응답 시간으로 아이디 존재 여부가 드러나지 않게 함 */
     private final String dummyPasswordHash;
 
     public AuthService(AppUserRepository appUserRepository, PasswordEncoder passwordEncoder, JwtProvider jwtProvider,
-                       RefreshTokenService refreshTokenService, LoginAttemptLimiter loginAttemptLimiter) {
+                       RefreshTokenService refreshTokenService, LoginAttemptLimiter loginAttemptLimiter,
+                       @Value("${app.auth.session-refresh-cookie:false}") boolean sessionRefreshCookieEnabled) {
         this.appUserRepository = appUserRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtProvider = jwtProvider;
         this.refreshTokenService = refreshTokenService;
         this.loginAttemptLimiter = loginAttemptLimiter;
+        this.sessionRefreshCookieEnabled = sessionRefreshCookieEnabled;
         this.dummyPasswordHash = passwordEncoder.encode("dummy-password-for-timing");
     }
 
@@ -60,7 +68,7 @@ public class AuthService {
                 .orElseThrow(() -> new ApiException(ErrorStatus.LOGIN_FAILED));
 
         loginAttemptLimiter.reset(loginId, clientIp);
-        return issueTokens(user, request.rememberOrDefault());
+        return issueTokens(user, request.rememberOrDefault() || !sessionRefreshCookieEnabled);
     }
 
     /** refresh token은 한 번 쓰면 폐기되고 새로 발급됨. 그 사이 비활성화된 계정이면 401 */

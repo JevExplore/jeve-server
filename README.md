@@ -35,6 +35,7 @@ http://localhost:8080/swagger-ui/index.html
 - `POST /api/v1/auth/login`, 토큰 없이 호출 가능. 성공하면 `result`에 `{accessToken, expiresIn, role, displayName}`, 실패하면 401 `AUTH4001`
 - 로그인 응답에 `refresh_token` 쿠키(HttpOnly)가 같이 내려감. 프론트는 `/api/v1/auth/*` 호출에 `credentials: 'include'` 필요
   - 요청에 `"remember": false`면 세션 쿠키(브라우저 닫으면 사라짐), `true`거나 안 보내면 14일 쿠키. 재발급해도 처음 고른 방식 그대로
+  - 지금은 `app.auth.session-refresh-cookie: false`라 꺼져 있음(전부 14일 쿠키). 세션 토큰 읽기, 폐기가 들어간 버전이 dev에 다 배포된 뒤 켬
 - 같은 아이디 + IP로 15분 안에 5번, IP가 달라도 같은 아이디로 20번 넘게 시도하면 429 `AUTH4291` (비밀번호가 맞아도). 처음 시도부터 15분 지나면 풀리고, 로그인에 성공하면 센 횟수는 지워짐
   - 접속 IP는 dev에서만 `X-Forwarded-For`로 봄(`application-dev.yml`). local은 직접 붙는 주소
   - 로컬에서 막혔으면 `docker exec jeve-redis redis-cli --scan --pattern 'auth:login-attempt:*' | xargs docker exec jeve-redis redis-cli del`

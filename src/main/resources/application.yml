@@ -48,6 +48,8 @@ app:
       max-attempts: 5
       account-max-attempts: 20
       window: 15m
+    # 상태 유지 안 하면 refresh 쿠키를 세션 쿠키로 (#36). 세션 토큰 읽기, 폐기가 들어간 버전이 dev 전체 Pod에 배포된 뒤 true로 바꿈
+    session-refresh-cookie: false
   bootstrap-admin:                                       # 활성 ADMIN이 없을 때만 초기 관리자 1개 생성(#29). 아이디 비면 꺼짐
     login-id: ${BOOTSTRAP_ADMIN_LOGIN_ID:}
     password: ${BOOTSTRAP_ADMIN_PASSWORD:}                # dev는 jeve-server-bootstrap-admin Secret. 12자 이상, 72바이트 이하
