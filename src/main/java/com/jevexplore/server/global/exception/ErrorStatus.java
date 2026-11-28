@@ -22,6 +22,12 @@ public enum ErrorStatus {
     ACCESS_DENIED(HttpStatus.FORBIDDEN, "AUTH4004", "접근 권한이 없습니다."),
     LOGIN_TOO_MANY_ATTEMPTS(HttpStatus.TOO_MANY_REQUESTS, "AUTH4291", "로그인 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요."),
 
+    // 계정 관리 (ADMIN)
+    ACCOUNT_SELF_DEACTIVATION(HttpStatus.BAD_REQUEST, "ACCOUNT4001", "자기 계정은 막을 수 없습니다."),
+    ACCOUNT_NOT_FOUND(HttpStatus.NOT_FOUND, "ACCOUNT4041", "계정을 찾을 수 없습니다."),
+    ACCOUNT_LOGIN_ID_DUPLICATED(HttpStatus.CONFLICT, "ACCOUNT4091", "이미 있는 아이디입니다."),
+    ACCOUNT_LAST_ADMIN(HttpStatus.CONFLICT, "ACCOUNT4092", "마지막 관리자 계정은 막을 수 없습니다."),
+
     // 검색. 검색 에이전트 오류 키를 바꾼 것 (SearchAgentClient)
     SEARCH_INVALID_PREVIOUS(HttpStatus.BAD_REQUEST, "SEARCH4001", "이어서 검색할 수 없습니다. 새 검색으로 다시 보내 주세요."),
     SEARCH_INVALID_ANSWER(HttpStatus.BAD_REQUEST, "SEARCH4002", "답 번호가 올바르지 않습니다."),
