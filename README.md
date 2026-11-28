@@ -85,7 +85,7 @@ curl -X POST localhost:8080/api/v1/admin/users \
 
 ## 질문 기록
 
-질문 보내기(`POST /api/v1/search/questions`)가 ready, ask로 끝나면 자동으로 남아요. 응답의 `historyId`가 그 기록이에요.
+질문 보내기(`POST /api/v1/search/questions`)가 ready, ask로 끝나면 자동으로 남아요. 응답의 `historyId`가 그 기록이에요. 기록 저장이 실패하거나(DB 잠금 등, 쿼리 제한 `SEARCH_HISTORY_QUERY_TIMEOUT_SECONDS` 기본 2초) 되묻기 세션 연결을 못 찾으면 `historyId` 없이 결과만 와요. 그때도 결과는 보여 주세요
 
 - 새 검색(`previousSessionId: null`)이면 새 기록. 이어 물을 때 `previousSessionId`만 보내면 서버가 그 세션의 기록을 찾아 붙여요 (프론트가 기록 ID를 따로 안 보냄)
 - 되묻기 답(`POST /api/v1/search/answers`)도 서버가 `sessionId`로 기록을 찾아서, 결과가 나오면 결과 인원(`resultCount`)을 남겨요

@@ -31,6 +31,9 @@ public record SearchResponse(
         List<Map<String, Object>> people,
         Map<String, Object> evidence,
         List<String> followUps,
+        @io.swagger.v3.oas.annotations.media.Schema(requiredMode = io.swagger.v3.oas.annotations.media.Schema.RequiredMode.NOT_REQUIRED,
+                description = "질문 기록 ID (결과 화면 주소용). end, 기록 저장 실패, 되묻기 세션 연결을 못 찾았을 때는 없음. "
+                        + "없어도 검색 결과는 그대로 보여 주고 주소만 기록 없이 둠")
         UUID historyId
 ) {
 

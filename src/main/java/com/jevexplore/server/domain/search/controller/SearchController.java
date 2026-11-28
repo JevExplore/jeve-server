@@ -25,7 +25,7 @@ public class SearchController {
 
     @Operation(summary = "질문 보내기",
             description = "status가 ready면 검색 결과(shape, total, rows), end면 guide 문구, ask면 되묻기 질문. "
-                    + "ready, ask면 질문 기록이 남고 응답에 historyId가 옴. 새 검색이면 새 기록, previousSessionId로 이어 물으면 서버가 그 세션의 기록에 붙임. "
+                    + "ready, ask면 질문 기록이 남고 응답에 historyId가 옴 (기록 저장이 실패하면 없이 옴). 새 검색이면 새 기록, previousSessionId로 이어 물으면 서버가 그 세션의 기록에 붙임. "
                     + "최대 60초쯤 걸릴 수 있음. "
                     + "실패: 400 SEARCH4001(이어서 검색할 수 없음, previousSessionId를 null로 다시 보냄), "
                     + "502 SEARCH5021(외부 호출 실패, 같은 요청 재시도)")
