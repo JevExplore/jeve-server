@@ -51,13 +51,16 @@ class LatestErdMigrationTest {
 
     @Test
     void rejectsOutboxUnknownStatus() {
-        // V3: dev에만 있던 outbox status CHECK를 빈 DB에도 추가
+        // V3: dev에만 있던 outbox status CHECK를 빈 DB에도 추가. 사람 FK에 막힌 게 아니라 CHECK(23514)에 막혔는지까지 봄
+        seedCareerRow("T9010", "T9010-001");
         assertThatThrownBy(() -> jdbcTemplate.update("""
                 INSERT INTO ops.outbox (aggregate, aggregate_id, event_type, payload, payload_hash, person_id,
                                         publish_revision, status)
-                VALUES ('participation', 'p-1', 'UPSERT', '{}'::jsonb, 'hash', 'V0001', 1, 'done')
+                VALUES ('participation', 'p-1', 'UPSERT', '{}'::jsonb, 'hash', 'T9010', 1, 'done')
                 """))
-                .isInstanceOf(DataIntegrityViolationException.class);
+                .rootCause()
+                .isInstanceOfSatisfying(java.sql.SQLException.class,
+                        ex -> assertThat(ex.getSQLState()).isEqualTo("23514"));
     }
 
     @Test
@@ -69,7 +72,9 @@ class LatestErdMigrationTest {
                 """;
         jdbcTemplate.update(insert, UUID.randomUUID());
         assertThatThrownBy(() -> jdbcTemplate.update(insert, UUID.randomUUID()))
-                .isInstanceOf(DataIntegrityViolationException.class);
+                .rootCause()
+                .isInstanceOfSatisfying(java.sql.SQLException.class,
+                        ex -> assertThat(ex.getSQLState()).isEqualTo("23505"));
     }
 
     @Test
