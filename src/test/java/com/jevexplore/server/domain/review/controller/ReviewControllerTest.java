@@ -25,6 +25,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -117,20 +118,31 @@ class ReviewControllerTest {
 
     @Test
     void 카드마다_사람_이름을_붙이고_없는_사람은_null() throws Exception {
+        // 로컬 DB에 이미 있는 사람과 안 겹치게 실행마다 새 ID (person_id varchar(10))
+        String suffix = UUID.randomUUID().toString().substring(0, 7);
+        String knownId = "TK" + suffix;
+        String missingId = "TM" + suffix;
         jdbcTemplate.update("""
                 INSERT INTO identity.person (person_id, person_name, start_year, ax_start_year)
-                VALUES ('V0067', '김민수', DATE '2010-01-01', DATE '2015-01-01')
-                """);
-        server.respond(200, "[" + CARD + ", " + CARD.replace("V0067", "V0999") + "]");
+                VALUES (?, '테스트 이름', DATE '2010-01-01', DATE '2015-01-01')
+                """, knownId);
+        String knownCard = CARD.replace("V0067", knownId);
+        server.respond(200, "[" + knownCard + ", " + CARD.replace("V0067", missingId) + "]");
 
         mockMvc.perform(get("/api/v1/admin/reviews").header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result.reviews[0].personName").value("김민수"))
-                .andExpect(jsonPath("$.result.reviews[1].personId").value("V0999"))
+                .andExpect(jsonPath("$.result.reviews[0].personName").value("테스트 이름"))
+                .andExpect(jsonPath("$.result.reviews[1].personId").value(missingId))
                 .andExpect(jsonPath("$.result.reviews[1].personName").value(org.hamcrest.Matchers.nullValue()));
 
-        server.respond(200, CARD);
-        open().andExpect(status().isOk()).andExpect(jsonPath("$.result.personName").value("김민수"));
+        server.respond(200, knownCard);
+        open().andExpect(status().isOk()).andExpect(jsonPath("$.result.personName").value("테스트 이름"));
+
+        // 결정 응답에도 이름이 붙음
+        server.respond(200, knownCard);
+        decide("{\"action\": \"approve\", \"decisionRevision\": 3}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.personName").value("테스트 이름"));
     }
 
     @Test
