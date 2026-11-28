@@ -165,6 +165,7 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 |---|---|
 | 노드 `kind` | `person`, `project`, `business`, `client`, `skill` |
 | 노드 `caption` | 카드 둘째 줄. 프로젝트는 기간 `YYYY-MM ~ YYYY-MM`, 나머지는 null 가능 |
+| 노드 `contract_id` | 프로젝트만. 같은 계약으로 묶이는 프로젝트끼리 같은 값, 모르면 null. `criteria: "contract"`로 찾았을 때 어느 계약이 맞았는지 화면에서 구분하는 데 씀 **[확인 필요: 계약 식별자를 그래프에 두는지]** |
 | 관계 `type` | `PARTICIPATED`(사람→프로젝트), `PHASE_OF`(프로젝트→사업), `ORDERED_BY`(사업→고객사), `HAS_SKILL`(사람→기술) |
 | 관계 `role` | `PARTICIPATED`만. 그 프로젝트 역할 |
 | 관계 `id` | `{source}-{type}-{target}`. 같은 두 노드 사이 같은 관계는 하나로 합침 |
