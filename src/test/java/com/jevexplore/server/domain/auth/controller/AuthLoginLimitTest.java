@@ -17,6 +17,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.HexFormat;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -69,6 +72,16 @@ class AuthLoginLimitTest {
     }
 
     @Test
+    void IP를_바꿔_가도_아이디_하나에_20번을_넘으면_429() throws Exception {
+        for (int i = 0; i < 20; i++) {
+            login(LOGIN_ID, "wrong-password", "198.51.100." + i).andExpect(status().isUnauthorized());
+        }
+        login(LOGIN_ID, PASSWORD, "198.51.100.200")
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("AUTH4291"));
+    }
+
+    @Test
     void 막혀도_다른_IP에서는_로그인된다() throws Exception {
         for (int i = 0; i < 6; i++) {
             login(LOGIN_ID, "wrong-password", IP);
@@ -109,10 +122,12 @@ class AuthLoginLimitTest {
     void 시도_횟수_키에는_TTL이_있고_아이디_원문이_없다() throws Exception {
         login(LOGIN_ID, "wrong-password", IP);
         Set<String> keys = redisTemplate.keys("auth:login-attempt:*");
-        assertThat(keys).hasSize(1);
-        String key = keys.iterator().next();
-        assertThat(key).doesNotContain(LOGIN_ID).doesNotContain(IP);
-        assertThat(redisTemplate.getExpire(key)).isBetween(1L, 15 * 60L);
+        // 아이디 + IP, 아이디 두 개
+        assertThat(keys).hasSize(2);
+        for (String key : keys) {
+            assertThat(key).doesNotContain(LOGIN_ID).doesNotContain(IP);
+            assertThat(redisTemplate.getExpire(key)).isBetween(1L, 15 * 60L);
+        }
     }
 
     // ---- 로그인 상태 유지 ----
@@ -150,15 +165,25 @@ class AuthLoginLimitTest {
     }
 
     @Test
-    void 이번_변경_전에_저장된_refresh_token은_상태_유지로_재발급된다() throws Exception {
-        String token = login(LOGIN_ID, PASSWORD, IP, true).andReturn().getResponse().getCookie(COOKIE).getValue();
-        // 예전 형식: 값이 userId만 (지금 상태 유지 토큰과 같은 모양이라 그대로 읽히는지)
-        String key = redisTemplate.keys("auth:refresh:*").stream()
-                .filter(k -> redisTemplate.opsForValue().get(k) != null)
-                .filter(k -> !redisTemplate.opsForValue().get(k).contains(";"))
-                .findFirst().orElseThrow();
-        assertThat(redisTemplate.opsForValue().get(key)).matches("[0-9a-f-]{36}");
+    void 세션_토큰도_값은_userId만이라_예전_버전이_읽을_수_있다() throws Exception {
+        String token = login(LOGIN_ID, PASSWORD, IP, false).andReturn().getResponse().getCookie(COOKIE).getValue();
+        String hash = sha256(token);
+        assertThat(redisTemplate.opsForValue().get("auth:refresh:" + hash)).matches("[0-9a-f-]{36}");
+        assertThat(redisTemplate.hasKey("auth:refresh-session:" + hash)).isTrue();
+    }
+
+    @Test
+    void 표시_키가_없는_예전_토큰은_상태_유지로_재발급된다() throws Exception {
+        String token = login(LOGIN_ID, PASSWORD, IP, false).andReturn().getResponse().getCookie(COOKIE).getValue();
+        redisTemplate.delete("auth:refresh-session:" + sha256(token));
         assertThat(refresh(token).andReturn().getResponse().getCookie(COOKIE).getMaxAge()).isEqualTo(FOURTEEN_DAYS);
+    }
+
+    @Test
+    void 재발급하면_쓴_토큰의_표시_키도_지워진다() throws Exception {
+        String token = login(LOGIN_ID, PASSWORD, IP, false).andReturn().getResponse().getCookie(COOKIE).getValue();
+        refresh(token).andExpect(status().isOk());
+        assertThat(redisTemplate.hasKey("auth:refresh-session:" + sha256(token))).isFalse();
     }
 
     // ---- helpers ----
@@ -176,6 +201,11 @@ class AuthLoginLimitTest {
                 })
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"loginId\": \"%s\", \"password\": \"%s\"%s}".formatted(loginId, password, rememberField)));
+    }
+
+    private String sha256(String value) throws Exception {
+        byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+        return HexFormat.of().formatHex(digest);
     }
 
     private ResultActions refresh(String refreshToken) throws Exception {
