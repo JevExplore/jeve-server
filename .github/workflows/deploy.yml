@@ -5,8 +5,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# 배포 대상(dev의 jeve-server) 기준으로 하나씩. 브랜치별로 잡으면 다른 브랜치 실행이 main 배포와 겹침
 concurrency:
-  group: deploy-server-${{ github.ref }}
+  group: deploy-server-dev
   cancel-in-progress: false
 
 permissions:
@@ -23,6 +24,8 @@ env:
 
 jobs:
   deploy:
+    # workflow_dispatch는 브랜치를 고를 수 있어서 main일 때만 (수동 재배포는 main으로)
+    if: github.ref == 'refs/heads/main'
     runs-on: self-hosted
     steps:
       - uses: actions/checkout@v4
