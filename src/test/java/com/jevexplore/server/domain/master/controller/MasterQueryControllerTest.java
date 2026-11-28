@@ -126,7 +126,8 @@ class MasterQueryControllerTest {
         list("?query=zqm&type=client").andExpect(jsonPath("$.result.entries[0].code").value("CZQ1"));
         list("?query=ZQ마스터 역할").andExpect(jsonPath("$.result.entries[0].code").value("RZQ1"));
         // %, _ 는 글자 그대로 (모든 행에 걸리지 않게)
-        list("?query=%25").andExpect(jsonPath("$.result.total").value(0));
+        mockMvc.perform(get(API).param("query", "%").header("Authorization", "Bearer " + adminToken))
+                .andExpect(jsonPath("$.result.total").value(0));
     }
 
     @Test
@@ -137,6 +138,20 @@ class MasterQueryControllerTest {
                 .andExpect(jsonPath("$.result.size").value(3))
                 .andExpect(jsonPath("$.result.entries.length()").value(3))
                 .andExpect(jsonPath("$.result.entries[0].code").value("SZQ2"));
+    }
+
+    @Test
+    void 별칭_대상은_규칙_종류에_맞는_칸에서_읽는다() throws Exception {
+        // tech 규칙인데 client_id까지 차 있음 → tech_id(SZQ2)로 셈
+        UUID ruleId = jdbc.queryForObject("INSERT INTO dictionary.rule DEFAULT VALUES RETURNING rule_id", UUID.class);
+        jdbc.update("""
+                INSERT INTO dictionary.rule_version (rule_id, revision, entity_type, alias_key, client_id, tech_id, origin, status)
+                VALUES (?, 1, 'tech', 'zq cloud', 'CZQ1', 'SZQ2', 'baseline', 'active')
+                """, ruleId);
+        list("?type=tech&query=" + KEY)
+                .andExpect(jsonPath("$.result.entries[1].code").value("SZQ2"))
+                .andExpect(jsonPath("$.result.entries[1].aliasCount").value(1));
+        list("?type=client&query=" + KEY).andExpect(jsonPath("$.result.entries[0].aliasCount").value(1));
     }
 
     @Test
@@ -162,6 +177,8 @@ class MasterQueryControllerTest {
         list("?size=0").andExpect(status().isBadRequest());
         list("?size=201").andExpect(status().isBadRequest());
         list("?page=-1").andExpect(status().isBadRequest());
+        mockMvc.perform(get(API).param("query", "a\u0000b").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

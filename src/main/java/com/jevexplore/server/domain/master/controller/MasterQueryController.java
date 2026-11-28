@@ -43,6 +43,10 @@ public class MasterQueryController {
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @Parameter(description = "1~200", example = "50")
             @RequestParam(defaultValue = "50") @Min(1) @Max(200) int size) {
+        // PostgreSQL text는 NUL(U+0000)을 못 받아서 500이 되니 400으로
+        if (query != null && query.indexOf('\0') >= 0) {
+            throw new ApiException(ErrorStatus.BAD_REQUEST);
+        }
         MasterType masterType = type == null || type.isBlank() ? null
                 : MasterType.from(type).orElseThrow(() -> new ApiException(ErrorStatus.BAD_REQUEST));
         return ApiResponse.onSuccess(masterQueryService.list(masterType, query, page, size));
