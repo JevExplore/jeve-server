@@ -33,27 +33,35 @@ public class SearchService {
 
     public SearchResponse sendQuestion(String userId, SearchQuestionRequest request) {
         UUID user = UUID.fromString(userId);
+        // 에이전트를 기다리는 동안 TTL이 끝나지 않게 연결은 먼저 읽어 둠. 소유권·숨김은 쓸 때 SQL에서 다시 봄
+        Optional<UUID> previous = sessionHistory.find(request.previousSessionId(), user);
         SearchResponse response = SearchResponse.from(
                 searchAgentClient.sendQuestion(request.question(), request.previousSessionId(), userId));
         if (!READY.equals(response.status()) && !ASK.equals(response.status())) {
             return response;
         }
-        // 이어 묻기면 앞 세션의 기록에 붙임. 모르는 세션(TTL 지남 등)이거나 그 기록을 지웠으면 새 기록
-        Optional<UUID> previous = sessionHistory.find(request.previousSessionId(), user);
-        UUID historyId = questionHistoryService.recordQuestion(user, previous.orElse(null), request.question(),
-                READY.equals(response.status()), resultCount(response));
+        // 이어 묻기면 앞 세션의 기록에 붙임. 모르는 세션(TTL 지남 등)이거나 그 기록을 지웠으면 새 기록.
+        // 기록 저장이 실패해도 검색은 이미 됐으니 결과는 historyId 없이 그대로 줌
+        UUID historyId;
+        try {
+            historyId = questionHistoryService.recordQuestion(user, previous.orElse(null), request.question(),
+                    READY.equals(response.status()), resultCount(response));
+        } catch (DataAccessException e) {
+            log.warn("질문 기록 저장 실패: {}", e.getClass().getSimpleName());
+            return response;
+        }
         remember(response, user, historyId);
         return response.withHistoryId(historyId);
     }
 
     public SearchResponse sendAnswers(String userId, SearchAnswerRequest request) {
         UUID user = UUID.fromString(userId);
+        Optional<UUID> historyId = sessionHistory.find(request.sessionId(), user);
         SearchResponse response = SearchResponse.from(
                 searchAgentClient.sendAnswers(request.sessionId(), request.answers(), userId));
         if (!READY.equals(response.status()) && !ASK.equals(response.status())) {
             return response;
         }
-        Optional<UUID> historyId = sessionHistory.find(request.sessionId(), user);
         if (historyId.isEmpty()) {
             return response;
         }

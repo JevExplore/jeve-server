@@ -14,7 +14,8 @@ import java.util.UUID;
  * - ask: sessionId, questions
  * shape, rows, context, people, evidence는 모양이 바뀔 수 있어서 값은 그대로 두고 키 이름만 안쪽까지 바꿈
  * (person_id → personId). top_n, days 같은 값은 안 바꿈
- * historyId: 이 질문이 남은 질문 기록 (ready, ask일 때). 결과 화면 주소와 이어 묻기에 씀. end면 기록 안 남아서 없음
+ * historyId: 이 질문이 남은 질문 기록 (ready, ask일 때). 결과 화면 주소에 씀 (이어 묻기는 sessionId로).
+ * end면 기록 안 남아서 없음. 기록 저장이 실패했을 때도 없으니 프론트는 없을 때도 결과를 보여 줘야 함
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record SearchResponse(
