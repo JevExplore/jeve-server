@@ -40,7 +40,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** 계정 관리 API (#47). Redis(docker compose)가 떠 있어야 돌아감 */
-@SpringBootTest(properties = {"app.auth.refresh-version-enabled=true", "app.admin.account-management-enabled=true"})
+@SpringBootTest(properties = {"app.auth.refresh-version-enabled=true", "app.admin.account-management-enabled=true",
+        "app.auth.access-version-check-enabled=true"})
 @AutoConfigureMockMvc
 @Transactional
 class AdminUserControllerTest {
@@ -198,6 +199,22 @@ class AdminUserControllerTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("AUTH4003"));
         expectNotUnauthorized(bearer(USER_LOGIN_ID, "reset-password-12"));
+    }
+
+    @Test
+    void 버전이_오른_계정도_새로_로그인해서_재발급한_access_token은_통한다() throws Exception {
+        send(put(API + "/" + user.getUserId() + "/password"), "{\"password\": \"reset-password-12\"}")
+                .andExpect(status().isOk());
+
+        Cookie refreshCookie = login(USER_LOGIN_ID, "reset-password-12")
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getCookie(COOKIE);
+        String body = mockMvc.perform(post("/api/v1/auth/refresh").cookie(refreshCookie))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        // 재발급 경로가 ver를 빼거나 0을 넣으면 여기서 401
+        expectNotUnauthorized("Bearer " + JsonPath.read(body, "$.result.accessToken"));
     }
 
     @Test
