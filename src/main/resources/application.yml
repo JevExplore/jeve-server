@@ -53,7 +53,7 @@ app:
     # refresh_version으로 토큰 폐기 (#47). 켜면 재사용 감지가 Redis 토큰 삭제 대신 버전을 올림.
     # 켜는 순서: 이 코드가 전체 Pod에 배포 → 이걸 true로 배포 → 다 바뀐 뒤 account-management-enabled를 true로 배포.
     # 한 번에 켜면 롤링 배포 중 꺼진 Pod의 Redis 삭제가 비밀번호 초기화 뒤 새 세션까지 지울 수 있음
-    refresh-version-enabled: ${REFRESH_VERSION_ENABLED:false}
+    refresh-version-enabled: ${REFRESH_VERSION_ENABLED:true}
   admin:
     # 계정 관리 API (#47). refresh-version-enabled가 전체 Pod에서 켜진 뒤 true로. 꺼져 있으면 404
     account-management-enabled: ${ADMIN_ACCOUNT_MANAGEMENT_ENABLED:false}

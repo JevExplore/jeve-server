@@ -39,7 +39,7 @@ public class RefreshTokenService {
 
     public RefreshTokenService(RefreshTokenRepository refreshTokenRepository, AppUserRepository appUserRepository,
                                JwtProperties jwtProperties,
-                               @Value("${app.auth.refresh-version-enabled:false}") boolean versionRevocationEnabled) {
+                               @Value("${app.auth.refresh-version-enabled:true}") boolean versionRevocationEnabled) {
         this.refreshTokenRepository = refreshTokenRepository;
         this.appUserRepository = appUserRepository;
         this.jwtProperties = jwtProperties;
