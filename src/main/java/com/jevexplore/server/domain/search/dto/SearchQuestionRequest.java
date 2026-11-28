@@ -11,8 +11,9 @@ import jakarta.validation.constraints.Size;
 public record SearchQuestionRequest(
         @Schema(description = "질문 (500자까지)", example = "SOFA 사업을 함께 한 사람 중 AWS를 써 본 사람")
         @NotBlank @Size(max = 500) String question,
-        @Schema(description = "이어서 물을 때 마지막 ready 응답의 sessionId. 새 검색이면 null (새 질문 기록이 생김)",
-                nullable = true)
+        @Schema(description = "이어서 물을 때 마지막 ready 응답의 sessionId. 새 검색이면 null (새 질문 기록이 생김). "
+                + "기록 ID(historyId)는 보내지 않음. 서버가 이 sessionId로 기록을 찾아 붙임",
+                example = "s-1", nullable = true)
         @Size(max = 100) String previousSessionId
 ) {
 }

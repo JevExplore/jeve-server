@@ -9,7 +9,7 @@ import java.util.UUID;
 /** 질문 기록 한 건 (client questionRecordSchema와 같은 칸) */
 @Schema(description = "질문 기록 한 건")
 public record QuestionHistoryResponse(
-        @Schema(description = "기록 ID. 결과 화면 주소(/search/{id})와 이어 묻기의 historyId로 씀",
+        @Schema(description = "기록 ID. 결과 화면 주소(/search/{id}), 이름 변경·고정·지우기에 씀. 이어 묻기는 이 ID가 아니라 마지막 ready의 sessionId를 previousSessionId로 보냄",
                 example = "6b0f1c2e-3a4d-4c5b-8e9f-0a1b2c3d4e5f")
         UUID id,
         @Schema(description = "사이드바에 보이는 이름. 이름을 안 바꿨으면 처음 질문", example = "SOFA 사업 AWS 경험자")
