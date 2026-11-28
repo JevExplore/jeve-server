@@ -23,7 +23,7 @@ public class PersonNameRepository {
      * 응답이 끊기면 재시도가 409가 됨. 시간 넘기면 예외 → 호출부가 이름만 null로 줌
      */
     public PersonNameRepository(DataSource dataSource,
-                                @Value("${app.review.person-name-query-timeout-seconds:2}") int timeoutSeconds) {
+                                @Value("${app.review.person-name-query-timeout-seconds}") int timeoutSeconds) {
         JdbcTemplate lookupTemplate = new JdbcTemplate(dataSource);
         lookupTemplate.setQueryTimeout(timeoutSeconds);
         this.jdbcTemplate = new NamedParameterJdbcTemplate(lookupTemplate);
