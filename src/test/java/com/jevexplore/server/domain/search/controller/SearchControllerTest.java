@@ -27,6 +27,7 @@ import java.nio.charset.StandardCharsets;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.nullValue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -244,6 +245,204 @@ class SearchControllerTest {
                 .andExpect(jsonPath("$.code").value("AUTH4003"));
     }
 
+    // ---- 명세 확장 (#53, docs/search-agent-api.md) ----
+
+    @Test
+    void ready의_people_evidence_context는_안쪽_키까지_camelCase로_바꾼다() throws Exception {
+        agent.respond(200, """
+                {"status": "ready", "session_id": "s-1", "notes": [], "shape": {"type": "find"}, "total": 1,
+                 "rows": [{"person_id": "V0067", "name": "김민수"}],
+                 "context": {"business": {"code": "B0012", "name": "KEPLA"}, "client": null,
+                             "criteria": "business", "period": {"from": "2022-01", "to": "2026-06"}},
+                 "people": [{"person_id": "V0067", "name": "김민수", "project_count": 30, "colleague_count": 75,
+                             "roles": ["PM"], "phases": ["1차"], "skills": ["Java"], "years": 31}],
+                 "evidence": {"nodes": [{"id": "P0768", "kind": "project", "name": "KEPLA 1차", "code": "P0768",
+                                         "caption": "2022-01 ~ 2022-12", "contract_id": null}],
+                              "edges": [{"id": "V0067-PARTICIPATED-P0768", "type": "PARTICIPATED",
+                                         "source": "V0067", "target": "P0768", "role": "PM"}]},
+                 "follow_ups": ["이 중 PL을 맡은 사람"]}
+                """);
+
+        askQuestion("{\"question\": \"KEPLA 같이 한 사람\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.context.business.code").value("B0012"))
+                .andExpect(jsonPath("$.result.context.client").value(nullValue()))
+                .andExpect(jsonPath("$.result.people[0].personId").value("V0067"))
+                .andExpect(jsonPath("$.result.people[0].projectCount").value(30))
+                .andExpect(jsonPath("$.result.people[0].project_count").doesNotExist())
+                .andExpect(jsonPath("$.result.evidence.nodes[0].contractId").value(nullValue()))
+                .andExpect(jsonPath("$.result.evidence.edges[0].type").value("PARTICIPATED"))
+                .andExpect(jsonPath("$.result.followUps[0]").value("이 중 PL을 맡은 사람"));
+    }
+
+    @Test
+    void 노드_이웃은_user_id와_limit을_쿼리로_넘기고_응답_키를_바꾼다() throws Exception {
+        agent.respond(200, """
+                {"nodes": [{"id": "V0067", "kind": "person", "name": "김민수", "code": null, "caption": null}],
+                 "edges": [], "truncated": false}
+                """);
+
+        mockMvc.perform(get("/api/v1/graph/nodes/V0067/neighbors").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.nodes[0].kind").value("person"))
+                .andExpect(jsonPath("$.result.truncated").value(false));
+
+        assertThat(agent.lastMethod()).isEqualTo("GET");
+        assertThat(agent.lastPath()).isEqualTo("/graph/nodes/V0067/neighbors");
+        assertThat(agent.lastQuery()).contains("user_id=" + user.getUserId()).contains("limit=50");
+        assertThat(agent.lastInternalToken()).isEqualTo(INTERNAL_TOKEN);
+    }
+
+    @Test
+    void 노드_id_형식이나_limit이_틀리면_에이전트를_안_부르고_400() throws Exception {
+        mockMvc.perform(get("/api/v1/graph/nodes/V0067/neighbors").param("limit", "0")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/v1/graph/nodes/V0067/neighbors").param("limit", "201")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isBadRequest());
+        // '.'은 경로로는 통과하고 id 규칙에서만 막힘 (';'는 Security 방화벽이 먼저 막아서 컨트롤러 검증을 못 봄)
+        mockMvc.perform(get("/api/v1/graph/nodes/{id}/neighbors", "V.0067").header("Authorization", "Bearer " + token))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("COMMON400"));
+        assertThat(agent.lastPath()).isNull();
+    }
+
+    @Test
+    void 에이전트_NOT_FOUND는_404_SEARCH4042() throws Exception {
+        agent.respond(404, "{\"error\": \"NOT_FOUND\"}");
+        mockMvc.perform(get("/api/v1/graph/nodes/X9999/neighbors").header("Authorization", "Bearer " + token))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("SEARCH4042"));
+    }
+
+    @Test
+    void 에이전트_응답_본문이_비면_502() throws Exception {
+        agent.respond(200, "");
+        mockMvc.perform(get("/api/v1/graph/nodes/V0067/neighbors").header("Authorization", "Bearer " + token))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.code").value("SEARCH5021"));
+    }
+
+    @Test
+    void 그래프에서_다시_묻기는_snake_case로_보내고_excluded가_없으면_빈_배열() throws Exception {
+        agent.respond(200, """
+                {"scope": "result", "notes": [],
+                 "items": [{"person_id": "V0071", "label": "이성진 — React 보유", "in_result": true}],
+                 "evidence": {"nodes": [], "edges": []}}
+                """);
+
+        mockMvc.perform(post("/api/v1/graph/query")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"sessionId": "s-1", "question": "이 중 React를 써 본 사람", "resultPeople": ["V0067", "V0071"]}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.scope").value("result"))
+                .andExpect(jsonPath("$.result.items[0].personId").value("V0071"))
+                .andExpect(jsonPath("$.result.items[0].inResult").value(true));
+
+        assertThat(agent.lastPath()).isEqualTo("/graph/query");
+        assertThat(agent.lastBody())
+                .contains("\"session_id\":\"s-1\"")
+                .contains("\"result_people\":[\"V0067\",\"V0071\"]")
+                .contains("\"excluded\":[]")
+                .contains("\"user_id\":\"" + user.getUserId() + "\"");
+    }
+
+    @Test
+    void 세션_id에_중괄호가_있어도_그대로_넘긴다() throws Exception {
+        agent.respond(200, "{\"person_id\": \"V0067\", \"history\": []}");
+        mockMvc.perform(get("/api/v1/people/V0067").param("sessionId", "s-{1}")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+        assertThat(agent.lastQuery().split("&")).contains("session_id=s-%7B1%7D");
+
+        // 공백만 있는 세션 id도 그대로 넘김 (에이전트가 없는 세션으로 404)
+        mockMvc.perform(get("/api/v1/people/V0067").param("sessionId", " ")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+        assertThat(agent.lastQuery().split("&")).contains("session_id=%20");
+    }
+
+    @Test
+    void 에이전트가_200에_잘린_JSON을_주면_SEARCH5021() throws Exception {
+        agent.respond(200, "{\"nodes\": [");
+        mockMvc.perform(get("/api/v1/graph/nodes/V0067/neighbors").header("Authorization", "Bearer " + token))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.code").value("SEARCH5021"));
+    }
+
+    @Test
+    void 에이전트가_리다이렉트를_주면_SEARCH5021() throws Exception {
+        agent.respond(307, "{\"nodes\": [], \"edges\": []}");
+        mockMvc.perform(get("/api/v1/graph/nodes/V0067/neighbors").header("Authorization", "Bearer " + token))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.code").value("SEARCH5021"));
+    }
+
+    @Test
+    void 프록시가_502_HTML_페이지를_주면_SEARCH5021() throws Exception {
+        agent.respond(502, "<html><body>502 Bad Gateway</body></html>");
+        mockMvc.perform(get("/api/v1/graph/nodes/V0067/neighbors").header("Authorization", "Bearer " + token))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.code").value("SEARCH5021"));
+    }
+
+    @Test
+    void 에이전트가_본문_없이_502를_주면_SEARCH5021() throws Exception {
+        agent.respond(502, "");
+        mockMvc.perform(get("/api/v1/graph/nodes/V0067/neighbors").header("Authorization", "Bearer " + token))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.code").value("SEARCH5021"));
+    }
+
+    @Test
+    void 다시_묻기의_사람_id도_같은_형식만_받는다() throws Exception {
+        mockMvc.perform(post("/api/v1/graph/query")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"sessionId\": \"s-1\", \"question\": \"q\", \"resultPeople\": [\"V/1\"]}"))
+                .andExpect(status().isBadRequest());
+        assertThat(agent.lastPath()).isNull();
+    }
+
+    @Test
+    void 그래프에서_다시_묻기_입력이_비면_400() throws Exception {
+        mockMvc.perform(post("/api/v1/graph/query")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"sessionId\": \"s-1\", \"question\": \" \", \"resultPeople\": []}"))
+                .andExpect(status().isBadRequest());
+        assertThat(agent.lastPath()).isNull();
+    }
+
+    @Test
+    void 인물_이력은_있는_쿼리만_넘긴다() throws Exception {
+        agent.respond(200, """
+                {"person_id": "V0067", "clients": [], "skills": [], "reason": null,
+                 "business_projects": [], "history": [{"code": "P0768", "source_name": "22년 KEPLA 1차"}]}
+                """);
+
+        mockMvc.perform(get("/api/v1/people/V0067").param("sessionId", "s-1").param("businessCode", "B0012")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.businessProjects").isArray())
+                .andExpect(jsonPath("$.result.history[0].sourceName").value("22년 KEPLA 1차"));
+        assertThat(agent.lastPath()).isEqualTo("/graph/people/V0067/projects");
+        assertThat(agent.lastQuery()).contains("session_id=s-1").contains("business_code=B0012");
+
+        mockMvc.perform(get("/api/v1/people/V0067").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+        assertThat(agent.lastQuery()).doesNotContain("session_id").doesNotContain("business_code");
+
+        // 명세 7절처럼 빈 값으로 보내도 안 보낸 것과 같음
+        mockMvc.perform(get("/api/v1/people/V0067?sessionId=&businessCode=").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+        assertThat(agent.lastQuery()).doesNotContain("session_id").doesNotContain("business_code");
+    }
+
     private ResultActions askQuestion(String body) throws Exception {
         return mockMvc.perform(post("/api/v1/search/questions")
                 .header("Authorization", "Bearer " + token)
@@ -259,6 +458,8 @@ class SearchControllerTest {
         private volatile String responseBody;
         private volatile long delayMillis;
         private volatile String lastPath;
+        private volatile String lastQuery;
+        private volatile String lastMethod;
         private volatile String lastBody;
         private volatile String lastInternalToken;
 
@@ -272,6 +473,9 @@ class SearchControllerTest {
                 FakeAgent agent = new FakeAgent(server);
                 server.createContext("/", exchange -> {
                     agent.lastPath = exchange.getRequestURI().getPath();
+                    // 인코딩된 그대로 (이중 인코딩을 잡으려고)
+                    agent.lastQuery = exchange.getRequestURI().getRawQuery();
+                    agent.lastMethod = exchange.getRequestMethod();
                     agent.lastInternalToken = exchange.getRequestHeaders().getFirst("X-Internal-Token");
                     agent.lastBody = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
                     sleep(agent.delayMillis);
@@ -300,6 +504,8 @@ class SearchControllerTest {
         void reset() {
             respond(200, "{}");
             lastPath = null;
+            lastQuery = null;
+            lastMethod = null;
             lastBody = null;
             lastInternalToken = null;
         }
@@ -320,6 +526,14 @@ class SearchControllerTest {
 
         String lastBody() {
             return lastBody;
+        }
+
+        String lastQuery() {
+            return lastQuery;
+        }
+
+        String lastMethod() {
+            return lastMethod;
         }
 
         String lastInternalToken() {

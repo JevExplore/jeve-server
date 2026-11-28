@@ -7,7 +7,7 @@ import java.util.Map;
 
 /**
  * 검색 에이전트 원본 응답(snake_case). status마다 오는 칸이 다름
- * - ready: session_id, notes, shape, total, rows
+ * - ready: session_id, notes, shape, total, rows, context, people, evidence, follow_ups (docs/search-agent-api.md 2절)
  * - end: guide
  * - ask: session_id, questions
  * rows는 shape.type마다 칸이 달라서 Map으로 받음
@@ -20,7 +20,11 @@ public record AgentSearchResponse(
         Map<String, Object> shape,
         Long total,
         List<Map<String, Object>> rows,
-        List<Question> questions
+        List<Question> questions,
+        Map<String, Object> context,
+        List<Map<String, Object>> people,
+        Map<String, Object> evidence,
+        @JsonProperty("follow_ups") List<String> followUps
 ) {
 
     public record Question(String id, String text, boolean multi, List<Option> options) {

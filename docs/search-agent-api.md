@@ -34,7 +34,7 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 
 | 노드 | `id` | `code` |
 |---|---|---|
-| 사람 | `person_id` 그대로 (예: `V0067`) | null. 사번은 Spring이 `person_id`로 RDB에서 찾아 채움 |
+| 사람 | `person_id` 그대로 (예: `V0067`) | null. 사번은 나중에 Spring이 RDB에서 채울 예정 (지금 화면 응답도 null, 7절) |
 | 프로젝트 | 프로젝트 코드 (예: `P0505`) | 같음 |
 | 사업 | 사업 코드 (예: `B0012`) | 같음 |
 | 고객사 | 고객사 코드 (예: `C0002`) | 같음 |
@@ -98,7 +98,7 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 
 #### 2-1. `shape`별 `rows`
 
-`shape`는 `condition_block_format.md` 5절 `answer_shape` 그대로. 행 칸은 최상위 한 단계만 (Spring이 최상위 키만 camelCase로 바꿈).
+`shape`는 `condition_block_format.md` 5절 `answer_shape` 그대로. 행은 평면 객체로 줌. Spring은 안쪽 객체, 배열 안 객체 키까지 camelCase로 바꿈 (#53).
 
 | `shape.type` | `shape` 추가 칸 | `rows` 한 줄 | 정렬 |
 |---|---|---|---|
@@ -137,7 +137,7 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 | `project_count` | 전체 참여 프로젝트 수 |
 | `colleague_count` | 같은 프로젝트에 참여한 서로 다른 사람 수 |
 
-- 등급(Master 등), 전문가 여부, 팀 같은 인사 정보는 에이전트가 안 줌. Spring이 RDB에서 붙임
+- 등급(Master 등), 전문가 여부, 팀 같은 인사 정보는 에이전트가 안 줌. 나중에 Spring이 RDB에서 붙일 예정이고 지금 화면 응답에는 없음 (7절)
 
 #### 2-3. `evidence` 근거 서브그래프
 
@@ -273,13 +273,12 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 | `period` | 기간을 모르는 이력은 null (예: "0년 6개월"만 적힌 이력) |
 | `source_name` | 정규화 전 원천 이력의 프로젝트명 그대로 |
 
-- 사번, 팀, 직무, 등급, 입사일, 입사 구분, 자격증은 에이전트가 안 줌. Spring이 RDB에서 붙여서 화면에 내려줌
+- 사번, 팀, 직무, 등급, 입사일, 입사 구분, 자격증은 에이전트가 안 줌. 나중에 Spring이 RDB에서 붙일 예정이고 지금 화면 응답에는 없음 (7절)
 - 없는 사람이면 404 `NOT_FOUND`
 
 ## 7. Spring이 화면에 내려줄 때
 
-- 키를 camelCase로 (`person_id` → `personId`, `follow_ups` → `followUps`). 지금은 최상위 키만 바꿔서, 중첩 객체가 생긴 `people`, `evidence`, `context`도 바꾸도록 Spring 쪽 변환을 늘릴 예정
+- 키를 camelCase로 (`person_id` → `personId`, `follow_ups` → `followUps`). 안쪽 객체, 배열 안 객체 키까지 바꿈 (#53). 값은 안 바꿈
 - 되묻기 보기의 `codes`는 빼고 `isNone`만 (기존)
-- 인물 요약, 상세에 RDB 인사 정보를 붙임
-- 사람 노드 `code`(사번)를 Spring이 채움
-- Spring API 경로 (예정): `POST /api/v1/search/questions`, `/answers`(기존), `GET /api/v1/graph/nodes/{id}/neighbors`, `POST /api/v1/graph/query`, `GET /api/v1/people/{personId}?sessionId=&businessCode=`. 두 쿼리 다 선택이고 Spring이 내부 API의 `session_id`, `business_code`로 그대로 넘김
+- 인물 요약, 상세에 RDB 인사 정보를 붙임, 사람 노드 `code`(사번)를 Spring이 채움: RDB(`identity.person`)에 사번, 팀, 등급 칸이 아직 없어서 안 함
+- Spring API 경로 (#53에서 만듦, 에이전트 응답을 키만 바꿔서 넘김): `POST /api/v1/search/questions`, `/answers`(기존), `GET /api/v1/graph/nodes/{id}/neighbors`, `POST /api/v1/graph/query`, `GET /api/v1/people/{personId}?sessionId=&businessCode=`. 두 쿼리 다 선택이고 Spring이 내부 API의 `session_id`, `business_code`로 그대로 넘김

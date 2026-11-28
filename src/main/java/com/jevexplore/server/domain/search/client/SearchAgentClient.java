@@ -6,15 +6,18 @@ import com.jevexplore.server.global.exception.ApiException;
 import com.jevexplore.server.global.exception.ErrorStatus;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
 import java.net.http.HttpClient;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -28,6 +31,8 @@ import java.util.Map;
 public class SearchAgentClient {
 
     private static final String INTERNAL_TOKEN_HEADER = "X-Internal-Token";
+    private static final ParameterizedTypeReference<Map<String, Object>> MAP = new ParameterizedTypeReference<>() {
+    };
 
     private final RestClient restClient;
     private final boolean configured;
@@ -42,7 +47,12 @@ public class SearchAgentClient {
         requestFactory.setReadTimeout(properties.readTimeout());
 
         this.configured = StringUtils.hasText(properties.baseUrl());
-        RestClient.Builder builder = RestClient.builder().requestFactory(requestFactory);
+        RestClient.Builder builder = RestClient.builder()
+                .requestFactory(requestFactory)
+                // 리다이렉트는 안 따라감. 3xx 본문을 정상 결과로 읽지 않게 외부 호출 실패로
+                .defaultStatusHandler(status -> status.is3xxRedirection(), (request, response) -> {
+                    throw new ApiException(ErrorStatus.SEARCH_UPSTREAM_FAILED);
+                });
         if (configured) {
             builder.baseUrl(properties.baseUrl());
         }
@@ -61,23 +71,89 @@ public class SearchAgentClient {
         return post("/search/answers", new AnswerRequest(sessionId, answers, userId));
     }
 
+    /** 노드 이웃 (명세 4절). 그래프에 없는 노드면 SEARCH4042 */
+    public Map<String, Object> neighbors(String nodeId, int limit, String userId) {
+        return call(() -> restClient.get()
+                .uri(uri -> uri.path("/graph/nodes/{nodeId}/neighbors")
+                        .queryParam("user_id", "{userId}")
+                        .queryParam("limit", "{limit}")
+                        .build(Map.of("nodeId", nodeId, "userId", userId, "limit", limit)))
+                .retrieve()
+                .body(MAP));
+    }
+
+    /** 그래프에서 다시 묻기 (명세 5절) */
+    public Map<String, Object> queryGraph(String sessionId, String question, List<String> resultPeople,
+                                          List<String> excluded, String userId) {
+        return call(() -> restClient.post()
+                .uri("/graph/query")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(new GraphQueryRequest(sessionId, question, resultPeople, excluded, userId))
+                .retrieve()
+                .body(MAP));
+    }
+
+    /** 인물 프로젝트 이력 (명세 6절). sessionId, businessCode는 없으면 안 보냄 */
+    public Map<String, Object> personProjects(String personId, String sessionId, String businessCode,
+                                              String userId) {
+        return call(() -> restClient.get()
+                .uri(uri -> {
+                    // 값은 전부 URI 변수로 바인딩. 세션 id는 에이전트가 준 불투명한 값이라 '{'가 들어 있어도 템플릿으로 안 읽게
+                    Map<String, Object> variables = new HashMap<>();
+                    variables.put("personId", personId);
+                    variables.put("userId", userId);
+                    uri.path("/graph/people/{personId}/projects").queryParam("user_id", "{userId}");
+                    // 빈 문자열만 생략. 공백만 있는 세션 id는 그대로 넘겨서 에이전트가 SESSION_NOT_FOUND로 거절하게
+                    if (StringUtils.hasLength(sessionId)) {
+                        uri.queryParam("session_id", "{sessionId}");
+                        variables.put("sessionId", sessionId);
+                    }
+                    if (StringUtils.hasLength(businessCode)) {
+                        uri.queryParam("business_code", "{businessCode}");
+                        variables.put("businessCode", businessCode);
+                    }
+                    return uri.build(variables);
+                })
+                .retrieve()
+                .body(MAP));
+    }
+
     private AgentSearchResponse post(String path, Object body) {
+        return call(() -> restClient.post()
+                .uri(path)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body)
+                .retrieve()
+                .body(AgentSearchResponse.class));
+    }
+
+    /** 설정 확인, 오류 키 변환을 한 곳에서. 응답 본문이 비어 있으면 에이전트 문제로 봄 */
+    private <T> T call(java.util.function.Supplier<T> request) {
         if (!configured) {
             log.error("SEARCH_AGENT_BASE_URL이 설정되지 않아 검색 에이전트를 부를 수 없음");
             throw new ApiException(ErrorStatus.INTERNAL_SERVER_ERROR);
         }
         try {
-            return restClient.post()
-                    .uri(path)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(body)
-                    .retrieve()
-                    .body(AgentSearchResponse.class);
+            T body = request.get();
+            if (body == null) {
+                log.warn("검색 에이전트 응답 본문이 비어 있음");
+                throw new ApiException(ErrorStatus.SEARCH_UPSTREAM_FAILED);
+            }
+            return body;
         } catch (RestClientResponseException e) {
+            // 앞단 프록시가 본문 없이 502, 504를 준 경우 등. 오류 키가 없으니 외부 호출 실패로
+            if (e.getResponseBodyAsByteArray().length == 0) {
+                log.warn("검색 에이전트 오류 응답 본문 없음 status={}", e.getStatusCode().value());
+                throw new ApiException(ErrorStatus.SEARCH_UPSTREAM_FAILED);
+            }
             throw new ApiException(toErrorStatus(e));
         } catch (ResourceAccessException e) {
-            // 연결 실패, 타임아웃. 메시지엔 주소와 원인만 있고 본문은 없음
-            log.warn("검색 에이전트 호출 실패: {}", e.getMessage());
+            // 연결 실패, 타임아웃. 메시지엔 요청 경로, 쿼리(인물 id, user_id)가 들어가서 원인 종류만 남김
+            log.warn("검색 에이전트 호출 실패: {}", e.getMostSpecificCause().getClass().getSimpleName());
+            throw new ApiException(ErrorStatus.SEARCH_UPSTREAM_FAILED);
+        } catch (RestClientException e) {
+            // 200인데 JSON이 잘렸거나 모양이 다름. 메시지에 본문이 들어갈 수 있어서 안 남김
+            log.warn("검색 에이전트 응답을 읽지 못함: {}", e.getClass().getSimpleName());
             throw new ApiException(ErrorStatus.SEARCH_UPSTREAM_FAILED);
         }
     }
@@ -85,10 +161,16 @@ public class SearchAgentClient {
     /** 에이전트는 HTTP 상태 + {"error": "<키>"}로 응답함. CONFIG_MISSING, 모르는 키는 서버 오류로 */
     private ErrorStatus toErrorStatus(RestClientResponseException e) {
         String errorKey = errorKey(e);
+        // 오류 키 없이 앞단 프록시가 502, 503, 504 오류 페이지(HTML)를 준 경우. 본문 없을 때와 같게 외부 호출 실패로
+        int status = e.getStatusCode().value();
+        if (errorKey.isEmpty() && (status == 502 || status == 503 || status == 504)) {
+            return ErrorStatus.SEARCH_UPSTREAM_FAILED;
+        }
         return switch (errorKey) {
             case "INVALID_PREVIOUS" -> ErrorStatus.SEARCH_INVALID_PREVIOUS;
             case "INVALID_ANSWER" -> ErrorStatus.SEARCH_INVALID_ANSWER;
             case "SESSION_NOT_FOUND" -> ErrorStatus.SEARCH_SESSION_NOT_FOUND;
+            case "NOT_FOUND" -> ErrorStatus.SEARCH_NOT_FOUND;
             case "UPSTREAM_FAILED" -> ErrorStatus.SEARCH_UPSTREAM_FAILED;
             default -> {
                 log.error("검색 에이전트 오류 status={}, error={}", e.getStatusCode().value(), errorKey);
@@ -116,6 +198,14 @@ public class SearchAgentClient {
     private record AnswerRequest(
             @JsonProperty("session_id") String sessionId,
             Map<String, List<Integer>> answers,
+            @JsonProperty("user_id") String userId) {
+    }
+
+    private record GraphQueryRequest(
+            @JsonProperty("session_id") String sessionId,
+            String question,
+            @JsonProperty("result_people") List<String> resultPeople,
+            List<String> excluded,
             @JsonProperty("user_id") String userId) {
     }
 

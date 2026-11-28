@@ -1,0 +1,69 @@
+package com.jevexplore.server.domain.search.controller;
+
+import com.jevexplore.server.domain.search.dto.GraphQueryRequest;
+import com.jevexplore.server.domain.search.service.SearchGraphService;
+import com.jevexplore.server.domain.search.support.SearchIds;
+import com.jevexplore.server.global.response.ApiResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.Map;
+
+/** 검색 결과 그래프에서 쓰는 조회. 검색 에이전트를 내부로 부르고 키만 camelCase로 바꿈 */
+@Tag(name = "검색 그래프", description = "노드 이웃, 그래프에서 다시 묻기, 인물 프로젝트 이력")
+@RestController
+@RequestMapping("/api/v1")
+@RequiredArgsConstructor
+public class SearchGraphController {
+
+    private final SearchGraphService searchGraphService;
+
+    @Operation(summary = "노드 이웃",
+            description = "그 노드와 바로 이어진 노드, 관계. result는 {nodes, edges, truncated}. limit 1~200(기본 50). "
+                    + "실패: 400 COMMON400, 404 SEARCH4042(그래프에 없는 노드), 502 SEARCH5021")
+    @GetMapping("/graph/nodes/{nodeId}/neighbors")
+    public ApiResponse<Map<String, Object>> neighbors(
+            @PathVariable @Pattern(regexp = SearchIds.PATTERN) String nodeId,
+            @RequestParam(defaultValue = "50") @Min(1) @Max(200) int limit,
+            Authentication authentication) {
+        return ApiResponse.onSuccess(searchGraphService.neighbors(authentication.getName(), nodeId, limit));
+    }
+
+    @Operation(summary = "그래프에서 다시 묻기",
+            description = "결과 그래프 위에서 관계 질문. result는 {scope, notes, items, evidence}. "
+                    + "실패: 400 COMMON400, 404 SEARCH4041(없거나 남의 세션), 502 SEARCH5021")
+    @PostMapping("/graph/query")
+    public ApiResponse<Map<String, Object>> query(@Valid @RequestBody GraphQueryRequest request,
+                                                  Authentication authentication) {
+        return ApiResponse.onSuccess(searchGraphService.query(authentication.getName(), request));
+    }
+
+    @Operation(summary = "인물 프로젝트 이력",
+            description = "인물 상세 모달. sessionId를 주면 그 검색에서 결과에 든 까닭(reason)까지, businessCode를 주면 "
+                    + "그 사업 프로젝트를 따로 묶음. 실패: 400 COMMON400, 404 SEARCH4042(없는 사람), "
+                    + "404 SEARCH4041(없거나 남의 세션), 502 SEARCH5021")
+    @GetMapping("/people/{personId}")
+    public ApiResponse<Map<String, Object>> personProjects(
+            @PathVariable @Pattern(regexp = SearchIds.PATTERN) String personId,
+            // 빈 값(?businessCode=)도 안 보낸 것과 같게. 값이 있으면 id 형식만
+            @RequestParam(defaultValue = "") @Size(max = 100) String sessionId,
+            @RequestParam(defaultValue = "") @Pattern(regexp = SearchIds.OPTIONAL_PATTERN) String businessCode,
+            Authentication authentication) {
+        return ApiResponse.onSuccess(
+                searchGraphService.personProjects(authentication.getName(), personId, sessionId, businessCode));
+    }
+}
