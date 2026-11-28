@@ -11,6 +11,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -23,7 +24,12 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.UUID;
 
-/** /api/v1/admin/** 이라 ADMIN만 (SecurityConfig) */
+/**
+ * /api/v1/admin/** 이라 ADMIN만 (SecurityConfig).
+ * app.admin.account-management-enabled가 true일 때만 뜸 (꺼져 있으면 404). 재발급 때 refresh_version을 보는 버전이
+ * dev 전체 Pod에 배포된 뒤 켬. 먼저 켜면 롤링 배포 중 예전 Pod가 초기화 전 토큰으로 재발급해 줌
+ */
+@ConditionalOnProperty(name = "app.admin.account-management-enabled", havingValue = "true")
 @Tag(name = "계정 관리", description = "ADMIN이 팀원 계정을 만들고 막고 비밀번호를 초기화함")
 @RestController
 @RequestMapping("/api/v1/admin/users")

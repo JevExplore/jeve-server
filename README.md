@@ -62,6 +62,8 @@ curl -X POST localhost:8080/api/v1/auth/login \
 ## 계정 관리 (ADMIN)
 회원가입 없이 ADMIN이 만들어요. 전부 ADMIN 토큰 필요(`/api/v1/admin/**`).
 
+- `ADMIN_ACCOUNT_MANAGEMENT_ENABLED=true`일 때만 열려요(기본 꺼짐, 꺼져 있으면 404). 재발급 때 `refresh_version`을 보는 버전이 dev 전체 Pod에 배포된 뒤 켜요
+
 - `GET /api/v1/admin/users`: 계정 목록 (막힌 계정 포함)
 - `POST /api/v1/admin/users`: `{loginId, password, displayName, role}`. 아이디는 영문, 숫자, `.`, `_`, `-` 3~50자, 초기 비밀번호 12자 이상. 같은 아이디면 409 `ACCOUNT4091`
 - `PATCH /api/v1/admin/users/{userId}/active`: `{"active": false}`면 막음. 그 전에 나간 refresh token은 재발급 안 되고, 쓰던 access token도 바로 401. 자기 계정은 400 `ACCOUNT4001`, 마지막 활성 관리자는 409 `ACCOUNT4092`
