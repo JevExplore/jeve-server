@@ -28,7 +28,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** 로그인 시도 제한, '로그인 상태 유지'에 따른 refresh 쿠키 (#36). Redis(docker compose)가 떠 있어야 돌아감 */
-@SpringBootTest(properties = "app.auth.session-refresh-cookie=true")
+// .env로 값을 바꿔도 테스트는 이 값 기준
+@SpringBootTest(properties = {
+        "app.auth.session-refresh-cookie=true",
+        "app.auth.login-attempt.max-attempts=5",
+        "app.auth.login-attempt.account-max-attempts=20",
+        "app.auth.login-attempt.window=15m"
+})
 @AutoConfigureMockMvc
 @Transactional
 class AuthLoginLimitTest {
