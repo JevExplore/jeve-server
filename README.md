@@ -83,6 +83,17 @@ curl -X POST localhost:8080/api/v1/admin/users \
   -d '{"loginId":"teammate","password":"<12자 이상>","displayName":"팀원","role":"USER"}'
 ```
 
+## 질문 기록
+
+질문 보내기(`POST /api/v1/search/questions`)가 ready, ask로 끝나면 자동으로 남아요. 응답의 `historyId`가 그 기록이에요.
+
+- 새 검색: `historyId` 없이 보내면 새 기록. 같은 검색에서 이어 물을 때는 `previousSessionId`와 함께 받은 `historyId`를 보내면 그 기록에 붙어요
+- 되묻기 답(`POST /api/v1/search/answers`)에 ask 응답의 `historyId`를 같이 보내면 결과가 나왔을 때 결과 인원(`resultCount`)이 남아요
+- `GET /api/v1/search/histories`: 내 기록 `{histories: [{id, title, question, pinned, resultCount, askedAt, updatedAt}]}`. 최근 순, 최대 100건
+- `PATCH /api/v1/search/histories/{id}`: `{"title": "..."}`, `{"pinned": true}` 처럼 바꿀 칸만. title `""`이면 처음 질문으로 되돌림. 순서는 안 바뀜
+- `DELETE /api/v1/search/histories/{id}`: 목록에서 숨김
+- 없거나 남의 기록이면 404 `SEARCH4043`
+
 ## dev 초기 관리자
 
 dev에는 테스트 계정 시드가 없어요. 활성 ADMIN이 0명이면 서버가 뜰 때 Secret 값으로 관리자 1개를 만들어요(`AdminBootstrapRunner`). 이미 있으면 아무것도 안 해요.
