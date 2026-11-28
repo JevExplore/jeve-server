@@ -140,6 +140,23 @@ class MasterQueryControllerTest {
     }
 
     @Test
+    void 아주_큰_페이지는_빈_배열() throws Exception {
+        list("?query=" + KEY + "&page=10737419&size=200")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.total").value(7))
+                .andExpect(jsonPath("$.result.entries.length()").value(0));
+    }
+
+    @Test
+    void 종류가_다르면_코드가_같아도_별칭_수가_안_섞인다() throws Exception {
+        // 기술 SZQ1과 같은 코드의 고객사 (코드는 테이블 안에서만 고유)
+        jdbc.update("INSERT INTO master.client (client_id, name, display_name, domain_id) VALUES ('SZQ1', 'ZQ마스터 같은코드', 'ZQ마스터 같은코드', 'DZQ1')");
+        list("?type=client&query=같은코드")
+                .andExpect(jsonPath("$.result.entries[0].code").value("SZQ1"))
+                .andExpect(jsonPath("$.result.entries[0].aliasCount").value(0));
+    }
+
+    @Test
     void 종류가_틀리거나_페이지_범위를_벗어나면_400() throws Exception {
         list("?type=job").andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("COMMON400"));
         list("?size=0").andExpect(status().isBadRequest());

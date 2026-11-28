@@ -21,21 +21,22 @@ public class MasterQueryRepository {
     private static final String ENTRIES = """
             WITH alias AS (
                 -- 규칙마다 최신 revision만 보고 그게 active인 별칭 수
-                SELECT target, CAST(COUNT(*) AS int) AS alias_count FROM (
-                    SELECT DISTINCT ON (rule_id) rule_id, status,
+                -- 코드는 테이블 안에서만 고유해서 종류(entity_type)까지 같이 묶음
+                SELECT entity_type, target, CAST(COUNT(*) AS int) AS alias_count FROM (
+                    SELECT DISTINCT ON (rule_id) rule_id, status, entity_type,
                            COALESCE(client_id, tech_id, role_id) AS target
                       FROM dictionary.rule_version
                      ORDER BY rule_id, revision DESC
                 ) latest
                  WHERE status = 'active' AND target IS NOT NULL
-                 GROUP BY target
+                 GROUP BY entity_type, target
             ), entries AS (
                 SELECT 'client' AS type, 1 AS type_order, c.client_id AS code, c.display_name AS name,
                        COALESCE(d.name, '') AS category, COALESCE(a.alias_count, 0) AS alias_count,
                        concat_ws(' ', c.client_id, c.name, c.display_name, c.abbr) AS search_text
                   FROM master.client c
                   LEFT JOIN master.domain d ON d.domain_id = c.domain_id
-                  LEFT JOIN alias a ON a.target = c.client_id
+                  LEFT JOIN alias a ON a.entity_type = 'client' AND a.target = c.client_id
                 UNION ALL
                 SELECT 'project', 2, p.project_id, p.name,
                        concat_ws(' · ', c.display_name,
@@ -47,12 +48,12 @@ public class MasterQueryRepository {
                 SELECT 'tech', 3, t.tech_id, t.name, t.category, COALESCE(a.alias_count, 0),
                        concat_ws(' ', t.tech_id, t.name, t.category)
                   FROM master.tech t
-                  LEFT JOIN alias a ON a.target = t.tech_id
+                  LEFT JOIN alias a ON a.entity_type = 'tech' AND a.target = t.tech_id
                 UNION ALL
                 SELECT 'role', 4, r.role_id, r.name, r.role_group, COALESCE(a.alias_count, 0),
                        concat_ws(' ', r.role_id, r.name, r.full_name, r.ko_name, r.role_group)
                   FROM master.role r
-                  LEFT JOIN alias a ON a.target = r.role_id
+                  LEFT JOIN alias a ON a.entity_type = 'role' AND a.target = r.role_id
                 UNION ALL
                 SELECT 'domain', 5, d.domain_id, d.name, '', NULL, concat_ws(' ', d.domain_id, d.name)
                   FROM master.domain d
@@ -74,7 +75,7 @@ public class MasterQueryRepository {
         this.jdbc = jdbc;
     }
 
-    public List<MasterEntryResponse> find(MasterType type, String query, int offset, int limit) {
+    public List<MasterEntryResponse> find(MasterType type, String query, long offset, int limit) {
         return jdbc.query(ENTRIES + """
                 SELECT type, code, name, category, alias_count FROM matched
                  WHERE CAST(:type AS text) IS NULL OR type = :type

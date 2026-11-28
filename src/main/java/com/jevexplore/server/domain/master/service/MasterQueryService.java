@@ -1,5 +1,6 @@
 package com.jevexplore.server.domain.master.service;
 
+import com.jevexplore.server.domain.master.dto.MasterEntryResponse;
 import com.jevexplore.server.domain.master.dto.MasterListResponse;
 import com.jevexplore.server.domain.master.dto.MasterType;
 import com.jevexplore.server.domain.master.repository.MasterQueryRepository;
@@ -7,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Map;
 
 @Service
@@ -23,6 +25,9 @@ public class MasterQueryService {
         long total = type == null
                 ? counts.values().stream().mapToLong(Long::longValue).sum()
                 : counts.getOrDefault(type.value(), 0L);
-        return new MasterListResponse(repository.find(type, keyword, page * size, size), total, counts, page, size);
+        // int 곱셈은 큰 page에서 음수로 넘어가서 long. 개수를 넘는 페이지면 목록 쿼리 없이 빈 배열
+        long offset = (long) page * size;
+        List<MasterEntryResponse> entries = offset >= total ? List.of() : repository.find(type, keyword, offset, size);
+        return new MasterListResponse(entries, total, counts, page, size);
     }
 }
