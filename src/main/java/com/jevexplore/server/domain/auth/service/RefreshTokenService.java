@@ -34,11 +34,12 @@ public class RefreshTokenService {
     private final RefreshTokenRepository refreshTokenRepository;
     private final JwtProperties jwtProperties;
 
-    public String issue(UUID userId, boolean remember) {
+    /** authTime: 이 토큰 줄기가 시작된 로그인 시각. 로그인은 비밀번호 확인 전 시각, 재발급은 쓴 토큰 값 그대로 */
+    public String issue(UUID userId, boolean remember, long authTime) {
         byte[] bytes = new byte[TOKEN_BYTES];
         RANDOM.nextBytes(bytes);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-        refreshTokenRepository.save(hash(token), userId, remember, jwtProperties.refreshTokenValidity());
+        refreshTokenRepository.save(hash(token), userId, remember, authTime, jwtProperties.refreshTokenValidity());
         return token;
     }
 
@@ -55,6 +56,10 @@ public class RefreshTokenService {
         if (owner.isPresent()) {
             refreshTokenRepository.markUsed(tokenHash, owner.get().userId(), jwtProperties.refreshTokenValidity(),
                     REUSE_GRACE);
+            // 관리자가 전부 폐기한 뒤라도 그 전에 시작한 로그인, 재발급이 늦게 저장한 토큰이면 거절
+            if (owner.get().authTime() <= refreshTokenRepository.revokedAt(owner.get().userId())) {
+                return Optional.empty();
+            }
             return owner;
         }
         refreshTokenRepository.findUsedTokenOwner(tokenHash)
@@ -68,6 +73,8 @@ public class RefreshTokenService {
 
     /** 그 계정의 refresh token 전부 폐기 (계정을 막거나 비밀번호를 바꿨을 때) */
     public void revokeAll(UUID userId) {
+        // 표시를 먼저. 지우는 사이 저장된 토큰도 표시에 걸림
+        refreshTokenRepository.markRevoked(userId, System.currentTimeMillis(), jwtProperties.refreshTokenValidity());
         refreshTokenRepository.deleteAllByUserId(userId);
     }
 
