@@ -26,6 +26,10 @@ springdoc:
   api-docs:
     enabled: ${SWAGGER_ENABLED:false}   # 끄면 Swagger UI도 같이 꺼짐. local은 .env에서 true, dev는 필요할 때만
 
+server:
+  # ingress 뒤라 getRemoteAddr가 ingress Pod IP가 됨. X-Forwarded-For에서 내부 프록시가 아닌 마지막 IP를 실제 접속 IP로 씀 (로그인 시도 제한)
+  forward-headers-strategy: native
+
 management:
   endpoints:
     web:
@@ -43,6 +47,10 @@ app:
     secret: ${JWT_SECRET}                                   # HS256, 32바이트 이상
     access-token-validity: ${JWT_ACCESS_TOKEN_VALIDITY:PT1H}
     refresh-token-validity: ${JWT_REFRESH_TOKEN_VALIDITY:P14D}
+  auth:
+    login-attempt:                                     # 아이디 + IP마다 window 동안 max-attempts번까지 (#36)
+      max-attempts: 5
+      window: 15m
   bootstrap-admin:                                       # 활성 ADMIN이 없을 때만 초기 관리자 1개 생성(#29). 아이디 비면 꺼짐
     login-id: ${BOOTSTRAP_ADMIN_LOGIN_ID:}
     password: ${BOOTSTRAP_ADMIN_PASSWORD:}                # dev는 jeve-server-bootstrap-admin Secret. 12자 이상, 72바이트 이하
