@@ -33,7 +33,10 @@ http://localhost:8080/swagger-ui/index.html
 - `.env`를 예전에 만들었다면 `.env.example`의 `JWT_*`, `REDIS_*`를 `.env`에 추가해야 실행됨. 없으면 서버가 안 뜸
 - local 프로필에서는 테스트 계정이 자동으로 들어감 (`user` / `admin`, 비밀번호 둘 다 `jeve1234!`)
 - `POST /api/v1/auth/login`, 토큰 없이 호출 가능. 성공하면 `result`에 `{accessToken, expiresIn, role, displayName}`, 실패하면 401 `AUTH4001`
-- 로그인 응답에 `refresh_token` 쿠키(HttpOnly, 14일)가 같이 내려감. 프론트는 `/api/v1/auth/*` 호출에 `credentials: 'include'` 필요
+- 로그인 응답에 `refresh_token` 쿠키(HttpOnly)가 같이 내려감. 프론트는 `/api/v1/auth/*` 호출에 `credentials: 'include'` 필요
+  - 요청에 `"remember": false`면 세션 쿠키(브라우저 닫으면 사라짐), `true`거나 안 보내면 14일 쿠키. 재발급해도 처음 고른 방식 그대로
+- 같은 아이디 + IP로 15분 안에 5번 넘게 시도하면 429 `AUTH4291` (비밀번호가 맞아도). 처음 시도부터 15분 지나면 풀리고, 로그인에 성공하면 센 횟수는 지워짐
+  - 로컬에서 막혔으면 `docker exec jeve-redis redis-cli --scan --pattern 'auth:login-attempt:*' | xargs docker exec jeve-redis redis-cli del`
   - 쿠키가 Secure라 로컬 `http://localhost`에서는 Chrome으로 확인. Safari는 localhost에서 Secure 쿠키를 안 받을 수 있음
 - 나머지 API는 `Authorization: Bearer <accessToken>` 헤더 필요. `/api/v1/admin/**`은 ADMIN 계정만
 - access token 만료(기본 1시간)되면 `POST /api/v1/auth/refresh`로 재발급. 응답은 로그인과 같고 refresh token 쿠키도 새로 바뀜. 401 `AUTH4002`면 다시 로그인
