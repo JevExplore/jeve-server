@@ -166,30 +166,31 @@ class AuthLoginLimitTest {
     }
 
     @Test
-    void 세션_토큰도_값은_userId만이라_예전_버전이_읽을_수_있다() throws Exception {
+    void 세션_토큰은_예전_버전이_모르는_키에만_저장된다() throws Exception {
         String token = login(LOGIN_ID, PASSWORD, IP, false).andReturn().getResponse().getCookie(COOKIE).getValue();
         String hash = sha256(token);
+        // 예전 버전은 auth:refresh:만 봐서 세션 토큰을 못 찾고 401. 14일 쿠키로 재발급하지 않음
+        assertThat(redisTemplate.hasKey("auth:refresh:" + hash)).isFalse();
+        assertThat(redisTemplate.opsForValue().get("auth:refresh-session:" + hash)).matches("[0-9a-f-]{36}");
+        assertThat(redisTemplate.getExpire("auth:refresh-session:" + hash)).isBetween(1L, (long) FOURTEEN_DAYS);
+    }
+
+    @Test
+    void 상태_유지_토큰은_예전과_같은_키라_예전_버전도_읽는다() throws Exception {
+        String token = login(LOGIN_ID, PASSWORD, IP, true).andReturn().getResponse().getCookie(COOKIE).getValue();
+        String hash = sha256(token);
         assertThat(redisTemplate.opsForValue().get("auth:refresh:" + hash)).matches("[0-9a-f-]{36}");
-        assertThat(redisTemplate.hasKey("auth:refresh-session:" + hash)).isTrue();
-        // 표시가 토큰보다 먼저 만료되지 않게 같은 만료로 저장
-        long tokenTtl = redisTemplate.getExpire("auth:refresh:" + hash, java.util.concurrent.TimeUnit.MILLISECONDS);
-        long sessionTtl = redisTemplate.getExpire("auth:refresh-session:" + hash,
-                java.util.concurrent.TimeUnit.MILLISECONDS);
-        assertThat(Math.abs(tokenTtl - sessionTtl)).isLessThan(1000L);
+        assertThat(redisTemplate.hasKey("auth:refresh-session:" + hash)).isFalse();
     }
 
     @Test
-    void 표시_키가_없는_예전_토큰은_상태_유지로_재발급된다() throws Exception {
+    void 세션_토큰을_재발급하거나_로그아웃하면_그_키가_지워진다() throws Exception {
         String token = login(LOGIN_ID, PASSWORD, IP, false).andReturn().getResponse().getCookie(COOKIE).getValue();
-        redisTemplate.delete("auth:refresh-session:" + sha256(token));
-        assertThat(refresh(token).andReturn().getResponse().getCookie(COOKIE).getMaxAge()).isEqualTo(FOURTEEN_DAYS);
-    }
-
-    @Test
-    void 재발급하면_쓴_토큰의_표시_키도_지워진다() throws Exception {
-        String token = login(LOGIN_ID, PASSWORD, IP, false).andReturn().getResponse().getCookie(COOKIE).getValue();
-        refresh(token).andExpect(status().isOk());
+        String next = refresh(token).andExpect(status().isOk()).andReturn().getResponse().getCookie(COOKIE).getValue();
         assertThat(redisTemplate.hasKey("auth:refresh-session:" + sha256(token))).isFalse();
+        mockMvc.perform(post("/api/v1/auth/logout").cookie(new Cookie(COOKIE, next))).andExpect(status().isOk());
+        assertThat(redisTemplate.hasKey("auth:refresh-session:" + sha256(next))).isFalse();
+        refresh(next).andExpect(status().isUnauthorized());
     }
 
     // ---- helpers ----
