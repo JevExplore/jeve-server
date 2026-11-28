@@ -17,12 +17,12 @@ public record ReviewDecisionRequest(
         @NotNull @Pattern(regexp = "^(approve|changes_requested)$") String action,
         @NotNull @Positive Long decisionRevision,
         @Size(max = 2000) String note,
-        @Size(max = 100) List<@NotBlank @Size(max = 64) String> itemIds,
+        @Size(max = 100) List<@NotNull @NotBlank @Size(max = 64) String> itemIds,
         @Size(max = 20) String projectId,
         @Size(max = 20) String clientId,
         Boolean preHire,
         Boolean registerAlias,
-        @Size(max = 50) List<@Valid Alias> aliases
+        @Size(max = 50) List<@NotNull @Valid Alias> aliases
 ) {
 
     /** 안 보내면 false (Jackson 3는 빠진 primitive를 오류로 봐서 Boolean으로 받음) */

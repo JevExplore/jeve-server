@@ -164,6 +164,16 @@ class ReviewControllerTest {
     }
 
     @Test
+    void 결정의_선택_칸은_값이_있을_때만_보낸다() throws Exception {
+        server.respond(200, CARD);
+        decide("{\"action\": \"approve\", \"decisionRevision\": 3}").andExpect(status().isOk());
+        assertThat(server.lastBody)
+                .doesNotContain("note").doesNotContain("item_ids").doesNotContain("aliases")
+                .doesNotContain("project_id").doesNotContain("pre_hire")
+                .contains("\"register_alias\":false");
+    }
+
+    @Test
     void 결정_오류를_바꾼다() throws Exception {
         server.respond(409, "{\"detail\": \"이미 결정이 변경됐습니다.\"}");
         decide("{\"action\": \"approve\", \"decisionRevision\": 3}")
@@ -193,6 +203,10 @@ class ReviewControllerTest {
         decide("{\"action\": \"delete\", \"decisionRevision\": 3}").andExpect(status().isBadRequest());
         decide("{\"action\": \"approve\"}").andExpect(status().isBadRequest());
         decide("{\"action\": \"approve\", \"decisionRevision\": 3, \"aliases\": [{\"text\": \"\"}]}")
+                .andExpect(status().isBadRequest());
+        decide("{\"action\": \"approve\", \"decisionRevision\": 3, \"aliases\": [null]}")
+                .andExpect(status().isBadRequest());
+        decide("{\"action\": \"approve\", \"decisionRevision\": 3, \"itemIds\": [null]}")
                 .andExpect(status().isBadRequest());
         assertThat(server.lastPath).isNull();
     }

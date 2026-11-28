@@ -43,13 +43,14 @@ public class ReviewService {
         body.put("action", request.action());
         body.put("decision_revision", request.decisionRevision());
         body.put("actor", actorId);
-        body.put("note", request.note());
-        body.put("item_ids", request.itemIds());
-        body.put("project_id", request.projectId());
-        body.put("client_id", request.clientId());
-        body.put("pre_hire", request.preHire());
         body.put("register_alias", request.registerAliasOrFalse());
-        body.put("aliases", request.aliases() == null ? null : request.aliases().stream()
+        // 선택 칸은 값이 있을 때만 보냄. 정규화 서버 기본값(생략)과 같게
+        putIfPresent(body, "note", request.note());
+        putIfPresent(body, "item_ids", request.itemIds());
+        putIfPresent(body, "project_id", request.projectId());
+        putIfPresent(body, "client_id", request.clientId());
+        putIfPresent(body, "pre_hire", request.preHire());
+        putIfPresent(body, "aliases", request.aliases() == null ? null : request.aliases().stream()
                 .map(alias -> {
                     Map<String, Object> entry = new LinkedHashMap<>();
                     entry.put("text", alias.text());
@@ -60,5 +61,11 @@ public class ReviewService {
         Map<String, Object> result = CamelCaseKeys.convertMap(normalizationApiClient.decide(taskId, body));
         log.info("검토 결정 actor={} taskId={} action={}", actorId, taskId, request.action());
         return result;
+    }
+
+    private static void putIfPresent(Map<String, Object> body, String key, Object value) {
+        if (value != null) {
+            body.put(key, value);
+        }
     }
 }
