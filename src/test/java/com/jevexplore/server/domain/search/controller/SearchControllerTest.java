@@ -301,8 +301,10 @@ class SearchControllerTest {
         mockMvc.perform(get("/api/v1/graph/nodes/V0067/neighbors").param("limit", "201")
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isBadRequest());
-        mockMvc.perform(get("/api/v1/graph/nodes/{id}/neighbors", "V0067;drop").header("Authorization", "Bearer " + token))
-                .andExpect(status().isBadRequest());
+        // '.'은 경로로는 통과하고 id 규칙에서만 막힘 (';'는 Security 방화벽이 먼저 막아서 컨트롤러 검증을 못 봄)
+        mockMvc.perform(get("/api/v1/graph/nodes/{id}/neighbors", "V.0067").header("Authorization", "Bearer " + token))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("COMMON400"));
         assertThat(agent.lastPath()).isNull();
     }
 
@@ -356,6 +358,12 @@ class SearchControllerTest {
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk());
         assertThat(agent.lastQuery().split("&")).contains("session_id=s-%7B1%7D");
+
+        // 공백만 있는 세션 id도 그대로 넘김 (에이전트가 없는 세션으로 404)
+        mockMvc.perform(get("/api/v1/people/V0067").param("sessionId", " ")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+        assertThat(agent.lastQuery().split("&")).contains("session_id=%20");
     }
 
     @Test
