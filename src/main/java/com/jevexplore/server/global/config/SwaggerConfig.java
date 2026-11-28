@@ -1,5 +1,6 @@
 package com.jevexplore.server.global.config;
 
+import com.jevexplore.server.global.exception.ErrorStatus;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Info;
@@ -7,6 +8,9 @@ import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+
+import java.util.Arrays;
+import java.util.stream.Collectors;
 
 /** Swagger UI 우측 상단 Authorize에 access token을 넣으면 모든 요청에 Bearer 헤더가 붙음 */
 @Configuration
@@ -17,11 +21,35 @@ public class SwaggerConfig {
     @Bean
     public OpenAPI openAPI() {
         return new OpenAPI()
-                .info(new Info().title("JevE API").version("v1"))
+                .info(new Info().title("JevE API").version("v1").description(description()))
                 .components(new Components().addSecuritySchemes(BEARER_AUTH, new SecurityScheme()
                         .type(SecurityScheme.Type.HTTP)
                         .scheme("bearer")
                         .bearerFormat("JWT")))
                 .addSecurityItem(new SecurityRequirement().addList(BEARER_AUTH));
+    }
+
+    /** 첫 화면 설명. 에러 코드 표는 ErrorStatus에서 만들어서 코드와 안 어긋남 */
+    static String description() {
+        String errors = Arrays.stream(ErrorStatus.values())
+                .map(e -> "| " + e.getHttpStatus().value() + " | `" + e.getCode() + "` | " + e.getMessage() + " |")
+                .collect(Collectors.joining("\n"));
+        return """
+                ## 공통 응답
+                모든 응답은 `{ "isSuccess": true, "code": "COMMON200", "message": "성공입니다.", "result": ... }`.
+                실패면 isSuccess false, result null, code로 구분.
+
+                ## 인증
+                - 로그인(`POST /api/v1/auth/login`) 응답의 accessToken을 오른쪽 위 Authorize에 넣으면 모든 요청에 Bearer가 붙음
+                - refresh token은 HttpOnly 쿠키라 `/api/v1/auth/*`는 credentials include로 호출
+                - 401 AUTH4003이면 refresh 한 번, AUTH4002면 다시 로그인. `/api/v1/admin/**`은 ADMIN만 (아니면 403 AUTH4004)
+
+                ## 규칙
+                요청·응답 키는 camelCase, 시각은 ISO 8601(UTC).
+
+                ## 에러 코드
+                | HTTP | code | message |
+                |---|---|---|
+                """ + errors;
     }
 }
