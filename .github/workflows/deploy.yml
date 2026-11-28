@@ -48,7 +48,11 @@ jobs:
       cancel-in-progress: false
     runs-on: self-hosted
     steps:
+      # 실행을 시작한 커밋이 아니라 배포 job이 잠금을 잡은 시점의 main 최신을 받음.
+      # 늦게 들어온 실행(수동 실행 확인 대기 등)이 먼저 끝난 새 배포를 옛 커밋으로 되돌리지 않게
       - uses: actions/checkout@v4
+        with:
+          ref: refs/heads/main
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: arn:aws:iam::881490135253:role/gha-p2-3
@@ -57,10 +61,13 @@ jobs:
         id: ecr
       - name: Build & push linux/amd64 image to ECR
         run: |
-          IMAGE="${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPO }}:${{ env.SERVICE_NAME }}-${{ github.sha }}"
+          # 이미지 태그도 실제로 받은 커밋으로
+          GIT_SHA=$(git rev-parse HEAD)
+          IMAGE="${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPO }}:${{ env.SERVICE_NAME }}-${GIT_SHA}"
           docker build --platform linux/amd64 -t "$IMAGE" .
           docker push "$IMAGE"
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          echo "배포 커밋 \`$GIT_SHA\`" >> "$GITHUB_STEP_SUMMARY"
       - name: Deploy to EKS (skala-pg / p2-3)
         run: |
           aws eks update-kubeconfig --name "${{ env.EKS_CLUSTER }}" --region "${{ env.AWS_REGION }}"
