@@ -12,6 +12,9 @@ import java.util.Map;
  */
 public final class CamelCaseKeys {
 
+    /** 안쪽 키가 데이터(보기 이름)인 객체. 키를 하나도 안 바꿈 (model_a, modelA 두 보기가 하나로 합쳐지지 않게) */
+    private static final java.util.Set<String> DATA_KEYED = java.util.Set.of("signals");
+
     private static final java.util.regex.Pattern SNAKE_KEY = java.util.regex.Pattern.compile("^[a-z][a-z0-9]*(_[a-z0-9]+)+$");
 
     private CamelCaseKeys() {
@@ -23,7 +26,14 @@ public final class CamelCaseKeys {
             Map<String, Object> converted = new LinkedHashMap<>();
             map.forEach((key, inner) -> {
                 String name = String.valueOf(key);
-                converted.put(SNAKE_KEY.matcher(name).matches() ? toCamel(name) : name, convert(inner));
+                String camel = SNAKE_KEY.matcher(name).matches() ? toCamel(name) : name;
+                if (DATA_KEYED.contains(name) && inner instanceof Map<?, ?> data) {
+                    Map<String, Object> kept = new LinkedHashMap<>();
+                    data.forEach((label, value) -> kept.put(String.valueOf(label), convert(value)));
+                    converted.put(camel, kept);
+                    return;
+                }
+                converted.put(camel, convert(inner));
             });
             return converted;
         }

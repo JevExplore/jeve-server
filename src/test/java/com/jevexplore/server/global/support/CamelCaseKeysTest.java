@@ -30,6 +30,12 @@ class CamelCaseKeysTest {
     }
 
     @Test
+    void signals의_보기_이름은_snake_case여도_안_바꿔서_다른_보기와_안_합쳐진다() {
+        Object converted = CamelCaseKeys.convert(Map.of("signals", Map.of("model_a", 0.3, "modelA", 0.7)));
+        assertThat(converted).isEqualTo(Map.of("signals", Map.of("model_a", 0.3, "modelA", 0.7)));
+    }
+
+    @Test
     void 값과_이미_camelCase인_키는_그대로() {
         assertThat(CamelCaseKeys.convert(Map.of("type", "top_n", "personId", "V0067")))
                 .isEqualTo(Map.of("type", "top_n", "personId", "V0067"));
