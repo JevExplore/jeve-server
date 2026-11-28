@@ -35,7 +35,7 @@ http://localhost:8080/swagger-ui/index.html
 - `POST /api/v1/auth/login`, 토큰 없이 호출 가능. 성공하면 `result`에 `{accessToken, expiresIn, role, displayName}`, 실패하면 401 `AUTH4001`
 - 로그인 응답에 `refresh_token` 쿠키(HttpOnly)가 같이 내려감. 프론트는 `/api/v1/auth/*` 호출에 `credentials: 'include'` 필요
   - 요청에 `"remember": false`면 세션 쿠키(브라우저 닫으면 사라짐), `true`거나 안 보내면 14일 쿠키. 재발급해도 처음 고른 방식 그대로
-  - 지금은 `app.auth.session-refresh-cookie: false`라 꺼져 있음(전부 14일 쿠키). 세션 토큰 읽기, 폐기가 들어간 버전이 dev에 다 배포된 뒤 켬
+  - `app.auth.session-refresh-cookie`(`SESSION_REFRESH_COOKIE`, 기본 true)로 켜고 끔. 끄면 전부 14일 쿠키
   - 켠 뒤에 #36 이전 버전으로 롤백하면 안 됨. 예전 버전은 `auth:refresh-session:` 키를 몰라서 로그아웃해도 세션 토큰이 Redis에 남음. 꼭 롤백해야 하면 롤백 뒤 아래로 세션 토큰을 지움 (세션 쿠키로 로그인한 사람은 다시 로그인)
     ```bash
     # dev Redis에 붙은 셸에서 (비밀번호는 -a 대신 REDISCLI_AUTH 환경변수로)

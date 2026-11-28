@@ -32,7 +32,7 @@ public class AuthController {
 
     @Operation(summary = "로그인",
             description = "성공하면 refresh_token 쿠키(HttpOnly)도 같이 내려감. "
-                    + "app.auth.session-refresh-cookie가 켜져 있고 remember=false면 세션 쿠키, 그 밖에는 14일 쿠키 (지금 dev는 꺼짐). "
+                    + "app.auth.session-refresh-cookie가 켜져 있고 remember=false면 세션 쿠키, 그 밖에는 14일 쿠키 (기본 켜짐). "
                     + "실패하면 401 AUTH4001. 15분 안에 같은 아이디 + IP로 5번, 같은 아이디로 20번 넘게 시도하면 "
                     + "429 AUTH4291 (비밀번호가 맞아도)")
     @PostMapping("/login")
