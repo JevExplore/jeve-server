@@ -62,6 +62,11 @@ app:
     login-id: ${BOOTSTRAP_ADMIN_LOGIN_ID:}
     password: ${BOOTSTRAP_ADMIN_PASSWORD:}                # dev는 jeve-server-bootstrap-admin Secret. 12자 이상, 72바이트 이하
     display-name: ${BOOTSTRAP_ADMIN_DISPLAY_NAME:관리자}
+  normalization-api:
+    base-url: ${NORMALIZATION_API_BASE_URL:}             # 정규화 서버(jeve-jev FastAPI) 내부 주소. 비어 있으면 검토 API만 COMMON500
+    internal-token: ${INTERNAL_API_TOKEN:}              # X-Internal-Token. 검색 에이전트와 같은 값
+    connect-timeout: 2s
+    read-timeout: ${NORMALIZATION_API_READ_TIMEOUT:30s}  # 결정은 참여 재계산까지 한 트랜잭션이라 여유 있게
   search-agent:
     base-url: ${SEARCH_AGENT_BASE_URL:}                  # 검색 에이전트(FastAPI) 내부 주소. 비어 있으면 검색 API만 COMMON500
     internal-token: ${INTERNAL_API_TOKEN:}              # X-Internal-Token 헤더로 보냄. dev는 app-secrets, 로컬은 비워 둠
