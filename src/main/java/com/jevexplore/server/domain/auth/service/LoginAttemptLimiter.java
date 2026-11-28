@@ -28,22 +28,22 @@ public class LoginAttemptLimiter {
     private final LoginAttemptRepository loginAttemptRepository;
     private final LoginAttemptProperties properties;
 
-    /** 시도 한 번 쓰기. 이미 다 썼으면 429 (비밀번호가 맞아도) */
+    /** 시도 한 번 쓰기. 이미 다 썼으면 429 (비밀번호가 맞아도). 막힌 요청은 횟수에 안 들어감 */
     public void acquire(String loginId, String clientIp) {
-        long perIp = loginAttemptRepository.increment(ipKey(loginId, clientIp), properties.window());
-        if (perIp > properties.maxAttempts()) {
-            if (perIp == properties.maxAttempts() + 1L) {
-                log.warn("로그인 시도 제한 걸림 (아이디 + IP) ip={}", clientIp);
+        LoginAttemptRepository.Acquired acquired = loginAttemptRepository.acquire(
+                ipKey(loginId, clientIp), accountKey(loginId),
+                properties.maxAttempts(), properties.accountMaxAttempts(), properties.window());
+        switch (acquired.result()) {
+            case IP_LIMITED, ACCOUNT_LIMITED -> throw new ApiException(ErrorStatus.LOGIN_TOO_MANY_ATTEMPTS);
+            case ALLOWED -> {
+                // 이번 시도로 한도를 다 썼을 때 한 번만 남김 (다음 요청부터 막힘)
+                if (acquired.ipCount() == properties.maxAttempts()) {
+                    log.warn("로그인 시도 한도 다 씀 (아이디 + IP) ip={}", clientIp);
+                }
+                if (acquired.accountCount() == properties.accountMaxAttempts()) {
+                    log.warn("로그인 시도 한도 다 씀 (아이디) ip={}", clientIp);
+                }
             }
-            // 이미 막힌 IP의 요청은 아이디 횟수를 안 깎음. 한 IP가 계속 두드려서 다른 IP 사용자까지 막히지 않게
-            throw new ApiException(ErrorStatus.LOGIN_TOO_MANY_ATTEMPTS);
-        }
-        long perAccount = loginAttemptRepository.increment(accountKey(loginId), properties.window());
-        if (perAccount > properties.accountMaxAttempts()) {
-            if (perAccount == properties.accountMaxAttempts() + 1L) {
-                log.warn("로그인 시도 제한 걸림 (아이디) ip={}", clientIp);
-            }
-            throw new ApiException(ErrorStatus.LOGIN_TOO_MANY_ATTEMPTS);
         }
     }
 
