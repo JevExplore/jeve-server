@@ -70,6 +70,9 @@ class ReviewControllerTest {
     @Autowired
     private JwtProvider jwtProvider;
 
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
     private AppUser admin;
     private String adminToken;
     private String userToken;
@@ -107,6 +110,24 @@ class ReviewControllerTest {
         assertThat(server.lastQuery.split("&")).contains("status=open", "limit=50", "offset=0");
         assertThat(server.lastQuery).doesNotContain("person_id");
         assertThat(server.lastInternalToken).isEqualTo(INTERNAL_TOKEN);
+    }
+
+    @Test
+    void 카드마다_사람_이름을_붙이고_없는_사람은_null() throws Exception {
+        jdbcTemplate.update("""
+                INSERT INTO identity.person (person_id, person_name, start_year, ax_start_year)
+                VALUES ('V0067', '김민수', DATE '2010-01-01', DATE '2015-01-01')
+                """);
+        server.respond(200, "[" + CARD + ", " + CARD.replace("V0067", "V0999") + "]");
+
+        mockMvc.perform(get("/api/v1/admin/reviews").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.reviews[0].personName").value("김민수"))
+                .andExpect(jsonPath("$.result.reviews[1].personId").value("V0999"))
+                .andExpect(jsonPath("$.result.reviews[1].personName").value(org.hamcrest.Matchers.nullValue()));
+
+        server.respond(200, CARD);
+        open().andExpect(status().isOk()).andExpect(jsonPath("$.result.personName").value("김민수"));
     }
 
     @Test

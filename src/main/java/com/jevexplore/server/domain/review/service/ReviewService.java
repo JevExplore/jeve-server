@@ -4,6 +4,7 @@ import com.jevexplore.server.domain.review.client.NormalizationApiClient;
 import com.jevexplore.server.domain.review.dto.ReviewDecisionRequest;
 import com.jevexplore.server.domain.review.dto.ReviewListResponse;
 import com.jevexplore.server.domain.review.dto.ReviewOpenRequest;
+import com.jevexplore.server.domain.review.repository.PersonNameRepository;
 import com.jevexplore.server.global.support.CamelCaseKeys;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -12,6 +13,8 @@ import org.springframework.stereotype.Service;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * User2 검토 카드 (#55). 정규화 서버를 중계만 함. 결정 저장, 참여 재계산, outbox는 정규화 서버 한 트랜잭션.
@@ -23,10 +26,11 @@ import java.util.Map;
 public class ReviewService {
 
     private final NormalizationApiClient normalizationApiClient;
+    private final PersonNameRepository personNameRepository;
 
     public ReviewListResponse list(String personId, String status, int limit, int offset) {
-        return new ReviewListResponse(
-                CamelCaseKeys.convertList(normalizationApiClient.listReviews(personId, status, limit, offset)));
+        return new ReviewListResponse(withPersonNames(
+                CamelCaseKeys.convertList(normalizationApiClient.listReviews(personId, status, limit, offset))));
     }
 
     public Map<String, Object> open(ReviewOpenRequest request) {
@@ -34,7 +38,7 @@ public class ReviewService {
         body.put("row_id", request.rowId());
         body.put("source_revision", request.sourceRevision());
         body.put("branch", request.branch());
-        return CamelCaseKeys.convertMap(normalizationApiClient.openReview(body));
+        return withPersonName(CamelCaseKeys.convertMap(normalizationApiClient.openReview(body)));
     }
 
     /** actor는 로그인한 ADMIN의 userId. 화면이 보낸 값은 안 씀 */
@@ -58,9 +62,37 @@ public class ReviewService {
                     return entry;
                 })
                 .toList());
-        Map<String, Object> result = CamelCaseKeys.convertMap(normalizationApiClient.decide(taskId, body));
+        Map<String, Object> result = withPersonName(CamelCaseKeys.convertMap(normalizationApiClient.decide(taskId, body)));
         log.info("검토 결정 actor={} taskId={} action={}", actorId, taskId, request.action());
         return result;
+    }
+
+    /**
+     * 카드마다 personName (identity.person.person_name). 정규화 서버는 person_id만 줘서 화면 '사람' 칸에 쓰려고 붙임.
+     * 목록은 한 번에 조회. 없는 사람이면 null
+     */
+    private List<Map<String, Object>> withPersonNames(List<Map<String, Object>> reviews) {
+        Set<String> personIds = reviews.stream()
+                .map(review -> review.get("personId"))
+                .filter(String.class::isInstance)
+                .map(String.class::cast)
+                .collect(Collectors.toSet());
+        Map<String, String> names = personNameRepository.findNames(personIds);
+        return reviews.stream().map(review -> withName(review, names)).toList();
+    }
+
+    private Map<String, Object> withPersonName(Map<String, Object> review) {
+        Object personId = review.get("personId");
+        Map<String, String> names = personId instanceof String id
+                ? personNameRepository.findNames(List.of(id))
+                : Map.of();
+        return withName(review, names);
+    }
+
+    private static Map<String, Object> withName(Map<String, Object> review, Map<String, String> names) {
+        Map<String, Object> named = new LinkedHashMap<>(review);
+        named.put("personName", names.get(String.valueOf(review.get("personId"))));
+        return named;
     }
 
     private static void putIfPresent(Map<String, Object> body, String key, Object value) {
