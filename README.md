@@ -53,6 +53,7 @@ export JAVA_HOME=$(/usr/libexec/java_home -v 21)   # macOS
   - 쓴 refresh token은 바로 폐기됨. 여러 탭에서 동시에 부르면 하나만 성공하고 나머지는 401이니 프론트에서 refresh 호출은 한 번만 나가게 묶어야 함
   - 폐기된 토큰이 10초 지나서 다시 오면 탈취로 보고 그 계정의 refresh token을 전부 폐기함
 - `POST /api/v1/auth/logout`: refresh token 폐기, 쿠키 삭제. 200, `result`는 `null`
+- `GET /api/v1/me`: 지금 로그인한 사람 `{userId, loginId, displayName, role}`. 새로고침 뒤 이름·역할 표시용. 토큰 없거나 막힌 계정이면 401 `AUTH4003`
 
 ```bash
 curl -X POST localhost:8080/api/v1/auth/login \
