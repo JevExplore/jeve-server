@@ -59,6 +59,21 @@ curl -X POST localhost:8080/api/v1/auth/login \
   -d '{"loginId":"admin","password":"jeve1234!"}'
 ```
 
+## 계정 관리 (ADMIN)
+회원가입 없이 ADMIN이 만들어요. 전부 ADMIN 토큰 필요(`/api/v1/admin/**`).
+
+- `GET /api/v1/admin/users`: 계정 목록 (막힌 계정 포함)
+- `POST /api/v1/admin/users`: `{loginId, password, displayName, role}`. 아이디는 영문, 숫자, `.`, `_`, `-` 3~50자, 초기 비밀번호 12자 이상. 같은 아이디면 409 `ACCOUNT4091`
+- `PATCH /api/v1/admin/users/{userId}/active`: `{"active": false}`면 막음. 그 계정 refresh token 전부 폐기, 쓰던 access token도 바로 401. 자기 계정은 400 `ACCOUNT4001`, 마지막 활성 관리자는 409 `ACCOUNT4092`
+- `PUT /api/v1/admin/users/{userId}/password`: `{password}`. 그 계정 refresh token 전부 폐기
+- 계정은 지우지 않아요(검토 이력이 가리킴). 이름, 역할 바꾸기는 아직 없음
+
+```bash
+curl -X POST localhost:8080/api/v1/admin/users \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"loginId":"teammate","password":"<12자 이상>","displayName":"팀원","role":"USER"}'
+```
+
 ## dev 초기 관리자
 
 dev에는 테스트 계정 시드가 없어요. 활성 ADMIN이 0명이면 서버가 뜰 때 Secret 값으로 관리자 1개를 만들어요(`AdminBootstrapRunner`). 이미 있으면 아무것도 안 해요.
