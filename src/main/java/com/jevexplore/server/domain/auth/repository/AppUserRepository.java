@@ -26,8 +26,13 @@ public interface AppUserRepository extends JpaRepository<AppUser, UUID> {
      * 활성 ADMIN이 0명이 되는 걸 막으려고, 마지막 관리자 확인 전에 씀
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT u FROM AppUser u WHERE u.userRole = :role AND u.active = true")
+    @Query("SELECT u FROM AppUser u WHERE u.userRole = :role AND u.active = true ORDER BY u.userId")
     List<AppUser> lockActiveByRole(@Param("role") UserRole role);
+
+    /** 그 계정 행을 잠그고 가져옴. 막기와 비밀번호 초기화가 겹쳐도 한쪽이 다른 쪽 변경을 덮어쓰지 않게 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT u FROM AppUser u WHERE u.userId = :userId")
+    Optional<AppUser> lockById(@Param("userId") UUID userId);
 
     /** 같은 login_id가 이미 있으면 아무것도 안 하고 0을 돌려줌. 초기 관리자 생성(#29)에서만 씀 */
     @Modifying

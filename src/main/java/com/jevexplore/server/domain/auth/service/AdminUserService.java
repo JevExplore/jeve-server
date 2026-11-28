@@ -65,16 +65,15 @@ public class AdminUserService {
         if (!active && actorId.equals(userId)) {
             throw new ApiException(ErrorStatus.ACCOUNT_SELF_DEACTIVATION);
         }
-        AppUser user = find(userId);
+        // 막을 때는 활성 ADMIN 행을 user_id 순서로 먼저 잠그고 대상 행을 잠금. 잠그는 순서를 항상 같게 해서
+        // 두 관리자가 서로를 동시에 막아도 교착 없이 한쪽이 기다렸다가 1명 남은 걸 봄
+        List<AppUser> activeAdmins = active ? List.of() : appUserRepository.lockActiveByRole(UserRole.ADMIN);
+        AppUser user = lock(userId);
         if (active) {
             user.activate();
         } else if (user.isActive()) {
-            if (user.getUserRole() == UserRole.ADMIN) {
-                // 활성 ADMIN을 잠그고 셈. 두 관리자가 서로를 동시에 막아도 한쪽은 기다렸다가 1명 남은 걸 봄
-                List<AppUser> activeAdmins = appUserRepository.lockActiveByRole(UserRole.ADMIN);
-                if (activeAdmins.size() <= 1) {
-                    throw new ApiException(ErrorStatus.ACCOUNT_LAST_ADMIN);
-                }
+            if (user.getUserRole() == UserRole.ADMIN && activeAdmins.size() <= 1) {
+                throw new ApiException(ErrorStatus.ACCOUNT_LAST_ADMIN);
             }
             user.deactivate();
             refreshTokenService.revokeAll(userId);
@@ -86,14 +85,16 @@ public class AdminUserService {
     /** 바꾸면 그 계정의 refresh token 전부 폐기 (다른 브라우저에 남은 로그인도 끊김) */
     @Transactional
     public void resetPassword(UUID actorId, UUID userId, String password) {
-        AppUser user = find(userId);
-        user.changePasswordHash(encode(password));
+        // BCrypt(약 100ms)는 행을 잠그기 전에
+        String passwordHash = encode(password);
+        AppUser user = lock(userId);
+        user.changePasswordHash(passwordHash);
         refreshTokenService.revokeAll(userId);
         log.info("비밀번호 초기화 actor={} userId={}", actorId, userId);
     }
 
-    private AppUser find(UUID userId) {
-        return appUserRepository.findById(userId).orElseThrow(() -> new ApiException(ErrorStatus.ACCOUNT_NOT_FOUND));
+    private AppUser lock(UUID userId) {
+        return appUserRepository.lockById(userId).orElseThrow(() -> new ApiException(ErrorStatus.ACCOUNT_NOT_FOUND));
     }
 
     private String encode(String password) {
