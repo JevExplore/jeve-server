@@ -44,6 +44,17 @@ class SwaggerConfigTest {
     }
 
     @Test
+    void 첫_화면_설명에_에러_코드가_전부_있다() throws Exception {
+        String description = com.jayway.jsonpath.JsonPath.read(
+                mockMvc.perform(get("/api/v3/api-docs")).andReturn().getResponse().getContentAsString(),
+                "$.info.description");
+        for (com.jevexplore.server.global.exception.ErrorStatus status
+                : com.jevexplore.server.global.exception.ErrorStatus.values()) {
+            org.assertj.core.api.Assertions.assertThat(description).contains("`" + status.getCode() + "`");
+        }
+    }
+
+    @Test
     void 토큰_없이_Swagger_UI가_열린다() throws Exception {
         mockMvc.perform(get("/api/swagger-ui/index.html")).andExpect(status().isOk());
     }
