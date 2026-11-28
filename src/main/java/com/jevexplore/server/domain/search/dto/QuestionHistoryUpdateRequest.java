@@ -2,6 +2,7 @@ package com.jevexplore.server.domain.search.dto;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 /**
@@ -11,7 +12,7 @@ import jakarta.validation.constraints.Size;
 @Schema(description = "질문 기록 이름 변경·고정. 바꿀 칸만 보냄")
 public record QuestionHistoryUpdateRequest(
         @Schema(description = "새 이름 (앞뒤 공백을 빼고 60자까지). \"\"이나 공백만이면 처음 질문으로 되돌림", example = "SOFA AWS 경험자")
-        @Size(max = 60) String title,
+        @Size(max = 60) @Pattern(regexp = "[^\\x00]*") String title,
         @Schema(description = "고정 여부", example = "true")
         Boolean pinned
 ) {
