@@ -15,7 +15,6 @@ public final class CamelCaseKeys {
     /** 안쪽 키가 데이터(보기 이름)인 객체. 키를 하나도 안 바꿈 (model_a, modelA 두 보기가 하나로 합쳐지지 않게) */
     private static final java.util.Set<String> DATA_KEYED = java.util.Set.of("signals");
 
-    private static final java.util.regex.Pattern SNAKE_KEY = java.util.regex.Pattern.compile("^[a-z][a-z0-9]*(_[a-z0-9]+)+$");
 
     private CamelCaseKeys() {
     }
@@ -26,7 +25,7 @@ public final class CamelCaseKeys {
             Map<String, Object> converted = new LinkedHashMap<>();
             map.forEach((key, inner) -> {
                 String name = String.valueOf(key);
-                String camel = SNAKE_KEY.matcher(name).matches() ? toCamel(name) : name;
+                String camel = isSnakeKey(name) ? toCamel(name) : name;
                 if (DATA_KEYED.contains(name) && inner instanceof Map<?, ?> data) {
                     Map<String, Object> kept = new LinkedHashMap<>();
                     data.forEach((label, score) -> kept.put(String.valueOf(label), convert(score)));
@@ -51,6 +50,31 @@ public final class CamelCaseKeys {
     @SuppressWarnings("unchecked")
     public static List<Map<String, Object>> convertList(List<Map<String, Object>> list) {
         return list == null ? null : (List<Map<String, Object>>) convert(list);
+    }
+
+    /**
+     * 소문자로 시작하고 소문자·숫자 구간을 '_' 하나로 이은 키인지 (project_name, top_n_2). 정규식 반복 그룹은 구간이 아주 많으면
+     * 스택을 넘칠 수 있어서 한 글자씩 봄
+     */
+    static boolean isSnakeKey(String key) {
+        if (key.isEmpty() || key.charAt(0) < 'a' || key.charAt(0) > 'z') {
+            return false;
+        }
+        boolean hasUnderscore = false;
+        char previous = 0;
+        for (int i = 0; i < key.length(); i++) {
+            char c = key.charAt(i);
+            if (c == '_') {
+                if (previous == '_') {
+                    return false;
+                }
+                hasUnderscore = true;
+            } else if (!(c >= 'a' && c <= 'z') && !(c >= '0' && c <= '9')) {
+                return false;
+            }
+            previous = c;
+        }
+        return hasUnderscore && previous != '_';
     }
 
     static String toCamel(String snake) {

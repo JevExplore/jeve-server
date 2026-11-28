@@ -36,6 +36,25 @@ class CamelCaseKeysTest {
     }
 
     @Test
+    void 구간이_아주_많은_키도_스택_오버플로_없이_바꾼다() {
+        String key = "a" + "_b".repeat(50_000);
+        Object converted = CamelCaseKeys.convert(Map.of(key, 1));
+        assertThat(((Map<?, ?>) converted).keySet().iterator().next()).isEqualTo("a" + "B".repeat(50_000));
+    }
+
+    @Test
+    void snake_case_판별() {
+        assertThat(CamelCaseKeys.isSnakeKey("project_name")).isTrue();
+        assertThat(CamelCaseKeys.isSnakeKey("top_n_2")).isTrue();
+        assertThat(CamelCaseKeys.isSnakeKey("type")).isFalse();
+        assertThat(CamelCaseKeys.isSnakeKey("a__b")).isFalse();
+        assertThat(CamelCaseKeys.isSnakeKey("a_b_")).isFalse();
+        assertThat(CamelCaseKeys.isSnakeKey("_a")).isFalse();
+        assertThat(CamelCaseKeys.isSnakeKey("NOT_LISTED")).isFalse();
+        assertThat(CamelCaseKeys.isSnakeKey("목록_없음")).isFalse();
+    }
+
+    @Test
     void 값과_이미_camelCase인_키는_그대로() {
         assertThat(CamelCaseKeys.convert(Map.of("type", "top_n", "personId", "V0067")))
                 .isEqualTo(Map.of("type", "top_n", "personId", "V0067"));
