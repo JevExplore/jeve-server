@@ -24,9 +24,10 @@ export JAVA_HOME=$(/usr/libexec/java_home -v 21)   # macOS
 ```
 
 ## Swagger
-http://localhost:8080/swagger-ui/index.html
-
-- `.env`에 `SWAGGER_ENABLED=true`일 때만 열림. 예전에 만든 `.env`면 이 줄 추가
+- 로컬: http://localhost:8080/api/swagger-ui.html
+- dev: https://p2-3.skala-ai.com/api/swagger-ui.html (교육장 네트워크에서만)
+- `SWAGGER_ENABLED=true`일 때만 열림. 로컬은 `.env`, dev는 `k8s/configmap.yaml`. 예전에 만든 `.env`면 이 줄 추가
+- dev ingress가 `/api`만 server로 보내서 Swagger도 `/api` 아래에 둠 (API 문서 JSON은 `/api/v3/api-docs`)
 - 로그인 API로 받은 `accessToken`을 우측 상단 Authorize에 넣으면 나머지 API도 바로 호출됨
 
 ## 로그인 (로컬)

@@ -116,7 +116,7 @@ com.jevexplore.server
   - 실패 code: 로그인 `AUTH4001`(아이디 없음·비번 틀림·비활성 모두 같음), 재발급 `AUTH4002`, 토큰 없음·만료·서명 오류·비활성 `AUTH4003`, 권한 없음 `AUTH4004`. 프론트는 `AUTH4003`이면 refresh 한 번 시도, `AUTH4002`면 로그아웃
 - 경로 규칙은 `SecurityConfig` 한 곳에서 관리한다
   - 토큰 없이 허용: `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout`, `/actuator/health/**`, `/actuator/info`, `/error`
-  - Swagger(`/swagger-ui.html`, `/swagger-ui/**`, `/v3/api-docs/**`)도 토큰 없이 허용. `SWAGGER_ENABLED=true`일 때만 열리고 아니면 404. local은 `.env.example`에서 켜고 dev는 기본 꺼짐
+  - Swagger(`/api/swagger-ui.html`, `/api/swagger-ui/**`, `/api/v3/api-docs/**`)도 토큰 없이 허용. `SWAGGER_ENABLED=true`일 때만 열리고 아니면 404. local은 `.env.example`, dev는 `k8s/configmap.yaml`에서 켬. dev ingress가 `/api`만 server로 보내서 `/api` 아래에 둠
   - `/api/v1/admin/**`은 ADMIN만. User2 전용 API는 이 경로 아래에 만든다
   - 그 외 전부 토큰 필요
 - 계정은 `auth.app_user`. 회원가입 없이 관리자가 발급한다. 비밀번호는 BCrypt(`password_hash`)로만 저장
