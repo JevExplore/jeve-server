@@ -164,8 +164,9 @@ JPA/Neo4j 트랜잭션 매니저 분리(Neo4j repository를 처음 만들 때), 
 - 내부 Python 서버 호출: 검색 에이전트(`search/client/SearchAgentClient`, `SEARCH_AGENT_BASE_URL`), 정규화 서버 검토 API(`review/client/NormalizationApiClient`, `NORMALIZATION_API_BASE_URL`)
   - 주소가 비어 있어도 서버는 뜨고 그 API만 `COMMON500`. 내부 토큰은 `X-Internal-Token`(`INTERNAL_API_TOKEN`)
   - 요청은 snake_case로 보내고 응답은 `CamelCaseKeys`(`global/support`)로 소문자 snake_case 키만 camelCase로 바꾼다. 데이터가 키인 객체(`signals`)는 안 바꾼다
-  - 연결 실패, 타임아웃, 성공 응답인데 본문 없음, 읽을 수 없는 응답, 3xx, 502·503·504는 502(`SEARCH5021`, `REVIEW5021`)
-  - 오류 응답 매핑은 다름: 검색 에이전트는 본문의 오류 키(`{"error": ...}`)로, 본문이 비면 `SEARCH5021`. 정규화 서버는 오류 키가 없어서 HTTP 상태로(404 → `REVIEW4041`, 409 → `REVIEW4091`, 422 → `REVIEW4001`)
+  - 연결 실패, 타임아웃, 3xx, 성공 응답의 본문 없음·읽기 실패는 502(`SEARCH5021`, `REVIEW5021`)
+  - 검색 에이전트 4xx·5xx: 본문이 비면 `SEARCH5021`. 있으면 `error` 키로 매핑. 키가 없거나 못 읽는데 상태가 502·503·504면 `SEARCH5021`, 모르는 키는 `COMMON500`
+  - 정규화 서버 4xx·5xx: 오류 키가 없어서 상태로 매핑. 404 `REVIEW4041`, 409 `REVIEW4091`, 422 `REVIEW4001`, 502·503·504 `REVIEW5021`, 그 밖에는 `COMMON500`
   - 쿼리 값은 URI 변수로 바인딩한다(`{sessionId}`). 값의 `{`를 템플릿으로 읽지 않게
   - 요청, 응답 본문에 실명이 있어서 로그에 안 남긴다. 연결 실패 로그도 예외 메시지(요청 경로, 쿼리) 대신 원인 종류만
   - 사람을 기록하는 값(검토 결정의 `actor`)은 요청 본문이 아니라 로그인한 계정의 userId를 넣는다
