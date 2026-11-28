@@ -45,6 +45,8 @@ public class SearchGraphController {
 
     @Operation(summary = "그래프에서 다시 묻기",
             description = "결과 그래프 위에서 관계 질문. result는 {scope, notes, items, evidence}. "
+                    + "scope는 result(지금 결과 인물 안에서) 또는 all(그래프 전체), notes는 해석 안내, "
+                    + "items는 답에 든 인물과 이유, evidence는 근거 그래프 {nodes, edges}. "
                     + "실패: 400 COMMON400, 404 SEARCH4041(없거나 남의 세션), 502 SEARCH5021")
     @PostMapping("/graph/query")
     public ApiResponse<Map<String, Object>> query(@Valid @RequestBody GraphQueryRequest request,

@@ -19,9 +19,9 @@ public record ReviewDecisionRequest(
         @NotNull @Pattern(regexp = "^(approve|changes_requested)$") String action,
         @Schema(description = "카드를 받았을 때의 decisionRevision. 그사이 바뀌었으면 409 REVIEW4091", example = "3")
         @NotNull @Positive Long decisionRevision,
-        @Schema(description = "검토 메모 (2000자)", example = "고객사 표기 확인함", nullable = true)
+        @Schema(description = "검토 메모 (2000자). changes_requested면 필수", example = "고객사 표기 확인 부탁드려요", nullable = true)
         @Size(max = 2000) String note,
-        @Schema(description = "이번 결정에 넣을 카드 항목 ID", nullable = true)
+        @Schema(description = "지금 카드에서 이번 결정 대상으로 고른 항목 ID (100개까지). 안 보내거나 null이면 정규화 서버에 안 넘기고, []는 그대로 넘김", nullable = true)
         @Size(max = 100) List<@NotNull @NotBlank @Size(max = 64) String> itemIds,
         // master 코드 (P0505, C0002). 빈 값, 공백은 400
         @Schema(description = "고른 프로젝트 master 코드. 빈 값은 400", example = "P0505", nullable = true)
