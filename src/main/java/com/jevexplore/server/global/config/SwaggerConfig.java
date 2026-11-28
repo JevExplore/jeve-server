@@ -43,7 +43,7 @@ public class SwaggerConfig {
                 - 로그인(`POST /api/v1/auth/login`) 응답의 `result.accessToken`을 오른쪽 위 Authorize에 넣으면 인증이 필요한 요청에 Bearer가 붙음. 로그인·재발급·로그아웃은 Bearer 없이 호출
                 - refresh token은 `refresh_token` 쿠키(HttpOnly, Secure, SameSite=Strict, Path=/api/v1/auth). body로는 안 옴
                 - 쿠키가 SameSite=Strict라 프론트와 API가 같은 사이트여야 재발급이 됨. 배포 환경은 HTTPS, 로컬 `http://localhost`는 Chrome에서 확인 가능. 출처가 다르면 `CORS_ALLOWED_ORIGINS`에 프론트 출처를 넣고 로그인·재발급·로그아웃을 credentials include로 호출
-                - 401 AUTH4003이면 refresh 한 번. 여러 요청이 동시에 AUTH4003을 받으면 진행 중인 refresh 하나를 같이 기다림 (각자 부르면 먼저 끝난 쪽이 쿠키를 바꿔서 나머지는 AUTH4002)
+                - 401 AUTH4003이면 refresh 한 번. 같은 refresh token은 한 번만 쓸 수 있어서 refresh를 겹쳐 부르면 한 요청만 성공하고 나머지는 401 AUTH4002일 수 있음. 여러 요청이 동시에 AUTH4003을 받으면 진행 중인 refresh 하나를 같이 기다림
                 - refresh가 401 AUTH4002(쿠키 없음·만료·폐기)면 다시 로그인
                 - `/api/v1/admin/**`은 ADMIN만. 로그인했는데 권한이 없으면 403 AUTH4004
 
