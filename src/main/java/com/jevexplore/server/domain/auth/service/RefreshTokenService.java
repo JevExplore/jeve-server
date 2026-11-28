@@ -56,8 +56,10 @@ public class RefreshTokenService {
         if (owner.isPresent()) {
             refreshTokenRepository.markUsed(tokenHash, owner.get().userId(), jwtProperties.refreshTokenValidity(),
                     REUSE_GRACE);
-            // 관리자가 전부 폐기한 뒤라도 그 전에 시작한 로그인, 재발급이 늦게 저장한 토큰이면 거절
-            if (owner.get().authTime() <= refreshTokenRepository.revokedAt(owner.get().userId())) {
+            // 관리자가 전부 폐기한 계정이면, 그 전에 시작한 로그인, 재발급이 늦게 저장한 토큰은 거절.
+            // 폐기 기록이 없으면(0) 비교 안 함. 시각 키가 없는 예전 토큰(authTime 0)도 그대로 통과
+            long revokedAt = refreshTokenRepository.revokedAt(owner.get().userId());
+            if (revokedAt > 0 && owner.get().authTime() <= revokedAt) {
                 return Optional.empty();
             }
             return owner;
