@@ -63,6 +63,10 @@ jobs:
           openai-api-key: ${{ secrets.OPENAI_API_KEY }}
           permission-profile: ":read-only"
           model: gpt-6.2-astra
+          # 비워 두면 reasoning effort none으로 돌아서 얕게 봄
+          effort: high
+          # high로 길어지는 시간을 fast tier로 줄임. 모델이 fast를 지원 안 하면 이 줄 빼기
+          codex-args: '-c service_tier="fast"'
           # 결과를 파일로 받음. 환경변수로 넘기면 긴 리뷰(약 128KiB 넘음)에서 댓글 step이 시작도 못 함
           output-file: ${{ runner.temp }}/codex-review.md
           prompt: |
