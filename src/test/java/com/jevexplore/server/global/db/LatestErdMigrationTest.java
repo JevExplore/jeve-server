@@ -20,7 +20,7 @@ class LatestErdMigrationTest {
     private JdbcTemplate jdbcTemplate;
 
     @Test
-    void migratesAll29TablesAnd2Views() {
+    void migratesAll29TablesAnd2ViewsWithoutCompatView() {
         Integer tableCount = jdbcTemplate.queryForObject("""
                 SELECT count(*)
                 FROM information_schema.tables
@@ -34,12 +34,9 @@ class LatestErdMigrationTest {
                 WHERE table_schema = 'final'
                   AND table_type = 'VIEW'
                 """, Integer.class);
-        String oldAppUserType = jdbcTemplate.queryForObject("""
-                SELECT table_type
-                FROM information_schema.tables
-                WHERE table_schema = 'identity'
-                  AND table_name = 'app_user'
-                """, String.class);
+        // V2 호환 뷰는 V3에서 지움
+        String oldAppUser = jdbcTemplate.queryForObject(
+                "SELECT to_regclass('identity.app_user')::text", String.class);
         String newAppUser = jdbcTemplate.queryForObject(
                 "SELECT to_regclass('auth.app_user')::text", String.class);
         String queryHistory = jdbcTemplate.queryForObject(
@@ -47,24 +44,37 @@ class LatestErdMigrationTest {
 
         assertThat(tableCount).isEqualTo(29);
         assertThat(viewCount).isEqualTo(2);
-        assertThat(oldAppUserType).isEqualTo("VIEW");
+        assertThat(oldAppUser).isNull();
         assertThat(newAppUser).isNotNull();
         assertThat(queryHistory).isNotNull();
     }
 
     @Test
-    void identityAppUserViewWritesThroughToAuthAppUser() {
-        // 롤링 배포 중 예전 파드가 identity.app_user로 쓰고 읽어도 auth.app_user에 반영되는지
-        UUID userId = UUID.randomUUID();
-        jdbcTemplate.update("""
-                INSERT INTO identity.app_user (user_id, login_id, password_hash, display_name, user_role)
-                VALUES (?, 'view-check', 'hash', '뷰 확인', 'USER')
-                """, userId);
-        jdbcTemplate.update("UPDATE identity.app_user SET is_active = false WHERE user_id = ?", userId);
+    void rejectsOutboxUnknownStatus() {
+        // V3: dev에만 있던 outbox status CHECK를 빈 DB에도 추가. 사람 FK에 막힌 게 아니라 CHECK(23514)에 막혔는지까지 봄
+        seedCareerRow("T9010", "T9010-001");
+        assertThatThrownBy(() -> jdbcTemplate.update("""
+                INSERT INTO ops.outbox (aggregate, aggregate_id, event_type, payload, payload_hash, person_id,
+                                        publish_revision, status)
+                VALUES ('participation', 'p-1', 'UPSERT', '{}'::jsonb, 'hash', 'T9010', 1, 'done')
+                """))
+                .rootCause()
+                .isInstanceOfSatisfying(java.sql.SQLException.class,
+                        ex -> assertThat(ex.getSQLState()).isEqualTo("23514"));
+    }
 
-        Boolean active = jdbcTemplate.queryForObject(
-                "SELECT is_active FROM auth.app_user WHERE user_id = ?", Boolean.class, userId);
-        assertThat(active).isFalse();
+    @Test
+    void rejectsSameSourceDocumentTwice() {
+        // V3: (bucket, object_key, content_hash) UNIQUE. S3 같은 파일을 두 번 적재하지 않게
+        String insert = """
+                INSERT INTO source.document (source_id, bucket, object_key, content_hash)
+                VALUES (?, 'test-bucket', 'test/dup.json', 'same-hash')
+                """;
+        jdbcTemplate.update(insert, UUID.randomUUID());
+        assertThatThrownBy(() -> jdbcTemplate.update(insert, UUID.randomUUID()))
+                .rootCause()
+                .isInstanceOfSatisfying(java.sql.SQLException.class,
+                        ex -> assertThat(ex.getSQLState()).isEqualTo("23505"));
     }
 
     @Test
