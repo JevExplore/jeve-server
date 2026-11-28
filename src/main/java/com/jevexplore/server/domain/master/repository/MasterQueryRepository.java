@@ -69,14 +69,16 @@ public class MasterQueryRepository {
                  ORDER BY type_order, code
                  OFFSET :offset LIMIT :limit
             ), latest AS (
-                SELECT DISTINCT ON (v.rule_id) v.rule_id, v.status, v.entity_type,
+                -- 최신 revision인지는 대상과 상관없이 봐야 함 (대상을 먼저 거르면 다른 코드로 옮긴 규칙의 예전 revision이 셈에 들어감)
+                SELECT v.rule_id, v.status, v.entity_type,
                        CASE v.entity_type WHEN 'client' THEN v.client_id WHEN 'tech' THEN v.tech_id
                                           WHEN 'role' THEN v.role_id END AS target
                   FROM dictionary.rule_version v
                  WHERE (v.entity_type, CASE v.entity_type WHEN 'client' THEN v.client_id WHEN 'tech' THEN v.tech_id
                                                          WHEN 'role' THEN v.role_id END)
                        IN (SELECT type, code FROM paged WHERE has_alias)
-                 ORDER BY v.rule_id, v.revision DESC
+                   AND NOT EXISTS (SELECT 1 FROM dictionary.rule_version newer
+                                    WHERE newer.rule_id = v.rule_id AND newer.revision > v.revision)
             )
             SELECT p.type, p.code, p.name, p.category,
                    CASE WHEN p.has_alias THEN

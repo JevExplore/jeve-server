@@ -126,8 +126,16 @@ class MasterQueryControllerTest {
         list("?query=zqm&type=client").andExpect(jsonPath("$.result.entries[0].code").value("CZQ1"));
         list("?query=ZQ마스터 역할").andExpect(jsonPath("$.result.entries[0].code").value("RZQ1"));
         // %, _ 는 글자 그대로 (모든 행에 걸리지 않게)
-        mockMvc.perform(get(API).param("query", "%").header("Authorization", "Bearer " + adminToken))
-                .andExpect(jsonPath("$.result.total").value(0));
+        // 이스케이프가 없으면 %는 모든 ZQ 행, _는 'ZQ마스터 Boot' 같은 행에도 걸림
+        jdbc.update("INSERT INTO master.tech (tech_id, name, category) VALUES ('SZQ3', 'ZQ마스터%a', 'ZQ 분류')");
+        jdbc.update("INSERT INTO master.tech (tech_id, name, category) VALUES ('SZQ4', 'ZQ마스터_b', 'ZQ 분류')");
+        String[][] cases = {{KEY + "%", "SZQ3"}, {KEY + "_", "SZQ4"}};
+        for (String[] c : cases) {
+            // URI 변수로 넣어야 %가 인코딩돼서 그대로 감
+            mockMvc.perform(get(API + "?type=tech&query={query}", c[0]).header("Authorization", "Bearer " + adminToken))
+                    .andExpect(jsonPath("$.result.total").value(1))
+                    .andExpect(jsonPath("$.result.entries[0].code").value(c[1]));
+        }
     }
 
     @Test
@@ -152,6 +160,18 @@ class MasterQueryControllerTest {
                 .andExpect(jsonPath("$.result.entries[1].code").value("SZQ2"))
                 .andExpect(jsonPath("$.result.entries[1].aliasCount").value(1));
         list("?type=client&query=" + KEY).andExpect(jsonPath("$.result.entries[0].aliasCount").value(1));
+    }
+
+    @Test
+    void 대상을_옮긴_규칙은_예전_대상에_안_센다() throws Exception {
+        // 리비전 1은 SZQ1, 리비전 2는 SZQ2 (둘 다 active) → SZQ1 2개 그대로, SZQ2 1개
+        UUID moved = alias("tech", "zq move", "SZQ1", "active", null, 1);
+        jdbc.update("""
+                INSERT INTO dictionary.rule_version (rule_id, revision, entity_type, alias_key, tech_id, origin, status)
+                VALUES (?, 2, 'tech', 'zq move', 'SZQ2', 'baseline', 'active')
+                """, moved);
+        list("?type=tech&query=" + KEY + "&size=1&page=0").andExpect(jsonPath("$.result.entries[0].aliasCount").value(2));
+        list("?type=tech&query=" + KEY + "&size=1&page=1").andExpect(jsonPath("$.result.entries[0].aliasCount").value(1));
     }
 
     @Test
