@@ -64,9 +64,9 @@ curl -X POST localhost:8080/api/v1/auth/login \
 
 - `GET /api/v1/admin/users`: 계정 목록 (막힌 계정 포함)
 - `POST /api/v1/admin/users`: `{loginId, password, displayName, role}`. 아이디는 영문, 숫자, `.`, `_`, `-` 3~50자, 초기 비밀번호 12자 이상. 같은 아이디면 409 `ACCOUNT4091`
-- `PATCH /api/v1/admin/users/{userId}/active`: `{"active": false}`면 막음. 그 계정 refresh token 전부 폐기, 쓰던 access token도 바로 401. 자기 계정은 400 `ACCOUNT4001`, 마지막 활성 관리자는 409 `ACCOUNT4092`
-- `PUT /api/v1/admin/users/{userId}/password`: `{password}`. 그 계정 refresh token 전부 폐기
-- 막기, 비밀번호 초기화는 `auth.app_user.refresh_version`을 +1 해요. refresh token은 발급 때 버전을 같이 저장하고 재발급 때 DB 값과 다르면 401이라, Redis 정리가 실패해도 예전 토큰은 못 써요
+- `PATCH /api/v1/admin/users/{userId}/active`: `{"active": false}`면 막음. 그 전에 나간 refresh token은 재발급 안 되고, 쓰던 access token도 바로 401. 자기 계정은 400 `ACCOUNT4001`, 마지막 활성 관리자는 409 `ACCOUNT4092`
+- `PUT /api/v1/admin/users/{userId}/password`: `{password}`. 그 전에 나간 refresh token은 재발급 안 됨
+- 막기, 비밀번호 초기화는 `auth.app_user.refresh_version`을 +1 해요. refresh token은 발급 때 버전을 같이 저장하고 재발급 때 DB 값과 다르면 401. 예전 토큰 키는 지우지 않고 TTL로 사라져요
 - 계정은 지우지 않아요(검토 이력이 가리킴). 이름, 역할 바꾸기는 아직 없음
 
 ```bash

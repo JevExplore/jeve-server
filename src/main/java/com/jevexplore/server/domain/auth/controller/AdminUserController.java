@@ -48,7 +48,7 @@ public class AdminUserController {
     }
 
     @Operation(summary = "계정 막기, 다시 열기",
-            description = "막으면 그 계정의 refresh token도 전부 폐기되고 쓰던 access token도 바로 401. "
+            description = "막으면 그 전에 나간 refresh token은 재발급 안 되고 쓰던 access token도 바로 401. "
                     + "실패: 400 ACCOUNT4001(자기 계정), 404 ACCOUNT4041, 409 ACCOUNT4092(마지막 활성 관리자)")
     @PatchMapping("/{userId}/active")
     public ApiResponse<AdminUserResponse> changeActive(@PathVariable UUID userId,
@@ -58,7 +58,7 @@ public class AdminUserController {
     }
 
     @Operation(summary = "비밀번호 초기화",
-            description = "12자 이상, 72바이트 이하. 그 계정의 refresh token 전부 폐기(다른 곳 로그인도 끊김). result는 null. "
+            description = "12자 이상, 72바이트 이하. 그 전에 나간 refresh token은 재발급 안 됨(다른 곳 로그인도 끊김). result는 null. "
                     + "실패: 400 COMMON400, 404 ACCOUNT4041")
     @PutMapping("/{userId}/password")
     public ApiResponse<Void> resetPassword(@PathVariable UUID userId,

@@ -68,14 +68,6 @@ public class RefreshTokenService {
         return Optional.empty();
     }
 
-    /**
-     * 그 계정의 refresh token을 Redis에서 지움 (계정을 막거나 비밀번호를 바꿨을 때).
-     * 정리용. 못 쓰게 막는 건 DB refresh_version이 함 (지우다 실패해도 버전이 달라서 재발급 안 됨)
-     */
-    public void revokeAll(UUID userId) {
-        refreshTokenRepository.deleteAllByUserId(userId);
-    }
-
     /** 로그아웃. 이미 없는 토큰이어도 그냥 넘어감 */
     public void revoke(String token) {
         if (token != null && !token.isBlank()) {

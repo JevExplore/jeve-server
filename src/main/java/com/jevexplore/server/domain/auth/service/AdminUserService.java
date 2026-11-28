@@ -14,8 +14,6 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -35,7 +33,6 @@ public class AdminUserService {
 
     private final AppUserRepository appUserRepository;
     private final PasswordEncoder passwordEncoder;
-    private final RefreshTokenService refreshTokenService;
 
     @Transactional(readOnly = true)
     public AdminUserListResponse list() {
@@ -61,7 +58,10 @@ public class AdminUserService {
         return AdminUserResponse.from(user);
     }
 
-    /** 막으면 그 계정의 refresh token도 전부 폐기. access token은 요청마다 DB에서 활성 여부를 봐서 바로 막힘 */
+    /**
+     * 막으면 refresh_version +1로 그 전에 나간 refresh token을 전부 못 쓰게 함. access token은 요청마다 DB에서
+     * 활성 여부를 봐서 바로 막힘. Redis 키는 따로 안 지움 (계정 기준으로 지우면 커밋 직후 새로 로그인한 토큰까지 지울 수 있음, TTL로 사라짐)
+     */
     @Transactional
     public AdminUserResponse changeActive(UUID actorId, UUID userId, boolean active) {
         if (!active && actorId.equals(userId)) {
@@ -79,13 +79,12 @@ public class AdminUserService {
             }
             user.deactivate();
             user.invalidateRefreshTokens();
-            revokeTokensAfterCommit(userId);
         }
         log.info("계정 {} actor={} userId={}", active ? "활성화" : "비활성화", actorId, userId);
         return AdminUserResponse.from(user);
     }
 
-    /** 바꾸면 그 계정의 refresh token 전부 폐기 (다른 브라우저에 남은 로그인도 끊김) */
+    /** refresh_version +1로 그 전에 나간 refresh token을 전부 못 쓰게 함 (다른 브라우저에 남은 로그인도 재발급 때 끊김) */
     @Transactional
     public void resetPassword(UUID actorId, UUID userId, String password) {
         // BCrypt(약 100ms)는 행을 잠그기 전에
@@ -93,26 +92,7 @@ public class AdminUserService {
         AppUser user = lock(userId);
         user.changePasswordHash(passwordHash);
         user.invalidateRefreshTokens();
-        revokeTokensAfterCommit(userId);
         log.info("비밀번호 초기화 actor={} userId={}", actorId, userId);
-    }
-
-    /**
-     * Redis 토큰 정리는 DB 커밋 뒤에 (롤백되면 안 지움). 못 쓰게 막는 건 같은 트랜잭션의 refresh_version +1이라
-     * 여기서 실패해도 남은 토큰은 재발급 때 버전이 달라서 거절됨
-     */
-    private void revokeTokensAfterCommit(UUID userId) {
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                try {
-                    refreshTokenService.revokeAll(userId);
-                } catch (RuntimeException e) {
-                    // 버전으로 이미 막혀 있어서 남은 키는 TTL로 사라짐
-                    log.warn("refresh token 정리 실패 userId={}. 버전이 바뀌어 재발급은 안 됨", userId, e);
-                }
-            }
-        });
     }
 
     private AppUser lock(UUID userId) {
