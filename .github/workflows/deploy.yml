@@ -5,11 +5,6 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# 배포 대상(dev의 jeve-server) 기준으로 하나씩. 브랜치별로 잡으면 다른 브랜치 실행이 main 배포와 겹침
-concurrency:
-  group: deploy-server-dev
-  cancel-in-progress: false
-
 permissions:
   id-token: write
   contents: read
@@ -26,8 +21,17 @@ jobs:
   deploy:
     # workflow_dispatch는 브랜치를 고를 수 있어서 main일 때만 (수동 재배포는 main으로)
     if: github.ref == 'refs/heads/main'
+    # 배포 대상(dev의 jeve-server) 기준으로 하나씩. job에 둬서 위 조건을 통과한 실행만 대기열에 들어감
+    # (워크플로 전체에 두면 skip될 다른 브랜치 실행이 대기 중인 main 배포를 밀어낼 수 있음)
+    concurrency:
+      group: deploy-server-dev
+      cancel-in-progress: false
     runs-on: self-hosted
     steps:
+      # 표현식 비교는 대소문자를 안 가려서(refs/heads/Main도 통과) 자격 증명 받기 전에 한 번 더 정확히 확인
+      - name: main 브랜치 확인
+        run: '[[ "$GITHUB_REF" == "refs/heads/main" ]] || { echo "main에서만 배포함 ($GITHUB_REF)"; exit 1; }'
+        shell: bash
       - uses: actions/checkout@v4
       - uses: aws-actions/configure-aws-credentials@v4
         with:
