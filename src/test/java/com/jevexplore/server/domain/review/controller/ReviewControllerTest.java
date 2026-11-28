@@ -138,24 +138,33 @@ class ReviewControllerTest {
         server.respond(200, knownCard);
         open().andExpect(status().isOk()).andExpect(jsonPath("$.result.personName").value("테스트 이름"));
 
-        // 결정 응답에도 이름이 붙음
+        // 결정 응답은 이름을 조회하지 않음 (저장 뒤 응답을 늦추지 않게)
         server.respond(200, knownCard);
         decide("{\"action\": \"approve\", \"decisionRevision\": 3}")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result.personName").value("테스트 이름"));
+                .andExpect(jsonPath("$.result.personName").value(org.hamcrest.Matchers.nullValue()));
     }
 
     @Test
-    void 이름_조회가_실패해도_결정은_성공으로_주고_이름만_null() throws Exception {
+    void 이름_조회가_실패해도_카드는_주고_이름만_null() throws Exception {
         org.mockito.Mockito.doThrow(new org.springframework.dao.DataAccessResourceFailureException("db down"))
                 .when(personNameRepository).findNames(org.mockito.ArgumentMatchers.any());
         server.respond(200, CARD);
 
-        decide("{\"action\": \"approve\", \"decisionRevision\": 3}")
-                .andExpect(status().isOk())
+        open().andExpect(status().isOk())
                 .andExpect(jsonPath("$.result.taskId").value(7))
                 .andExpect(jsonPath("$.result.personName").value(org.hamcrest.Matchers.nullValue()));
         org.mockito.Mockito.reset(personNameRepository);
+    }
+
+    @Test
+    void 결정_응답은_이름을_조회하지_않는다() throws Exception {
+        org.mockito.Mockito.clearInvocations(personNameRepository);
+        server.respond(200, CARD);
+
+        decide("{\"action\": \"approve\", \"decisionRevision\": 3}").andExpect(status().isOk());
+        org.mockito.Mockito.verify(personNameRepository, org.mockito.Mockito.never())
+                .findNames(org.mockito.ArgumentMatchers.any());
     }
 
     @Test

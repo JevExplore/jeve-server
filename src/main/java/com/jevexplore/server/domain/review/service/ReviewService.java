@@ -64,9 +64,10 @@ public class ReviewService {
                 })
                 .toList());
         Map<String, Object> decided = CamelCaseKeys.convertMap(normalizationApiClient.decide(taskId, body));
-        // 결정은 이미 저장됨. 이름 조회가 실패해도 성공으로 응답 (실패로 주면 같은 revision으로 다시 보내서 409)
         log.info("검토 결정 actor={} taskId={} action={}", actorId, taskId, request.action());
-        return withPersonName(decided);
+        // 결정은 이미 저장된 뒤라 이름 조회(DB 커넥션 대기 포함)로 응답을 늦추지 않음. 늦어서 화면이 끊고 다시 보내면 409.
+        // 화면은 결정 응답의 카드를 안 씀(목록을 다시 받음). 모양만 목록·열기와 같게 personName은 null
+        return withName(decided, Map.of());
     }
 
     /**
