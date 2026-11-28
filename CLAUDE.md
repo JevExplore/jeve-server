@@ -103,6 +103,7 @@ com.jevexplore.server
 - 인증은 JWT(HS256) access token. `Authorization: Bearer <token>`으로 받고 `oauth2ResourceServer().jwt()`가 검증한다
   - 서명키 `JWT_SECRET`(32바이트 이상), 유효 시간 `JWT_ACCESS_TOKEN_VALIDITY`(기본 `PT1H`). dev는 Secret으로 주입
   - 서명·만료가 맞아도 요청마다 계정을 DB에서 다시 본다(`JwtUserAuthenticationConverter` → auth 도메인의 `TokenUserLookup` 구현). 비활성 계정이면 401, 권한은 토큰 클레임이 아니라 DB의 현재 `user_role`로 `ROLE_USER`/`ROLE_ADMIN`을 준다. 비활성화·역할 변경이 토큰 만료를 기다리지 않고 바로 먹게 하려는 것. USER = User1(검색), ADMIN = User2(검토·관리)
+  - access token에 `ver`(발급 때 `refresh_version`) 클레임이 있고 DB 값과 다르면 401(#76). 막기·비밀번호 초기화로 버전이 오르면 다시 열어도 그 전 access token은 안 통함. `ver` 없는 예전 토큰은 0으로 봄. `app.auth.access-version-check-enabled`(`ACCESS_VERSION_CHECK_ENABLED`, 기본 true)로 끌 수 있음
   - global은 domain을 import하지 않는다. global에서 계정 정보가 필요하면 `TokenUserLookup`처럼 global에 인터페이스를 두고 domain에서 구현한다
   - 로그인·재발급·로그아웃 요청(`POST /api/v1/auth/login`, `/refresh`, `/logout`)에 붙은 Bearer 헤더는 읽지 않는다. 만료 토큰을 가진 채 부를 때 401이 나지 않게
 - refresh token
