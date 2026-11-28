@@ -29,7 +29,7 @@ public final class CamelCaseKeys {
                 String camel = SNAKE_KEY.matcher(name).matches() ? toCamel(name) : name;
                 if (DATA_KEYED.contains(name) && inner instanceof Map<?, ?> data) {
                     Map<String, Object> kept = new LinkedHashMap<>();
-                    data.forEach((label, value) -> kept.put(String.valueOf(label), convert(value)));
+                    data.forEach((label, score) -> kept.put(String.valueOf(label), convert(score)));
                     converted.put(camel, kept);
                     return;
                 }
