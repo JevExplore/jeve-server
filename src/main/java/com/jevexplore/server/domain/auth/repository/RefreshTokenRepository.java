@@ -21,6 +21,7 @@ import java.util.UUID;
  * - auth:refresh-grace:{hash} → 교체 직후 잠깐만 있는 키. 있는 동안 다시 온 건 탈취로 안 봄
  * - auth:refresh-user:{userId} → 그 계정의 살아있는 토큰 해시 Set. 전부 폐기할 때 씀
  * - auth:refresh-version:{hash} → 발급 때 계정의 refresh_version (TTL 같음). 재발급 때 DB 값과 비교
+ * - auth:refresh-used-version:{hash} → 교체된 토큰의 버전. 재사용 감지 때 지난 버전 토큰이면 전체 폐기 안 함
  */
 @Repository
 @RequiredArgsConstructor
@@ -32,6 +33,7 @@ public class RefreshTokenRepository {
     private static final String USER_KEY = "auth:refresh-user:";
     private static final String SESSION_KEY = "auth:refresh-session:";
     private static final String VERSION_KEY = "auth:refresh-version:";
+    private static final String USED_VERSION_KEY = "auth:refresh-used-version:";
 
     /** 세션 토큰을 먼저 보고, 없으면 상태 유지 토큰. 꺼낸 쪽을 같이 돌려줌 (GETDEL이라 같은 토큰은 한 요청만 받음) */
     @SuppressWarnings("rawtypes")
@@ -75,13 +77,19 @@ public class RefreshTokenRepository {
     }
 
     /** grace를 먼저 저장함. 동시 요청이 used만 보고 grace는 못 본 채로 전체 폐기하는 틈이 없게 */
-    public void markUsed(String tokenHash, UUID userId, Duration ttl, Duration grace) {
+    public void markUsed(String tokenHash, UUID userId, long refreshVersion, Duration ttl, Duration grace) {
+        redisTemplate.opsForValue().set(USED_VERSION_KEY + tokenHash, String.valueOf(refreshVersion), ttl);
         redisTemplate.opsForValue().set(GRACE_KEY + tokenHash, "1", grace);
         redisTemplate.opsForValue().set(USED_KEY + tokenHash, userId.toString(), ttl);
     }
 
     public boolean isInGracePeriod(String tokenHash) {
         return Boolean.TRUE.equals(redisTemplate.hasKey(GRACE_KEY + tokenHash));
+    }
+
+    /** 버전 키가 없으면(예전 Pod가 교체한 토큰) 0 */
+    public long findUsedTokenVersion(String tokenHash) {
+        return parseLong(redisTemplate.opsForValue().get(USED_VERSION_KEY + tokenHash));
     }
 
     public Optional<UUID> findUsedTokenOwner(String tokenHash) {
