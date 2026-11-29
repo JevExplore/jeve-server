@@ -9,7 +9,7 @@ public record LoginResponse(
         String accessToken,
         @Schema(description = "access token 남은 시간(초)", example = "3600")
         long expiresIn,
-        @Schema(description = "USER = 검색만, ADMIN = 검색 + 검토·계정 관리(/api/v1/admin/**)", example = "USER")
+        @Schema(description = "USER와 ADMIN 모두 검색·내 정보 조회 가능. /api/v1/admin/**(검토·계정·마스터 관리)는 ADMIN만", example = "USER")
         UserRole role,
         @Schema(description = "화면에 보일 이름", example = "홍길동")
         String displayName
