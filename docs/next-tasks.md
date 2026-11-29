@@ -1,18 +1,58 @@
-# 월요일(11/30) 작업 목록
+# 후속 작업 목록
 
-주말에 클러스터 접근이 안 돼서(로컬 AWS 자격 증명 만료) 못 한 것과, 머지·적재 순서. 위에서부터 차례로.
-비밀번호, 토큰은 화면이나 셸 기록에 남기지 않는다. kubectl 명령은 전부 `--context p2-3`을 붙인다 (현재 컨텍스트가 다른 클러스터여도 엉뚱한 곳에 안 만들게).
+2026-11-29 기준. 클러스터 접근이 필요해서 남은 일과 머지·적재 순서. 위에서부터 차례로. 끝낸 항목은 체크하고, 다 끝나면 이 문서를 지우거나 다음 작업으로 갈아 씀.
+
+처음 보는 사람이 알아야 할 것
+- 레포: `jeve-server`(이 레포, Spring), `jeve-client`(React), `jeve-jev`(정규화 서버, FastAPI), `jeve-agent`(검색 에이전트), `jeve-graphdb`(Neo4j). 이슈 번호는 따로 말 안 하면 이 레포 것
+- dev 환경: EKS `skala-pg` 클러스터의 `p2-3` 네임스페이스, RDS PostgreSQL 18(공용, DB `p2_3`, 동시 연결 50, VPC 안에서만 접속)
+- `main` 머지가 곧 dev 배포 (`.github/workflows/deploy.yml`, self-hosted 러너). 배포 역할 `gha-p2-3`은 Secret을 못 만듦
+- 작업 규칙(이슈 → 브랜치 → PR, 커밋 형식, 하지 말 것)은 `CLAUDE.md`
+- 비밀번호, 토큰은 화면이나 셸 기록, 문서, 이슈에 남기지 않는다. kubectl 명령은 전부 `--context p2-3`을 붙인다 (현재 컨텍스트가 다른 클러스터여도 엉뚱한 곳에 안 만들게). `skala-admin-sa@class-2` 컨텍스트는 쓰지 않음
+- `talent_v2` 스키마는 팀원 실험용이라 건드리지 않음
+
+지금 상태
+- 머지·배포 끝남: 내 정보, 마스터 조회, 고객사 필터, Swagger 정리, 마스터·사전 원칙 문서, 이 문서
+- 머지 대기: #82 질문 기록 (1절 확인 뒤), #95 access token 버전 확인 켜기 (#82 다음)
 
 ## 0. 준비
 
-- [ ] AWS 자격 증명 갱신 후 `kubectl --context p2-3 -n p2-3 get pods`가 되는지
-- [ ] 로컬 `docker compose up -d --wait`
+- [ ] AWS 자격 증명 갱신. 교육장에서 그날 받은 키(액세스 키, 시크릿, 세션 토큰. 매일 바뀜)를 넣음. 값은 터미널에서 직접 입력하고 어디에도 붙여 넣지 않음
+  ```bash
+  aws configure --profile p2-3-key          # 액세스 키, 시크릿 입력 (프롬프트)
+  # 세션 토큰은 명령 인자로 넘기면 셸 기록에 남아서, ~/.aws/credentials의 [p2-3-key]에 편집기로 aws_session_token = ... 한 줄을 넣음
+  AWS_PROFILE=p2-3 aws sts get-caller-identity --query Arn --output text   # p2-3 프로필은 p2-3-key로 역할을 받음
+  ```
+- [ ] `kubectl --context p2-3 -n p2-3 get pods`가 되는지 (`~/.kube/config`의 `p2-3` 컨텍스트가 위 프로필을 씀)
+- [ ] 로컬 `docker compose up -d --wait` (이 레포 루트에서)
+
+### 임시 DB 파드 (1절·3절에서 `<pod>`로 씀)
+
+RDS가 VPC 안에서만 열려서 덤프·적재는 클러스터 안 임시 파드에서 함. 네임스페이스 쿼터 때문에 resources가 꼭 있어야 뜸. 다 쓰면 바로 지움 (남아 있으면 배포가 쿼터에 걸릴 수 있음)
+
+```bash
+kubectl --context p2-3 -n p2-3 run pg-tmp --image=postgres:18 --restart=Never --overrides='{
+  "spec": {"containers": [{
+    "name": "pg-tmp", "image": "postgres:18", "command": ["sleep", "3600"],
+    "envFrom": [{"secretRef": {"name": "rds-credentials"}}],
+    "env": [{"name": "PGSSLMODE", "value": "require"}],
+    "resources": {"requests": {"cpu": "50m", "memory": "64Mi"}, "limits": {"cpu": "200m", "memory": "256Mi"}}
+  }]}}'
+kubectl --context p2-3 -n p2-3 wait --for=condition=Ready pod/pg-tmp --timeout=120s
+# PGHOST, PGDATABASE가 rds-credentials에 없으면(레포에서 보이는 키는 SPRING_DATASOURCE_URL, PGUSER, PGPASSWORD) 위 env에 추가해서 다시 띄움.
+# 값은 SPRING_DATASOURCE_URL(jdbc:postgresql://<호스트>:5432/<DB>)에서 보고 이 문서엔 안 적음
+kubectl --context p2-3 -n p2-3 delete pod pg-tmp --wait=true   # 다 쓰면
+```
+
+### 확인용 계정
+
+- dev 관리자: 서버 담당자가 `jeve-server-bootstrap-admin` Secret으로 만든 ADMIN 계정 (README 'dev 초기 관리자'). 아이디·비밀번호는 담당자에게 직접 받음. 문서·이슈에 안 적음
+- 테스트 USER: 관리자로 로그인해서 `POST /api/v1/admin/users` `{loginId, password(12자 이상), displayName, role: "USER"}`로 만듦 (Swagger에서 해도 됨). 확인 끝나면 `PATCH /api/v1/admin/users/{userId}/active` `{active: false}`로 막아 둠
 
 ## 1. 머지 전 확인 (#87)
 
 #82(질문 기록)는 dev에 Redis 파드를 하나 더 띄우고 V5 마이그레이션이 돌아서 이것부터.
 
-- [ ] 검색 기록 Redis Secret 만들기 (gha-p2-3이 Secret을 못 만듦. 없으면 배포가 Redis 단계에서 멈춤)
+- [ ] 검색 기록 Redis Secret 만들기 (gha-p2-3이 Secret을 못 만듦. 없으면 배포가 Redis 단계에서 멈춤). 이미 있으면(`kubectl --context p2-3 -n p2-3 get secret jeve-search-history-redis`) 건너뜀
   - 비밀번호는 명령 인자(`--from-literal`)로 안 넘기고 표준 입력으로. 셸 추적도 끔
   ```bash
   (
@@ -46,7 +86,7 @@
   - 덤프는 구조 + Flyway 이력만 받음. 계정 비밀번호 해시, 실명, 원천 프로필, 검색 기록을 로컬로 안 가져오려고. V5는 칸·CHECK·인덱스 추가라 구조만으로 확인됨
   - 덤프는 클러스터 안 임시 파드(`postgres:18`, `rds-credentials` 주입, resources 필수)에서 돌리고 (레포에서 보이는 `rds-credentials` 키는 `SPRING_DATASOURCE_URL`, `PGUSER`, `PGPASSWORD`뿐. `PGHOST`, `PGDATABASE`가 Secret에 없으면 임시 파드 `env`에 직접 넣음. 값은 `SPRING_DATASOURCE_URL`에서 보고 이 문서엔 안 적음), 파일은 파드 `/tmp`가 아니라 `kubectl exec ... > 로컬 파일`로 바로 받음 (임시 파드가 지워지면 `/tmp`도 사라짐). 접속 대상이 비어 있으면 기본값으로 엉뚱한 곳에 붙으니 `PGHOST`, `PGDATABASE`를 필수로
     ```bash
-    # <pod>: 띄운 임시 파드 이름. 스키마 9개 전부 (talent_v2만 뺌. 5개만 받으면 V2가 만든 스키마가 빠져 외래 키 복구가 깨짐)
+    # <pod>: 0절 임시 DB 파드 (pg-tmp). 스키마 9개 전부 (talent_v2만 뺌. 5개만 받으면 V2가 만든 스키마가 빠져 외래 키 복구가 깨짐)
     kubectl --context p2-3 -n p2-3 exec <pod> -- sh -ec 'pg_dump --no-password \
       --host="${PGHOST:?}" --dbname="${PGDATABASE:?}" --schema-only -Fc \
       -n auth -n search -n identity -n master -n dictionary -n source -n work -n final -n ops' > jeve-v5-schema.dump
@@ -102,12 +142,9 @@
 
 ## 2. 머지 (하나 머지하고 배포 끝난 걸 본 뒤 다음)
 
-main 머지가 곧 배포.
+main 머지가 곧 배포. 배포는 GitHub Actions `deploy` 실행이 success인지로 봄 (`gh run list -w deploy -L 1`). #86, #89, #91, #94는 11/29에 머지·배포 끝남
 
-1. [ ] #86 Swagger 문서 (충돌 없음)
-2. [ ] #89 고객사 필터 목록
-3. [ ] #91 마스터·사전 RDS 원칙 문서. #89 머지 뒤엔 README 마스터 절이 충돌함 → #91에 main을 merge해서 고객사 필터 목록 안내와 저장 원칙 둘 다 남기고 머지 (다른 PR끼리는 충돌 없음)
-4. [ ] #82 질문 기록 (1번 확인 끝난 뒤). #95(5절)보다 먼저. 배포 뒤
+- [ ] #82 질문 기록 (1절 확인 끝난 뒤). #95(5절)보다 먼저. 머지 방식은 Merge commit. 배포 뒤
    - `jeve-search-history-redis` 파드 Running, 새 서버 Pod 두 개 다 `SEARCH_HISTORY_REDIS_HOST=jeve-search-history-redis`
    - 테스트 계정으로 검색 → 응답 `sessionId`를 `previousSessionId`로 이어 묻기 → 두 응답의 `historyId`가 같은지. Redis 주소·비밀번호가 틀려도 검색 결과는 나와서 이렇게 해야 드러남
    - 서버 로그에 세션 연결 저장·조회 실패 경고 없는지
@@ -116,8 +153,23 @@ main 머지가 곧 배포.
 
 원칙은 README '마스터·별칭 사전 저장 원칙' (#90). RDS가 유일한 원본이고 처음 한 번만 JSON에서 넣음.
 
-- [ ] 로컬에서 먼저: `n_data`의 마스터 JSON, 시작 사전 0.4.0을 넣는 `seed.sql` 만들기. 표는 Flyway가 이미 만든 것에 데이터만 넣음
-  - 순서: `master.*`(도메인 → 고객사 → 사업 묶음 → 프로젝트 → 기술·역할) → `dictionary.rule`·`rule_version`(origin `baseline`, 마스터를 외래 키로 참조) → `dictionary.catalog`
+- [ ] 로컬에서 먼저: 마스터 JSON, 시작 사전을 넣는 `seed.sql` 만들기. 표는 Flyway가 이미 만든 것에 데이터만 넣음
+  - 원본 위치: 팀 공용 `n_data` 폴더 (git에 없음. jeve-jev README의 `JEVE_DATA_DIR`). dev jev 파드는 S3 `n_data/n_master`, `n_data/dictionary`에서 받아 씀 (jeve-jev `Feat/3-fastApiServer` `k8s/deployment.yaml` init 컨테이너). 로컬 확인과 dev 적재에 같은 파일을 쓰고, 파일별 `shasum -a 256` 값을 적재 기록(이슈 댓글)에 남김
+  - **[확인 필요] 사전 버전:** jeve-jev README에 `dictionary/`가 "팀 사전 0.3.1"이라는 줄과 "시작 사전 0.4.0"이라는 줄이 같이 있음. 어느 쪽을 넣을지 jev 담당자 확인
+  - **[확인 필요] JSON → 테이블 대응 초안.** jev 코드(`jev_loop/data.py`, `normalizer/master.py`)와 ERD(V2)를 보고 짐작한 것이라 칸 이름을 실제 파일과 맞춰 봐야 함
+    | 원본 | 테이블 | 대응 (초안) |
+    |---|---|---|
+    | `n_master/domain.json` | `master.domain` | `id` → `domain_id`, `name` |
+    | `n_master/client.json` | `master.client` | `id` → `client_id`, `name`, `display_name`, `abbr`, `dart_code`, 도메인 → `domain_id` |
+    | `n_master/program.json` | `master.program` | `id` → `program_id`, `name`, 고객사 → `client_id`, `type` |
+    | `n_master/project.json` | `master.project` | `id` → `project_id`, `name`, `client_id`, `domain_id`, `program_id`, 계약 기간 → `contract_start`, `contract_end` |
+    | `n_master/tech.json` | `master.tech` | `id` → `tech_id`, `name`, `category` |
+    | `n_master/role.json` | `master.role` | `id` → `role_id`, `name`, `role_group`, `full_name`, `ko_name` |
+    | `dictionary/{client,tech,role}.json` 항목 | `dictionary.rule` + `rule_version` | 항목(`id`)의 `aliases` 표기 하나마다 규칙 하나. `rule_version`: `revision` 1, `entity_type` = 파일 종류, `alias_key` = 표기(jev `lookup_key`와 같은 정규화를 쓸지 확인), 종류에 맞는 `client_id`/`tech_id`/`role_id` 하나만, `origin` `baseline`, `status` `active` |
+    | `dictionary/*.json`의 `context_required` | ? | 문맥이 있어야 정하는 표기. jev는 확정에 안 씀. `rule_version.conditions`나 `status`로 둘지 jev 담당자와 정함 |
+    | 사전 버전, 기준값 | `dictionary.catalog` | 행 하나. `dictionary_version`, `revision`, 확신도 기준값(지금 기본값 0.85, 0.95를 그대로 쓸지 확인) |
+  - 마스터 파일 이름이 위와 다르거나(`n_master`에 어떤 파일이 있는지) 칸이 없으면 이 표부터 고치고 진행
+  - 순서: `master.*`(도메인 → 고객사 → 사업 묶음 → 프로젝트 → 기술·역할) → `dictionary.rule`·`rule_version`(마스터를 외래 키로 참조) → `dictionary.catalog`
   - `seed.sql` 첫 부분에 빈 표 검사를 넣음. `master`, `dictionary`에 한 행이라도 있으면 바로 실패해서 아무것도 안 들어감 (다시 돌리거나 복원한 RDS에 돌려도 기존 이력과 안 섞이게)
     ```sql
     -- READ COMMITTED여야 잠금을 얻은 뒤 앞선 적재의 커밋이 보임 (REPEATABLE READ면 잠금 전에 잡은 스냅샷 때문에 빈 표로 봄)
@@ -183,14 +235,21 @@ main 머지가 곧 배포.
 
 ## 4. 별칭 사전 API
 
-- [ ] 3번 적재 뒤 시작 사전이 `rule_version`에 들어갔는지 확인하고 `GET /api/v1/admin/dictionary` 만들기 (이슈부터)
-  - 규칙별 최신 revision 중 `active`만, `(type, code)`별로 표기 묶음 (코드는 종류 안에서만 고유라 코드만으로 묶으면 섞일 수 있음. `aliasCount`도 종류+코드로 묶음). `version`은 `dictionary.catalog.dictionary_version`
-  - client `MOCK_DICTIONARY` 모양 `{type, code, name, category, aliases}`
-- [ ] 관리자 홈 요약, 처리 내역은 jev #38 답 오면
+- [ ] 3절 적재 뒤 시작 사전이 `rule_version`에 들어갔는지 확인하고 `GET /api/v1/admin/dictionary` 만들기 (이슈부터)
+  - 참고할 기존 코드: 마스터 조회 `domain/master` (`MasterQueryRepository`의 별칭 수 쿼리가 같은 "규칙별 최신 revision" 방식)
+  - 쿼리: `type`(client | tech | role, 없으면 전체), `query`(표기·코드·이름 포함), `page`, `size` — 마스터 조회와 같은 규칙
+  - 응답: `{version, entries: [{type, code, name, category, aliases: [..]}], total, counts, page, size}`. `version`은 `dictionary.catalog.dictionary_version`, `name`·`category`는 마스터에서
+  - 묶는 기준: 규칙별 최신 revision 중 `status = 'active'`만, `(type, code)`별로 표기 묶음 (코드는 종류 안에서만 고유라 코드만으로 묶으면 섞일 수 있음)
+  - 맞출 화면: jeve-client `src/mocks/dictionary.ts`의 `MOCK_DICTIONARY`(`DictionaryEntry`: `{type, code, name, category, aliases}`), `MOCK_DICTIONARY_VERSION`
+  - 검토 대기 별칭(`src/mocks/dictionary-pending.ts`)은 이 표에 없을 수 있어서 범위 밖
+- [ ] 관리자 홈 요약, 처리 내역은 jeve-jev 이슈 #38 답 오면 (jev가 줄 수 있는 응답을 물어 둔 상태)
 
 ## 5. access token 버전 확인 켜기 (#78 → #76)
 
-- [ ] dev 서버 Pod 이미지가 전부 ver 발급 코드 이후인지 확인
+- [ ] dev 서버 Pod 이미지가 전부 ver 발급 코드(#77, 머지 커밋 `539d0e0`) 이후인지 확인. 이미지 태그가 `server-<커밋>-<실행번호>-<시도>`라 커밋을 보고 `git merge-base --is-ancestor 539d0e0 <커밋>`이 성공하면 됨
+  ```bash
+  kubectl --context p2-3 -n p2-3 get pods -l app=jeve-server -o jsonpath='{range .items[*]}{.spec.containers[0].image}{"\n"}{end}'
+  ```
 - [ ] #82가 먼저 머지·배포된 뒤에 #95. 둘 다 `k8s/configmap.yaml`의 같은 자리를 고쳐서 충돌함 (merge-tree로 확인). #95에 main을 merge하면서 두 줄 다 남김. #95 쪽만 남기면 질문 기록이 전용 Redis 주소를 잃고 로그인용 Redis를 씀
   ```yaml
   ACCESS_VERSION_CHECK_ENABLED: "true"
@@ -206,4 +265,4 @@ main 머지가 곧 배포.
 - [ ] dev Swagger(`/api/swagger-ui.html`) 교육장 IP에서 열리는지, 새 API(질문 기록, 고객사 필터, 내 정보) 보이는지
 - [ ] 배포 OIDC 역할 신뢰 정책의 `sub`가 `main` 브랜치로 한정돼 있는지
 - [ ] #92 질문 기록 DB 커넥션 대기 시간 (공용 풀 줄일지, 전용 풀 둘지)
-- [ ] jeve-agent에 결과 다시 열기 명세 전달 (`docs/search-agent-api.md` 2절 cypher·cypher_params, 8절 `/search/replay`). 이슈 없이 문서 보고 만들기로 함
+- [ ] jeve-agent 담당자에게 결과 다시 열기 명세 전달 (`docs/search-agent-api.md` 2절 cypher·cypher_params, 8절 `/search/replay`). 이슈 없이 문서 보고 만들기로 함
