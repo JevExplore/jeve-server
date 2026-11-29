@@ -3,7 +3,9 @@ package com.jevexplore.server.domain.search.controller;
 import com.jevexplore.server.domain.search.dto.QuestionHistoryListResponse;
 import com.jevexplore.server.domain.search.dto.QuestionHistoryResponse;
 import com.jevexplore.server.domain.search.dto.QuestionHistoryUpdateRequest;
+import com.jevexplore.server.domain.search.dto.SearchResponse;
 import com.jevexplore.server.domain.search.service.QuestionHistoryService;
+import com.jevexplore.server.domain.search.service.SearchService;
 import com.jevexplore.server.global.response.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -27,6 +29,7 @@ import java.util.UUID;
 public class QuestionHistoryController {
 
     private final QuestionHistoryService questionHistoryService;
+    private final SearchService searchService;
 
     @Operation(summary = "내 질문 기록",
             description = "최근에 묻거나 이어 물은 순서(updatedAt 내림차순), 최대 100건. 고정은 pinned로 화면에서 따로 묶음. "
@@ -34,6 +37,18 @@ public class QuestionHistoryController {
     @GetMapping
     public ApiResponse<QuestionHistoryListResponse> list(Authentication authentication) {
         return ApiResponse.onSuccess(questionHistoryService.list(userId(authentication)));
+    }
+
+    @Operation(summary = "결과 다시 열기",
+            description = "사이드바에서 기록을 눌렀을 때. 저장된 쿼리로 결과를 다시 만들어서 질문 보내기의 ready와 같은 모양으로 줌. "
+                    + "새 sessionId가 오고, 그걸 previousSessionId로 이어 물으면 같은 기록에 붙음. "
+                    + "결과는 지금 그래프 기준이라 처음 봤을 때와 다를 수 있음. "
+                    + "저장된 쿼리가 없으면 409 SEARCH4091 → 같은 질문(question)으로 새 검색을 보내면 됨. "
+                    + "지금은 검색 에이전트가 쿼리를 아직 안 줘서 늘 409. "
+                    + "없거나 남의 기록이면 404 SEARCH4043, 에이전트 실패는 502 SEARCH5021")
+    @GetMapping("/{historyId}/result")
+    public ApiResponse<SearchResponse> reopen(@PathVariable UUID historyId, Authentication authentication) {
+        return ApiResponse.onSuccess(searchService.reopen(authentication.getName(), historyId));
     }
 
     @Operation(summary = "이름 변경·고정",

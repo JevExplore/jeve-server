@@ -11,6 +11,8 @@ import java.util.Map;
  * - end: guide
  * - ask: session_id, questions
  * rows는 shape.type마다 칸이 달라서 Map으로 받음
+ * cypher, cypher_params: ready 결과를 만든 마지막 쿼리 (명세 2-4 [요청]). 질문 기록에만 저장하고 화면엔 안 내려감.
+ * 에이전트가 아직 안 줘서 지금은 늘 null
  */
 public record AgentSearchResponse(
         String status,
@@ -24,7 +26,9 @@ public record AgentSearchResponse(
         Map<String, Object> context,
         List<Map<String, Object>> people,
         Map<String, Object> evidence,
-        @JsonProperty("follow_ups") List<String> followUps
+        @JsonProperty("follow_ups") List<String> followUps,
+        String cypher,
+        @JsonProperty("cypher_params") Map<String, Object> cypherParams
 ) {
 
     public record Question(String id, String text, boolean multi, List<Option> options) {

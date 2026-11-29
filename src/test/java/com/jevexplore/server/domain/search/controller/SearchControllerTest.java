@@ -611,6 +611,66 @@ class SearchControllerTest {
                 .isNull();
     }
 
+    // ---- 결과 다시 열기 (#81) ----
+
+    @Test
+    void ready에_쿼리가_오면_저장했다가_결과를_다시_열_때_넘긴다() throws Exception {
+        String first = UUID.randomUUID().toString();
+        agent.respond(200, """
+                {"status": "ready", "session_id": "%s", "notes": [], "shape": {"type": "find"}, "total": 1, "rows": [],
+                 "cypher": "MATCH (p:Person) WHERE p.id IN $ids RETURN p", "cypher_params": {"ids": ["V0067"]}}
+                """.formatted(first));
+        String historyId = historyIdOf(askQuestion("{\"question\": \"SOFA 사업 PM\", \"previousSessionId\": null}"));
+
+        String reopened = UUID.randomUUID().toString();
+        agent.respond(200, ready(reopened, 1));
+        mockMvc.perform(get("/api/v1/search/histories/" + historyId + "/result").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.status").value("ready"))
+                .andExpect(jsonPath("$.result.sessionId").value(reopened))
+                .andExpect(jsonPath("$.result.historyId").value(historyId))
+                .andExpect(jsonPath("$.result.cypher").doesNotExist());
+
+        assertThat(agent.lastPath()).isEqualTo("/search/replay");
+        assertThat(agent.lastBody())
+                .contains("\"questions\":[\"SOFA 사업 PM\"]")
+                .contains("\"cypher\":\"MATCH (p:Person) WHERE p.id IN $ids RETURN p\"")
+                .contains("\"cypher_params\":{\"ids\":[\"V0067\"]}")
+                .contains("\"user_id\":\"" + user.getUserId() + "\"");
+        // 다시 연 결과에서 이어 물으면 같은 기록에 붙음
+        assertThat(sessionHistory.find(reopened, user.getUserId())).contains(UUID.fromString(historyId));
+    }
+
+    @Test
+    void 이어_물은_ready에_쿼리가_없으면_앞_쿼리를_지워서_다시_열기는_409() throws Exception {
+        String first = UUID.randomUUID().toString();
+        agent.respond(200, """
+                {"status": "ready", "session_id": "%s", "notes": [], "shape": {"type": "find"}, "total": 1, "rows": [],
+                 "cypher": "MATCH (p) RETURN p", "cypher_params": {}}
+                """.formatted(first));
+        String historyId = historyIdOf(askQuestion("{\"question\": \"처음\", \"previousSessionId\": null}"));
+        agent.respond(200, ready(UUID.randomUUID().toString(), 1));
+        askQuestion("{\"question\": \"이 중 PM\", \"previousSessionId\": \"" + first + "\"}").andExpect(status().isOk());
+
+        agent.reset();
+        mockMvc.perform(get("/api/v1/search/histories/" + historyId + "/result").header("Authorization", "Bearer " + token))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SEARCH4091"));
+        assertThat(agent.lastPath()).isNull();
+    }
+
+    @Test
+    void 남의_기록은_다시_열면_404() throws Exception {
+        AppUser other = appUserRepository.saveAndFlush(AppUser.create("search-reopen-other", "unused-hash", "다른 사람", UserRole.USER));
+        UUID othersHistory = questionHistoryRepository.create(other.getUserId(), "남의 질문", null);
+        questionHistoryRepository.saveQuery(othersHistory, other.getUserId(), "MATCH (p) RETURN p", java.util.Map.of());
+
+        mockMvc.perform(get("/api/v1/search/histories/" + othersHistory + "/result").header("Authorization", "Bearer " + token))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("SEARCH4043"));
+        assertThat(agent.lastPath()).isNull();
+    }
+
     private static String ready(String sessionId, int total) {
         return """
                 {"status": "ready", "session_id": "%s", "notes": [], "shape": {"type": "find"}, "total": %d, "rows": []}

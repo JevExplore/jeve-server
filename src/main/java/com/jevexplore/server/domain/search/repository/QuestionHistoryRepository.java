@@ -6,11 +6,15 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
 
 import javax.sql.DataSource;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -35,12 +39,13 @@ public class QuestionHistoryRepository {
             toInstant(rs.getTimestamp("updated_at")));
 
     private final NamedParameterJdbcTemplate jdbc;
+    private final JsonMapper jsonMapper;
 
     /**
      * 기록 전용 템플릿에 짧은 쿼리 제한 시간. 검색 뒤 기록 저장이 잠금으로 길어지면 예외 → SearchService가
      * historyId 없이 결과만 줌 (ingress 타임아웃까지 붙잡고 있지 않게)
      */
-    public QuestionHistoryRepository(DataSource dataSource,
+    public QuestionHistoryRepository(DataSource dataSource, JsonMapper jsonMapper,
                                      @Value("${app.search.history-query-timeout-seconds}") int timeoutSeconds) {
         // 0이면 JDBC 제한이 풀리고 음수는 의미가 없어서 시작할 때 막음
         if (timeoutSeconds < 1) {
@@ -49,6 +54,7 @@ public class QuestionHistoryRepository {
         JdbcTemplate template = new JdbcTemplate(dataSource);
         template.setQueryTimeout(timeoutSeconds);
         this.jdbc = new NamedParameterJdbcTemplate(template);
+        this.jsonMapper = jsonMapper;
     }
 
     public UUID create(UUID userId, String question, Integer resultCount) {
@@ -88,6 +94,38 @@ public class QuestionHistoryRepository {
                    SET result_count = CAST(:resultCount AS int), updated_at = now()
                  WHERE history_id = :historyId AND user_id = :userId AND is_hidden = false
                 """, params(historyId, userId).addValue("resultCount", resultCount));
+    }
+
+    /**
+     * ready 결과를 만든 쿼리 저장 (ERD cypher, cypher_params). 결과를 다시 열 때 씀.
+     * 에이전트가 안 주면 ''로 덮어서 앞 단계 쿼리로 다른 결과를 다시 여는 일이 없게. 순서(updated_at)는 안 건드림
+     */
+    public int saveQuery(UUID historyId, UUID userId, String cypher, Map<String, Object> cypherParams) {
+        return jdbc.update("""
+                UPDATE search.query_history
+                   SET cypher = :cypher, cypher_params = CAST(:cypherParams AS jsonb)
+                 WHERE history_id = :historyId AND user_id = :userId AND is_hidden = false
+                """, params(historyId, userId)
+                .addValue("cypher", cypher == null ? NO_CYPHER : cypher)
+                .addValue("cypherParams", jsonMapper.writeValueAsString(cypherParams == null ? Map.of() : cypherParams)));
+    }
+
+    /** 결과 다시 열기용. 처음 질문 + 이어 물은 질문 순서대로, 저장된 쿼리. 내 기록이 아니거나 지운 기록이면 empty */
+    public Optional<StoredQuery> findStoredQuery(UUID historyId, UUID userId) {
+        return jdbc.query("""
+                SELECT question_text, followups::text AS followups, cypher, cypher_params::text AS cypher_params
+                  FROM search.query_history
+                 WHERE history_id = :historyId AND user_id = :userId AND is_hidden = false
+                """, params(historyId, userId), (rs, i) -> {
+                    List<String> questions = new ArrayList<>();
+                    questions.add(rs.getString("question_text"));
+                    questions.addAll(jsonMapper.readValue(rs.getString("followups"), new TypeReference<List<String>>() {
+                    }));
+                    Map<String, Object> cypherParams = jsonMapper.readValue(rs.getString("cypher_params"),
+                            new TypeReference<Map<String, Object>>() {
+                            });
+                    return new StoredQuery(questions, rs.getString("cypher"), cypherParams);
+                }).stream().findFirst();
     }
 
     /** 최근 순. 고정은 화면에서 따로 묶음 */
@@ -147,5 +185,13 @@ public class QuestionHistoryRepository {
 
     public record QuestionHistoryRow(UUID historyId, String question, String title, boolean pinned,
                                      Integer resultCount, int lastStep, Instant createdAt, Instant updatedAt) {
+    }
+
+    /** questions: 처음 질문부터 이어 물은 순서. cypher가 ''이면 다시 열 수 없음 */
+    public record StoredQuery(List<String> questions, String cypher, Map<String, Object> cypherParams) {
+
+        public boolean replayable() {
+            return cypher != null && !cypher.isBlank();
+        }
     }
 }

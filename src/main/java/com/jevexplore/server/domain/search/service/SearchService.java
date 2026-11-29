@@ -1,9 +1,11 @@
 package com.jevexplore.server.domain.search.service;
 
 import com.jevexplore.server.domain.search.client.SearchAgentClient;
+import com.jevexplore.server.domain.search.dto.AgentSearchResponse;
 import com.jevexplore.server.domain.search.dto.SearchAnswerRequest;
 import com.jevexplore.server.domain.search.dto.SearchQuestionRequest;
 import com.jevexplore.server.domain.search.dto.SearchResponse;
+import com.jevexplore.server.domain.search.repository.QuestionHistoryRepository.StoredQuery;
 import com.jevexplore.server.domain.search.repository.SearchSessionHistoryRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -43,8 +45,8 @@ public class SearchService {
             log.warn("질문 기록 연결 조회 실패: {}", e.getClass().getSimpleName());
             linkUnknown = true;
         }
-        SearchResponse response = SearchResponse.from(
-                searchAgentClient.sendQuestion(request.question(), request.previousSessionId(), userId));
+        AgentSearchResponse agent = searchAgentClient.sendQuestion(request.question(), request.previousSessionId(), userId);
+        SearchResponse response = SearchResponse.from(agent);
         if (!READY.equals(response.status()) && !ASK.equals(response.status())) {
             return response;
         }
@@ -68,6 +70,7 @@ public class SearchService {
             previous.ifPresent(id -> remember(response, user, id));
             return response;
         }
+        saveQuery(agent, user, historyId);
         remember(response, user, historyId);
         return response.withHistoryId(historyId);
     }
@@ -82,8 +85,8 @@ public class SearchService {
             log.warn("되묻기 질문 기록 연결 조회 실패: {}", e.getClass().getSimpleName());
             linkUnknown = true;
         }
-        SearchResponse response = SearchResponse.from(
-                searchAgentClient.sendAnswers(request.sessionId(), request.answers(), userId));
+        AgentSearchResponse agent = searchAgentClient.sendAnswers(request.sessionId(), request.answers(), userId);
+        SearchResponse response = SearchResponse.from(agent);
         if (!READY.equals(response.status()) && !ASK.equals(response.status())) {
             return response;
         }
@@ -110,8 +113,34 @@ public class SearchService {
         if (!visible) {
             return response;
         }
+        saveQuery(agent, user, historyId.get());
         remember(response, user, historyId.get());
         return response.withHistoryId(historyId.get());
+    }
+
+    /**
+     * 저장된 기록의 결과 다시 열기 (#81). 저장된 쿼리로 에이전트가 결과를 다시 만들고 새 sessionId를 줌.
+     * 그 세션도 이 기록에 이어 둬서, 다시 연 결과에서 이어 물으면 같은 기록에 붙음
+     */
+    public SearchResponse reopen(String userId, UUID historyId) {
+        UUID user = UUID.fromString(userId);
+        StoredQuery stored = questionHistoryService.replayableQuery(user, historyId);
+        SearchResponse response = SearchResponse.from(
+                searchAgentClient.replay(stored.questions(), stored.cypher(), stored.cypherParams(), userId));
+        remember(response, user, historyId);
+        return response.withHistoryId(historyId);
+    }
+
+    /** ready면 결과를 만든 쿼리를 남김. 실패해도 검색·기록은 이미 됐으니 다시 열기만 안 될 뿐이라 경고만 */
+    private void saveQuery(AgentSearchResponse agent, UUID userId, UUID historyId) {
+        if (!READY.equals(agent.status())) {
+            return;
+        }
+        try {
+            questionHistoryService.saveQuery(userId, historyId, agent.cypher(), agent.cypherParams());
+        } catch (DataAccessException e) {
+            log.warn("질문 기록 쿼리 저장 실패: {}", e.getClass().getSimpleName());
+        }
     }
 
     /** 처음 조회가 실패했을 때 에이전트 응답 뒤 한 번 더. 또 실패하면 empty (연결이 없다는 뜻의 Optional.empty()와 구분) */
