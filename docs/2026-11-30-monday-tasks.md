@@ -27,7 +27,7 @@
   ```bash
   kubectl --context p2-3 -n p2-3 describe resourcequota
   ```
-- [ ] 배포 역할(gha-p2-3) 권한: 내 계정이 아니라 배포 역할로 확인해야 의미 있음. 배포 역할로 못 돌리면 첫 배포가 실패했을 때 deploy.yml 진단 로그(#82에서 추가)로 원인 확인
+- [ ] 배포 역할(gha-p2-3) 권한: 내 계정이 아니라 배포 역할로 확인해야 의미 있음. 먼저 `kubectl --context p2-3 -n p2-3 auth whoami`로 지금 누구로 보는지 확인. 배포 역할로 못 돌리면 첫 배포가 실패했을 때 deploy.yml 진단 로그(#82에서 추가)로 원인 확인
   ```bash
   (
     for resource in deployments.apps services; do
@@ -62,16 +62,35 @@
     ```bash
     kubectl --context p2-3 -n p2-3 delete pod <pod> --wait=true
     ```
-  - 복구: 로컬 docker PostgreSQL에 확인용 DB를 따로 만들어서 (`jeve_v5_check`) 구조 → 이력 순서로
-  - **기동 전에** V5가 아직 안 돌았는지 보고(0행), 위 행 수가 많으면 비슷한 양의 가짜 행을 `search.query_history`에 먼저 넣음. 서버를 한 번 띄우면 V5가 적용돼서 그 뒤에 행을 넣고 다시 띄워도 V5는 안 돎. 다시 재려면 확인용 DB를 지우고 새로 복구
+  - 복구: 로컬 docker PostgreSQL에 확인용 DB를 따로 만들어서 (`jeve_v5_check`) 구조 → 이력 순서로. dev 역할이 로컬에 없으니 소유자·권한은 빼고, 첫 오류에서 멈춤
+    ```bash
+    (
+      set -e
+      docker compose exec -T postgres sh -ec 'exec createdb -U "$POSTGRES_USER" jeve_v5_check'
+      for dump in jeve-v5-schema.dump jeve-v5-history.dump; do
+        docker compose exec -T postgres sh -ec \
+          'exec pg_restore --exit-on-error --no-owner --no-privileges -U "$POSTGRES_USER" -d jeve_v5_check' < "$dump"
+      done
+    )
+    ```
+  - **기동 전에** V5가 아직 안 돌았는지 보고(0행), 위 행 수가 많으면 비슷한 양의 가짜 행을 `search.query_history`에 먼저 넣음 (구조만 복구해서 `auth.app_user`가 비어 있으니 가짜 계정부터. 행 수는 dev 추정치에 맞춤). 서버를 한 번 띄우면 V5가 적용돼서 그 뒤에 행을 넣고 다시 띄워도 V5는 안 돎. 다시 재려면 확인용 DB를 지우고 새로 복구
     ```sql
     SELECT version, success FROM work.flyway_schema_history WHERE version = '5';
+
+    WITH test_user AS (
+        INSERT INTO auth.app_user (login_id, password_hash, display_name, user_role, is_active)
+        VALUES ('v5-check', 'disabled', 'V5 검증용', 'USER', false)
+        RETURNING user_id
+    )
+    INSERT INTO search.query_history (user_id, question_text, cypher)
+    SELECT test_user.user_id, '검증용 질문 ' || n, '' FROM test_user CROSS JOIN generate_series(1, 10000) AS sample(n);
     ```
-  - 기동: **명령행 인자로 로컬 DB를 고정**. 환경변수로만 덮으면 셸에 남은 배포용 `SPRING_DATASOURCE_URL`(rds-credentials 키)이 `DB_URL`보다 먼저 쓰여서 머지 전에 실제 dev RDS에 V5가 돌 수 있음. 명령행 인자가 제일 우선
+  - 기동: **명령행 인자로 로컬 DB를 고정하고 셸 환경은 안 물려받게** (`env -i`). 환경변수로만 덮으면 셸에 남은 배포용 `SPRING_DATASOURCE_URL`(rds-credentials 키)이 `DB_URL`보다 먼저 쓰여서 머지 전에 실제 dev RDS에 V5가 돌 수 있고, 남은 dev `REDIS_HOST` 같은 값도 따라감. 나머지 값은 로컬 `.env`에서만 읽음 (`.env`가 로컬 값인지 먼저 확인)
     ```bash
     # #82 브랜치 체크아웃에서. DB 계정은 로컬 docker 값(.env). REDIS_PASSWORD=는 비밀번호 없는 로컬 Redis용
     check_url=jdbc:postgresql://127.0.0.1:5432/jeve_v5_check
-    REDIS_PASSWORD= ./gradlew bootRun --args="--spring.profiles.active=dev \
+    env -i HOME="$HOME" PATH="$PATH" JAVA_HOME="${JAVA_HOME:-}" REDIS_PASSWORD= \
+      ./gradlew --no-daemon bootRun --args="--spring.profiles.active=dev \
       --spring.datasource.url=$check_url --spring.flyway.url=$check_url \
       --server.address=127.0.0.1"
     ```
@@ -152,6 +171,7 @@ main 머지가 곧 배포.
 ## 5. access token 버전 확인 켜기 (#78 → #76)
 
 - [ ] dev 서버 Pod 이미지가 전부 ver 발급 코드 이후인지 확인
+- [ ] 머지·롤아웃 뒤 두 Pod 다 `ACCESS_VERSION_CHECK_ENABLED=true`를 받았는지 (롤링 중엔 예전 Pod가 섞여서 결과가 왔다 갔다 함)
 - [ ] `k8s/configmap.yaml`의 `ACCESS_VERSION_CHECK_ENABLED: "false"` "true"로 바꾼 PR #95 머지
 - [ ] 테스트 계정으로 막 로그인한 토큰으로 `GET /api/v1/me` 200 확인 → 관리자 화면에서 비밀번호 초기화 → 같은 토큰으로 401 AUTH4003 → 새로 로그인한 토큰으로 다시 200 (만료된 토큰으로 401이 나는 걸 착각하지 않게)
 - [ ] 확인되면 #76 닫기
