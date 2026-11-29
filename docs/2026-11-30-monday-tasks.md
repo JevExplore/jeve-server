@@ -152,7 +152,7 @@ main 머지가 곧 배포.
 ## 5. access token 버전 확인 켜기 (#78 → #76)
 
 - [ ] dev 서버 Pod 이미지가 전부 ver 발급 코드 이후인지 확인
-- [ ] `k8s/configmap.yaml`의 `ACCESS_VERSION_CHECK_ENABLED: "false"` 지우고 배포 (#78 PR)
+- [ ] `k8s/configmap.yaml`의 `ACCESS_VERSION_CHECK_ENABLED: "false"` "true"로 바꾼 PR #95 머지
 - [ ] 테스트 계정으로 막 로그인한 토큰으로 `GET /api/v1/me` 200 확인 → 관리자 화면에서 비밀번호 초기화 → 같은 토큰으로 401 AUTH4003 → 새로 로그인한 토큰으로 다시 200 (만료된 토큰으로 401이 나는 걸 착각하지 않게)
 - [ ] 확인되면 #76 닫기
 
