@@ -36,18 +36,16 @@ spec:
             - name: REDISCLI_AUTH
               valueFrom:
                 secretKeyRef: { name: jeve-search-history-redis, key: password }
-          # $(REDIS_PASSWORD)는 컨테이너 시작 때 kubelet이 채움. Pod spec에는 이 글자 그대로 남음
+          # 비밀번호가 비어 있으면 안 뜨게 (빈 값이면 requirepass ""로 비밀번호 없이 떠서 PONG 프로브도 통과함).
+          # 셸 변수로 넘겨서 Pod spec에는 비밀번호가 안 남음
+          command: [sh, -ec]
           args:
-            - --requirepass
-            - $(REDIS_PASSWORD)
-            - --maxmemory
-            - 48mb
-            - --maxmemory-policy
-            - allkeys-lru
-            - --save
-            - ""
-            - --appendonly
-            - "no"
+            - |
+              : "${REDIS_PASSWORD:?REDIS_PASSWORD is empty}"
+              exec docker-entrypoint.sh redis-server \
+                --requirepass "$REDIS_PASSWORD" \
+                --maxmemory 48mb --maxmemory-policy allkeys-lru \
+                --save "" --appendonly no
           ports:
             - name: redis
               containerPort: 6379
