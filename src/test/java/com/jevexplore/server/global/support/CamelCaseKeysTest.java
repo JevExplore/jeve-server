@@ -59,4 +59,12 @@ class CamelCaseKeysTest {
         assertThat(CamelCaseKeys.convert(Map.of("type", "top_n", "personId", "V0067")))
                 .isEqualTo(Map.of("type", "top_n", "personId", "V0067"));
     }
+
+    @Test
+    void 키_이름_하나도_같은_규칙으로_바꾼다() {
+        assertThat(CamelCaseKeys.convertKey("person_name")).isEqualTo("personName");
+        assertThat(CamelCaseKeys.convertKey("count")).isEqualTo("count");
+        assertThat(CamelCaseKeys.convertKey("NOT_LISTED")).isEqualTo("NOT_LISTED");
+        assertThat(CamelCaseKeys.convertKey(null)).isNull();
+    }
 }
