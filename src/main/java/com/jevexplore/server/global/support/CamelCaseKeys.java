@@ -42,6 +42,14 @@ public final class CamelCaseKeys {
         return value;
     }
 
+    /**
+     * 키 이름 하나를 convert와 같은 규칙으로 (snake_case만 camelCase). 키 이름을 값으로 주는 칸(검색 columns)을
+     * 그 행 키와 맞출 때 씀
+     */
+    public static String convertKey(String key) {
+        return key == null || !isSnakeKey(key) ? key : toCamel(key);
+    }
+
     @SuppressWarnings("unchecked")
     public static Map<String, Object> convertMap(Map<String, Object> map) {
         return map == null ? null : (Map<String, Object>) convert(map);
