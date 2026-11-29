@@ -159,7 +159,7 @@ class SearchControllerTest {
                 .andExpect(jsonPath("$.result.shape.type").value("value"))
                 .andExpect(jsonPath("$.result.columns[0]").value("count"))
                 .andExpect(jsonPath("$.result.rows[0].count").value(12))
-                .andExpect(jsonPath("$.result.total").doesNotExist());
+                .andExpect(jsonPath("$.result.total").doesNotHaveJsonPath());
     }
 
     @Test
@@ -172,7 +172,7 @@ class SearchControllerTest {
         askQuestion("""
                 {"question": "없는 조건"}
                 """)
-                .andExpect(jsonPath("$.result.columns").doesNotExist())
+                .andExpect(jsonPath("$.result.columns").doesNotHaveJsonPath())
                 .andExpect(jsonPath("$.result.rows").isEmpty());
     }
 
