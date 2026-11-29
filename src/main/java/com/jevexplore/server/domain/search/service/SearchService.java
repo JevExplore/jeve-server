@@ -5,9 +5,12 @@ import com.jevexplore.server.domain.search.dto.AgentSearchResponse;
 import com.jevexplore.server.domain.search.dto.SearchAnswerRequest;
 import com.jevexplore.server.domain.search.dto.SearchQuestionRequest;
 import com.jevexplore.server.domain.search.dto.SearchResponse;
+import com.jevexplore.server.domain.search.repository.HistoryLink;
 import com.jevexplore.server.domain.search.repository.QuestionHistoryRepository.ResultQuery;
 import com.jevexplore.server.domain.search.repository.QuestionHistoryRepository.StoredQuery;
 import com.jevexplore.server.domain.search.repository.SearchSessionHistoryRepository;
+import com.jevexplore.server.global.exception.ApiException;
+import com.jevexplore.server.global.exception.ErrorStatus;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
@@ -36,8 +39,8 @@ public class SearchService {
 
     public SearchResponse sendQuestion(String userId, SearchQuestionRequest request) {
         UUID user = UUID.fromString(userId);
-        // 에이전트를 기다리는 동안 TTL이 끝나지 않게 연결은 먼저 읽어 둠. 소유권·숨김은 쓸 때 SQL에서 다시 봄
-        Optional<UUID> previous = Optional.empty();
+        // 에이전트를 기다리는 동안 TTL이 끝나지 않게 연결은 먼저 읽어 둠. 소유권·숨김·단계는 쓸 때 SQL에서 다시 봄
+        Optional<HistoryLink> previous = Optional.empty();
         boolean linkUnknown = false;
         try {
             previous = sessionHistory.find(request.previousSessionId(), user);
@@ -53,34 +56,39 @@ public class SearchService {
         }
         if (linkUnknown) {
             // 그사이 Redis가 돌아왔으면 평소처럼. 또 실패하면 새 기록을 만들면 이어 묻기가 갈라지니 기록 없이 결과만
-            Optional<Optional<UUID>> retried = findAgain(request.previousSessionId(), user);
+            Optional<Optional<HistoryLink>> retried = findAgain(request.previousSessionId(), user);
             if (retried.isEmpty()) {
                 return response;
             }
             previous = retried.get();
         }
-        // 이어 묻기면 앞 세션의 기록에 붙임. 모르는 세션(TTL 지남 등)이거나 그 기록을 지웠으면 새 기록.
+        // 이어 묻기면 앞 세션의 기록 그 단계에 붙임. 모르는 세션(TTL 지남 등)이거나 그 기록을 지웠으면 새 기록.
         // 기록 저장이 실패해도 검색은 이미 됐으니 결과는 historyId 없이 그대로 줌
-        UUID historyId;
+        Optional<HistoryLink> recorded;
         try {
-            historyId = questionHistoryService.recordQuestion(user, previous.orElse(null), request.question(),
+            recorded = questionHistoryService.recordQuestion(user, previous.orElse(null), request.question(),
                     READY.equals(response.status()), resultCount(response), resultQuery(agent));
         } catch (DataAccessException e) {
             log.warn("질문 기록 저장 실패: {}", e.getClass().getSimpleName());
-            // 이어 묻기였으면 새 세션도 앞 기록에 이어 둠 (DB가 돌아온 뒤 다음 질문이 새 기록으로 갈라지지 않게)
-            previous.ifPresent(id -> remember(response, user, id));
+            // 이 단계가 기록에 없으니 이 세션에서 더 이어 물어도 그 기록에 안 붙게 (붙이면 중간 질문이 빠진 채 쌓임)
+            previous.ifPresent(link -> remember(response, user, link.detached()));
             return response;
         }
-        remember(response, user, historyId);
-        return response.withHistoryId(historyId);
+        if (recorded.isEmpty()) {
+            // 다른 탭이 먼저 이어 물었거나 이미 떨어진 세션. 기록에 안 섞고 이후도 안 붙게
+            previous.ifPresent(link -> remember(response, user, link.detached()));
+            return response;
+        }
+        remember(response, user, recorded.get());
+        return response.withHistoryId(recorded.get().historyId());
     }
 
     public SearchResponse sendAnswers(String userId, SearchAnswerRequest request) {
         UUID user = UUID.fromString(userId);
-        Optional<UUID> historyId = Optional.empty();
+        Optional<HistoryLink> link = Optional.empty();
         boolean linkUnknown = false;
         try {
-            historyId = sessionHistory.find(request.sessionId(), user);
+            link = sessionHistory.find(request.sessionId(), user);
         } catch (DataAccessException e) {
             log.warn("되묻기 질문 기록 연결 조회 실패: {}", e.getClass().getSimpleName());
             linkUnknown = true;
@@ -92,41 +100,48 @@ public class SearchService {
         }
         if (linkUnknown) {
             // 또 실패하면 어느 기록인지 모르니 기록 없이 결과만 (아래 isEmpty 경로)
-            historyId = findAgain(request.sessionId(), user).orElse(Optional.empty());
+            link = findAgain(request.sessionId(), user).orElse(Optional.empty());
         }
-        if (historyId.isEmpty()) {
+        if (link.isEmpty()) {
             return response;
         }
-        // ready면 결과 인원을 남김 (인원을 모르는 모양이면 null로 덮어서 앞 단계 인원이 안 남게).
-        // 그사이 지운 기록이면 ID를 안 붙임
+        // ready면 결과 인원·쿼리를 남김 (인원을 모르는 모양이면 null로 덮어서 앞 단계 인원이 안 남게).
+        // 지운 기록이거나 단계가 안 맞으면(다른 탭이 먼저 이어 물음) ID를 안 붙이고 이후도 안 붙게.
         // 기록 처리가 실패해도 에이전트는 이미 답을 처리했으니 결과는 그대로 줌 (같은 답을 다시 보내면 SEARCH4041일 수 있음)
-        boolean visible;
+        HistoryLink current = link.get();
+        boolean applied;
         try {
-            visible = READY.equals(response.status())
-                    ? questionHistoryService.recordResult(user, historyId.get(), resultCount(response), resultQuery(agent))
-                    : questionHistoryService.isVisible(user, historyId.get());
+            applied = READY.equals(response.status())
+                    ? questionHistoryService.recordResult(user, current, resultCount(response), resultQuery(agent))
+                    : questionHistoryService.isCurrent(user, current);
         } catch (DataAccessException e) {
             log.warn("되묻기 질문 기록 처리 실패: {}", e.getClass().getSimpleName());
-            remember(response, user, historyId.get());
+            remember(response, user, current.detached());
             return response;
         }
-        if (!visible) {
+        if (!applied) {
+            remember(response, user, current.detached());
             return response;
         }
-        remember(response, user, historyId.get());
-        return response.withHistoryId(historyId.get());
+        remember(response, user, current);
+        return response.withHistoryId(current.historyId());
     }
 
     /**
      * 저장된 기록의 결과 다시 열기 (#81). 저장된 쿼리로 에이전트가 결과를 다시 만들고 새 sessionId를 줌.
-     * 그 세션도 이 기록에 이어 둬서, 다시 연 결과에서 이어 물으면 같은 기록에 붙음
+     * 그 세션도 이 기록의 마지막 단계에 이어 둬서, 다시 연 결과에서 이어 물으면 같은 기록에 붙음.
+     * ready에 새 sessionId가 없으면 이어 물을 수 없는 응답이라 502
      */
     public SearchResponse reopen(String userId, UUID historyId) {
         UUID user = UUID.fromString(userId);
         StoredQuery stored = questionHistoryService.replayableQuery(user, historyId);
         SearchResponse response = SearchResponse.from(
                 searchAgentClient.replay(stored.questions(), stored.cypher(), stored.cypherParams(), userId));
-        remember(response, user, historyId);
+        if (!READY.equals(response.status()) || response.sessionId() == null || response.sessionId().isBlank()) {
+            log.warn("검색 에이전트 다시 열기 응답이 ready·session_id 형식이 아님");
+            throw new ApiException(ErrorStatus.SEARCH_UPSTREAM_FAILED);
+        }
+        remember(response, user, new HistoryLink(historyId, stored.lastStep()));
         return response.withHistoryId(historyId);
     }
 
@@ -136,7 +151,7 @@ public class SearchService {
     }
 
     /** 처음 조회가 실패했을 때 에이전트 응답 뒤 한 번 더. 또 실패하면 empty (연결이 없다는 뜻의 Optional.empty()와 구분) */
-    private Optional<Optional<UUID>> findAgain(String sessionId, UUID userId) {
+    private Optional<Optional<HistoryLink>> findAgain(String sessionId, UUID userId) {
         try {
             return Optional.of(sessionHistory.find(sessionId, userId));
         } catch (DataAccessException e) {
@@ -145,10 +160,10 @@ public class SearchService {
         }
     }
 
-    /** 새로 받은 sessionId로 다음 이어 묻기·답이 같은 기록을 찾게 */
-    private void remember(SearchResponse response, UUID userId, UUID historyId) {
+    /** 새로 받은 sessionId로 다음 이어 묻기·답이 같은 기록 그 단계를 찾게 */
+    private void remember(SearchResponse response, UUID userId, HistoryLink link) {
         if (response.sessionId() != null) {
-            sessionHistory.save(response.sessionId(), userId, historyId);
+            sessionHistory.save(response.sessionId(), userId, link);
         }
     }
 

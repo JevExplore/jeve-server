@@ -3,6 +3,7 @@ package com.jevexplore.server.domain.search.controller;
 import com.jevexplore.server.domain.auth.entity.AppUser;
 import com.jevexplore.server.domain.auth.entity.UserRole;
 import com.jevexplore.server.domain.auth.repository.AppUserRepository;
+import com.jevexplore.server.domain.search.repository.HistoryLink;
 import com.jevexplore.server.domain.search.repository.QuestionHistoryRepository;
 import com.jevexplore.server.domain.search.repository.QuestionHistoryRepository.QuestionHistoryRow;
 import com.jevexplore.server.global.security.JwtProvider;
@@ -493,11 +494,39 @@ class SearchControllerTest {
     }
 
     @Test
+    void 같은_세션에서_두_번_이어_물으면_먼저_온_것만_기록에_붙는다() throws Exception {
+        String first = UUID.randomUUID().toString();
+        agent.respond(200, ready(first, 5));
+        String historyId = historyIdOf(askQuestion("{\"question\": \"처음 질문\", \"previousSessionId\": null}"));
+
+        // 탭 A: 처음 결과에서 이어 물음 → 붙음
+        agent.respond(200, ready(UUID.randomUUID().toString(), 2));
+        askQuestion("{\"question\": \"이 중 AWS\", \"previousSessionId\": \"" + first + "\"}")
+                .andExpect(jsonPath("$.result.historyId").value(historyId));
+        // 탭 B: 같은 처음 결과에서 다른 걸 이어 물음 → 결과는 주지만 기록엔 안 섞음
+        String tabB = UUID.randomUUID().toString();
+        agent.respond(200, ready(tabB, 1));
+        askQuestion("{\"question\": \"이 중 PM\", \"previousSessionId\": \"" + first + "\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.status").value("ready"))
+                .andExpect(jsonPath("$.result.historyId").doesNotExist());
+        // 탭 B에서 더 이어 물어도 안 붙음 (새 기록도 안 생김)
+        agent.respond(200, ready(UUID.randomUUID().toString(), 1));
+        askQuestion("{\"question\": \"그중 시니어\", \"previousSessionId\": \"" + tabB + "\"}")
+                .andExpect(jsonPath("$.result.historyId").doesNotExist());
+
+        List<QuestionHistoryRow> rows = questionHistoryRepository.findVisible(user.getUserId(), 10);
+        assertThat(rows).hasSize(1);
+        assertThat(rows.get(0).lastStep()).isEqualTo(2);
+        assertThat(rows.get(0).resultCount()).isEqualTo(2);
+    }
+
+    @Test
     void 모르는_세션이나_남의_세션으로_이어_물으면_내_새_기록이_생긴다() throws Exception {
         AppUser other = appUserRepository.saveAndFlush(AppUser.create("search-other-user", "unused-hash", "다른 사람", UserRole.USER));
         UUID othersHistory = questionHistoryRepository.create(other.getUserId(), "남의 질문", null);
         String othersSession = UUID.randomUUID().toString();
-        sessionHistory.save(othersSession, other.getUserId(), othersHistory);
+        sessionHistory.save(othersSession, other.getUserId(), new HistoryLink(othersHistory, 1));
 
         agent.respond(200, ready(UUID.randomUUID().toString(), 1));
         String mine = historyIdOf(askQuestion(
@@ -638,7 +667,7 @@ class SearchControllerTest {
                 .contains("\"cypher_params\":{\"ids\":[\"V0067\"]}")
                 .contains("\"user_id\":\"" + user.getUserId() + "\"");
         // 다시 연 결과에서 이어 물으면 같은 기록에 붙음
-        assertThat(sessionHistory.find(reopened, user.getUserId())).contains(UUID.fromString(historyId));
+        assertThat(sessionHistory.find(reopened, user.getUserId())).contains(new HistoryLink(UUID.fromString(historyId), 1));
     }
 
     @Test

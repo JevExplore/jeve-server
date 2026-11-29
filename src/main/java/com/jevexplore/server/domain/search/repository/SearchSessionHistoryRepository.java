@@ -15,7 +15,8 @@ import java.util.UUID;
 /**
  * 검색 에이전트 sessionId → 질문 기록 ID (Redis). 이어 묻기·되묻기 답이 어느 기록에 붙을지 서버가 정함.
  * 프론트가 보낸 기록 ID를 믿으면 같은 사람의 다른 검색 기록에 섞일 수 있어서 (#81). DB 칸을 늘리지 않으려고 Redis에 둠
- * - 키 search:session-history:{sessionId}, 값 {userId}:{historyId}. 값에 userId를 넣어서 남의 세션이면 못 찾음
+ * - 키 search:session-history:{sessionId}, 값 {userId}:{historyId}:{step}. 값에 userId를 넣어서 남의 세션이면 못 찾음.
+ *   step은 그 세션이 시작된 기록 단계 (HistoryLink)
  * - TTL이 지나면(에이전트 세션도 끝났을 때쯤) 그 세션에서 이어 물으면 새 기록이 생김
  * - Redis는 SearchHistoryRedisConfig가 정함 (SEARCH_HISTORY_REDIS_HOST를 주면 로그인용과 따로)
  * - 저장 실패: 검색은 이미 끝났으니 실패로 주지 않음. 경고만 남기고 다음 이어 묻기가 새 기록이 됨
@@ -40,9 +41,9 @@ public class SearchSessionHistoryRepository {
         this.ttl = ttl;
     }
 
-    public void save(String sessionId, UUID userId, UUID historyId) {
+    public void save(String sessionId, UUID userId, HistoryLink link) {
         try {
-            redisTemplate.opsForValue().set(KEY + sessionId, userId + ":" + historyId, ttl);
+            redisTemplate.opsForValue().set(KEY + sessionId, userId + ":" + link.historyId() + ":" + link.step(), ttl);
         } catch (DataAccessException e) {
             // 세션 ID, 질문은 안 남김
             log.warn("검색 세션 → 질문 기록 연결 저장 실패: {}", e.getClass().getSimpleName());
@@ -53,7 +54,7 @@ public class SearchSessionHistoryRepository {
      * 그 세션이 이 사람 것일 때만 기록 ID. 모르는 세션, 남의 세션, 값이 깨졌으면 empty.
      * Redis 조회 자체가 실패하면 DataAccessException (empty와 구분해야 해서)
      */
-    public Optional<UUID> find(String sessionId, UUID userId) {
+    public Optional<HistoryLink> find(String sessionId, UUID userId) {
         if (sessionId == null) {
             return Optional.empty();
         }
@@ -61,12 +62,12 @@ public class SearchSessionHistoryRepository {
         if (value == null) {
             return Optional.empty();
         }
-        int split = value.indexOf(':');
-        if (split < 0 || !value.substring(0, split).equals(userId.toString())) {
+        String[] parts = value.split(":", -1);
+        if (parts.length != 3 || !parts[0].equals(userId.toString())) {
             return Optional.empty();
         }
         try {
-            return Optional.of(UUID.fromString(value.substring(split + 1)));
+            return Optional.of(new HistoryLink(UUID.fromString(parts[1]), Integer.parseInt(parts[2])));
         } catch (IllegalArgumentException e) {
             return Optional.empty();
         }

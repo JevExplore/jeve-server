@@ -21,7 +21,7 @@ class SearchSessionHistoryRepositoryTest {
         SearchSessionHistoryRepository repository = new SearchSessionHistoryRepository(redis, Duration.ofHours(1));
         UUID userId = UUID.randomUUID();
 
-        assertThatCode(() -> repository.save("s-1", userId, UUID.randomUUID())).doesNotThrowAnyException();
+        assertThatCode(() -> repository.save("s-1", userId, new HistoryLink(UUID.randomUUID(), 1))).doesNotThrowAnyException();
         // 빈 값으로 주면 '연결 없음'과 구분이 안 돼서 이어 묻기가 새 기록으로 갈라짐
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> repository.find("s-1", userId))
                 .isInstanceOf(RedisConnectionFailureException.class);

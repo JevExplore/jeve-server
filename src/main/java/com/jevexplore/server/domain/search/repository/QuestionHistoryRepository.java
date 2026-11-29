@@ -79,11 +79,12 @@ public class QuestionHistoryRepository {
      * (따로 쓰면 하나만 실패했을 때 목록 인원과 다시 연 결과가 어긋남).
      * - ready: 결과 인원(모르면 null), 쿼리(안 오면 '')
      * - ask: 결과 인원은 그대로, 쿼리는 ''로. 남기면 다시 열 때 앞 결과 쿼리에 답 안 한 질문이 섞여서 맥락이 틀어짐
-     * 내 기록이 아니거나 지운 기록이면 0
+     * 마지막 단계가 expectedStep일 때만 (다른 탭이 먼저 이어 물었으면 안 붙임). 반영되면 새 last_step,
+     * 내 기록이 아니거나 지운 기록이거나 단계가 안 맞으면 empty
      */
-    public int appendFollowup(UUID historyId, UUID userId, String question, boolean ready, Integer resultCount,
-                              ResultQuery query) {
-        return jdbc.update("""
+    public Optional<Integer> appendFollowup(UUID historyId, UUID userId, int expectedStep, String question,
+                                            boolean ready, Integer resultCount, ResultQuery query) {
+        return jdbc.query("""
                 UPDATE search.query_history
                    SET followups = followups || jsonb_build_array(CAST(:question AS text)),
                        last_step = last_step + 1,
@@ -92,22 +93,34 @@ public class QuestionHistoryRepository {
                        cypher_params = CAST(:cypherParams AS jsonb),
                        updated_at = now()
                  WHERE history_id = :historyId AND user_id = :userId AND is_hidden = false
+                   AND last_step = :expectedStep
+                RETURNING last_step
                 """, withQuery(params(historyId, userId)
+                .addValue("expectedStep", expectedStep)
                 .addValue("question", question)
                 .addValue("ready", ready)
-                .addValue("resultCount", resultCount), ready ? query : null));
+                .addValue("resultCount", resultCount), ready ? query : null),
+                (rs, i) -> rs.getInt("last_step")).stream().findFirst();
     }
 
-    /** 되묻기에 답해서 결과가 나왔을 때. 결과 인원과 다시 열 쿼리를 한 번에 */
-    public int updateResult(UUID historyId, UUID userId, Integer resultCount, ResultQuery query) {
+    /** 되묻기에 답해서 결과가 나왔을 때. 결과 인원과 다시 열 쿼리를 한 번에. 마지막 단계가 step일 때만 */
+    public int updateResult(UUID historyId, UUID userId, int step, Integer resultCount, ResultQuery query) {
         return jdbc.update("""
                 UPDATE search.query_history
                    SET result_count = CAST(:resultCount AS int),
                        cypher = :cypher,
                        cypher_params = CAST(:cypherParams AS jsonb),
                        updated_at = now()
-                 WHERE history_id = :historyId AND user_id = :userId AND is_hidden = false
-                """, withQuery(params(historyId, userId).addValue("resultCount", resultCount), query));
+                 WHERE history_id = :historyId AND user_id = :userId AND is_hidden = false AND last_step = :step
+                """, withQuery(params(historyId, userId).addValue("step", step).addValue("resultCount", resultCount), query));
+    }
+
+    /** 지우지 않은 내 기록이고 마지막 단계가 step인지 (되묻기가 또 되물었을 때) */
+    public boolean isCurrent(UUID historyId, UUID userId, int step) {
+        return !jdbc.queryForList("""
+                SELECT 1 FROM search.query_history
+                 WHERE history_id = :historyId AND user_id = :userId AND is_hidden = false AND last_step = :step
+                """, params(historyId, userId).addValue("step", step), Integer.class).isEmpty();
     }
 
     /** 쿼리가 없으면 ''와 {} (다시 열기 불가) */
@@ -121,7 +134,7 @@ public class QuestionHistoryRepository {
     /** 결과 다시 열기용. 처음 질문 + 이어 물은 질문 순서대로, 저장된 쿼리. 내 기록이 아니거나 지운 기록이면 empty */
     public Optional<StoredQuery> findStoredQuery(UUID historyId, UUID userId) {
         return jdbc.query("""
-                SELECT question_text, followups::text AS followups, cypher, cypher_params::text AS cypher_params
+                SELECT question_text, followups::text AS followups, cypher, cypher_params::text AS cypher_params, last_step
                   FROM search.query_history
                  WHERE history_id = :historyId AND user_id = :userId AND is_hidden = false
                 """, params(historyId, userId), (rs, i) -> {
@@ -132,7 +145,7 @@ public class QuestionHistoryRepository {
                     Map<String, Object> cypherParams = jsonMapper.readValue(rs.getString("cypher_params"),
                             new TypeReference<Map<String, Object>>() {
                             });
-                    return new StoredQuery(questions, rs.getString("cypher"), cypherParams);
+                    return new StoredQuery(questions, rs.getString("cypher"), cypherParams, rs.getInt("last_step"));
                 }).stream().findFirst();
     }
 
@@ -195,8 +208,8 @@ public class QuestionHistoryRepository {
                                      Integer resultCount, int lastStep, Instant createdAt, Instant updatedAt) {
     }
 
-    /** questions: 처음 질문부터 이어 물은 순서. cypher가 ''이면 다시 열 수 없음 */
-    public record StoredQuery(List<String> questions, String cypher, Map<String, Object> cypherParams) {
+    /** questions: 처음 질문부터 이어 물은 순서. cypher가 ''이면 다시 열 수 없음. lastStep: 다시 연 세션이 붙을 단계 */
+    public record StoredQuery(List<String> questions, String cypher, Map<String, Object> cypherParams, int lastStep) {
 
         public boolean replayable() {
             return cypher != null && !cypher.isBlank();

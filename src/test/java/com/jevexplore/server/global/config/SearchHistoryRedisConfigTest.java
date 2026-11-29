@@ -1,5 +1,6 @@
 package com.jevexplore.server.global.config;
 
+import com.jevexplore.server.domain.search.repository.HistoryLink;
 import com.jevexplore.server.domain.search.repository.SearchSessionHistoryRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -41,9 +42,9 @@ class SearchHistoryRedisConfigTest {
         UUID userId = UUID.randomUUID();
         UUID historyId = UUID.randomUUID();
 
-        sessionHistory.save(sessionId, userId, historyId);
+        sessionHistory.save(sessionId, userId, new HistoryLink(historyId, 1));
 
-        assertThat(sessionHistory.find(sessionId, userId)).contains(historyId);
+        assertThat(sessionHistory.find(sessionId, userId)).contains(new HistoryLink(historyId, 1));
         assertThat(separate.hasKey("search:session-history:" + sessionId)).isTrue();
         assertThat(shared.hasKey("search:session-history:" + sessionId)).isFalse();
     }
