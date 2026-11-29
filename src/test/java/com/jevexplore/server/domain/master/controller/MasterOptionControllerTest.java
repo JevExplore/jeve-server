@@ -66,6 +66,8 @@ class MasterOptionControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.isSuccess").value(true))
                 .andExpect(jsonPath("$.result.clients[?(@.clientId == 'CZQ93')].name").value(org.hamcrest.Matchers.contains("ZQ옵션가")))
+                .andExpect(jsonPath("$.result.clients[?(@.clientId == 'CZQ91')].name").value(org.hamcrest.Matchers.contains("ZQ옵션나")))
+                .andExpect(jsonPath("$.result.clients[?(@.clientId == 'CZQ92')].name").value(org.hamcrest.Matchers.contains("ZQ옵션나")))
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
 
         List<String> ids = JsonPath.read(body, "$.result.clients[*].clientId");
