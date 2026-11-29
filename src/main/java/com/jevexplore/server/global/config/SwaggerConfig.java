@@ -5,11 +5,14 @@ import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Info;
 import io.swagger.v3.oas.models.security.SecurityRequirement;
+import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.security.SecurityScheme;
+import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.stream.Collectors;
 
 /** Swagger UI 우측 상단 Authorize에 access token을 넣으면 모든 요청에 Bearer 헤더가 붙음 */
@@ -29,6 +32,23 @@ public class SwaggerConfig {
                 .addSecurityItem(new SecurityRequirement().addList(BEARER_AUTH));
     }
 
+    /**
+     * 데이터 없는 응답(로그아웃, 비밀번호 초기화 등)의 result는 늘 null. type: object + nullable만 두면 {}도 맞는 값이 돼서
+     * enum [null]로 null만 허용
+     */
+    @Bean
+    public OpenApiCustomizer voidResultSchema() {
+        return api -> {
+            if (api.getComponents() == null || api.getComponents().getSchemas() == null) {
+                return;
+            }
+            Schema<?> response = api.getComponents().getSchemas().get("ApiResponseVoid");
+            if (response != null && response.getProperties() != null && response.getProperties().get("result") != null) {
+                response.getProperties().get("result").setEnum(Collections.singletonList(null));
+            }
+        };
+    }
+
     /** 첫 화면 설명. 에러 코드 표는 ErrorStatus에서 만들어서 코드와 안 어긋남 */
     static String description() {
         String errors = Arrays.stream(ErrorStatus.values())
@@ -46,6 +66,7 @@ public class SwaggerConfig {
                 - 401 AUTH4003이면 refresh 한 번. 같은 refresh token은 한 번만 쓸 수 있어서 refresh를 겹쳐 부르면 한 요청만 성공하고 나머지는 401 AUTH4002일 수 있음. 여러 요청이 동시에 AUTH4003을 받으면 진행 중인 refresh 하나를 같이 기다림
                 - 이미 바뀐(쓴) refresh token을 다시 보내면 401 AUTH4002. 교체 응답을 못 받아 이전 쿠키만 남았으면 10초 안에 다시 보내도 AUTH4002라 다시 로그인
                 - 10초가 지나 다시 오면(쓴 기록은 refresh token 유효 기간만큼 남음. 기록이 지나면 AUTH4002만) 탈취로 보고 그 계정 refresh token을 전부 끊음 (다른 탭·기기도 다시 로그인). 기본 설정(`REFRESH_VERSION_ENABLED=true`)에서는 그 토큰이 계정의 지금 버전일 때만 끊고, 비밀번호 초기화 전 토큰이면 새 세션은 그대로 둠
+                - 이렇게 계정 버전이 오르면 `ACCESS_VERSION_CHECK_ENABLED=true`일 때 다른 탭·기기의 access token도 다음 API 요청부터 401 AUTH4003 (refresh도 AUTH4002라 다시 로그인). 꺼져 있으면 access token은 만료까지 통함
                 - refresh가 401 AUTH4002(쿠키 없음·만료·폐기)면 다시 로그인
                 - `/api/v1/admin/**`은 ADMIN만. 로그인했는데 권한이 없으면 403 AUTH4004
 

@@ -68,6 +68,9 @@ class SwaggerConfigTest {
                 // OpenAPI 3.0 nullable은 type이 같이 있어야 먹음
                 .andExpect(jsonPath("$.components.schemas.ApiResponseVoid.properties.result.type").value("object"))
                 .andExpect(jsonPath("$.components.schemas.ApiResponseVoid.properties.result.nullable").value(true))
+                // {}가 맞는 값이 안 되게 null만
+                .andExpect(jsonPath("$.components.schemas.ApiResponseVoid.properties.result.enum.length()").value(1))
+                .andExpect(jsonPath("$.components.schemas.ApiResponseVoid.properties.result.enum[0]").value(org.hamcrest.Matchers.nullValue()))
                 // 데이터 있는 성공 응답은 $ref만 (null 허용으로 안 나감)
                 .andExpect(jsonPath("$.components.schemas.ApiResponseLoginResponse.properties.result['$ref']")
                         .value("#/components/schemas/LoginResponse"))
