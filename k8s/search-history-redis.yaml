@@ -1,8 +1,9 @@
 # 검색 세션 → 질문 기록 연결 전용 Redis (#81). 로그인·refresh token Redis(noeviction, 200mb)와 메모리를 나눔
 # - 키는 전부 TTL(SEARCH_SESSION_HISTORY_TTL)이 있고 잃어도 이어 묻기가 새 기록이 될 뿐이라 저장(RDB·AOF) 안 함
 # - 꽉 차면 쓰기를 거부하지 않고 오래 안 쓴 키부터 지움(allkeys-lru)
-# - 비밀번호 없음: gha-p2-3이 Secret을 못 만들고, ClusterIP라 p2-3 Namespace 안에서만 붙음.
-#   값이 {userId}:{historyId}라 남이 써 넣어도 그 사람 userId와 기록 ID를 알아야 붙음 (기록 쓰기는 SQL에서 주인을 다시 봄)
+# - 비밀번호: Secret jeve-search-history-redis의 password. ClusterIP여도 다른 Namespace 파드가 붙을 수 있어서 걺
+#   gha-p2-3이 Secret을 못 만들어서 처음 한 번 캠퍼스 kubectl로 만듦 (#87). 없으면 이 파드가 안 떠서 배포가 서버 전에 멈춤
+#   kubectl -n p2-3 create secret generic jeve-search-history-redis --from-literal=password="$(openssl rand -hex 32)"
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -24,7 +25,18 @@ spec:
       containers:
         - name: redis
           image: redis:7.2
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: jeve-search-history-redis, key: password }
+            # 프로브의 redis-cli가 읽음 (-a로 넘기면 프로세스 목록에 남음)
+            - name: REDISCLI_AUTH
+              valueFrom:
+                secretKeyRef: { name: jeve-search-history-redis, key: password }
+          # $(REDIS_PASSWORD)는 컨테이너 시작 때 kubelet이 채움. Pod spec에는 이 글자 그대로 남음
           args:
+            - --requirepass
+            - $(REDIS_PASSWORD)
             - --maxmemory
             - 48mb
             - --maxmemory-policy
