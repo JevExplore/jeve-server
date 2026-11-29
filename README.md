@@ -91,7 +91,7 @@ curl -X POST localhost:8080/api/v1/admin/users \
 - 새 검색(`previousSessionId: null`)이면 새 기록. 이어 물을 때 `previousSessionId`만 보내면 서버가 그 세션의 기록을 찾아 붙여요 (프론트가 기록 ID를 따로 안 보냄)
 - 되묻기 답(`POST /api/v1/search/answers`)도 서버가 `sessionId`로 기록을 찾아서, 결과가 나오면 결과 인원(`resultCount`)을 남겨요
 - 세션 → 기록 연결은 Redis(`search:session-history:{sessionId}`, TTL `SEARCH_SESSION_HISTORY_TTL` 기본 24시간). 지나면 그 세션에서 이어 물어도 새 기록
-  - `SEARCH_HISTORY_REDIS_HOST`(+ `_PORT`, `_PASSWORD`, `_DATABASE`)를 주면 로그인·refresh token Redis와 따로 붙어요. 로그인용 Redis는 noeviction이라 검색 키로 메모리가 차면 로그인도 막혀서요. 비우면 같이 써요(지금 dev)
+  - `SEARCH_HISTORY_REDIS_HOST`(+ `_PORT`, `_PASSWORD`, `_DATABASE`)를 주면 로그인·refresh token Redis와 따로 붙어요. 로그인용 Redis는 noeviction이라 검색 키로 메모리가 차면 로그인도 막혀서요. 비우면 같이 써요. dev는 `k8s/search-history-redis.yaml`(48mb, allkeys-lru, 저장 안 함)을 배포할 때 같이 띄워서 따로 써요
 - 결과 인원: find·top_n은 `total`, count는 `rows[0].value`, aggregate는 `rows[0].people`, group_count는 모름(null)
 - `GET /api/v1/search/histories`: 내 기록 `{histories: [{id, title, question, pinned, resultCount, askedAt, updatedAt}]}`. 최근 순, 최대 100건
 - `PATCH /api/v1/search/histories/{id}`: `{"title": "..."}`, `{"pinned": true}` 처럼 바꿀 칸만. title `""`이면 처음 질문으로 되돌림. 순서는 안 바뀜
