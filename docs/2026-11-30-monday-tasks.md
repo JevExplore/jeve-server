@@ -63,6 +63,12 @@
       --spring.datasource.url=$check_url --spring.flyway.url=$check_url \
       --server.address=127.0.0.1"
     ```
+  - 구조만으로는 기존 행이 많을 때 V5 인덱스 생성(`CREATE INDEX`, 그동안 쓰기 대기) 시간을 못 봄. dev 행 수만 보고, 많으면 비슷한 양의 가짜 행을 로컬 확인용 DB에 넣고 V5 시간을 잼
+    ```sql
+    -- 임시 파드 psql에서. 행 수와 크기만 (내용은 안 봄)
+    SELECT n_live_tup AS estimated_rows, pg_total_relation_size(relid) AS total_bytes
+      FROM pg_stat_user_tables WHERE schemaname = 'search' AND relname = 'query_history';
+    ```
   - 확인: 마이그레이션 → Hibernate validate → `curl localhost:8080/actuator/health` UP. 다 보면 로컬 덤프 파일 지우고 결과를 #87에 남기고 닫기
 
 ## 2. 머지 (하나 머지하고 배포 끝난 걸 본 뒤 다음)
@@ -78,19 +84,45 @@ main 머지가 곧 배포.
 
 원칙은 README '마스터·별칭 사전 저장 원칙' (#90). RDS가 유일한 원본이고 처음 한 번만 JSON에서 넣음.
 
-- [ ] 로컬에서 먼저: `n_data`의 마스터 JSON, 시작 사전 0.4.0을 `master.*`, `dictionary.rule`·`rule_version`(origin `baseline`), `dictionary.catalog`에 넣는 SQL을 만들고 로컬 DB에서 count 확인
-- [ ] dev 적재 전 백업: 임시 파드 `/tmp`에 두면 파드와 같이 사라지니 로컬 파일로 바로 받고, 목차만 말고 본문까지 끝까지 읽어서 확인
+- [ ] 로컬에서 먼저: `n_data`의 마스터 JSON, 시작 사전 0.4.0을 넣는 `seed.sql` 만들기. 표는 Flyway가 이미 만든 것에 데이터만 넣음
+  - 순서: `master.*`(도메인 → 고객사 → 사업 묶음 → 프로젝트 → 기술·역할) → `dictionary.rule`·`rule_version`(origin `baseline`, 마스터를 외래 키로 참조) → `dictionary.catalog`
+  - `seed.sql` 첫 부분에 빈 표 검사를 넣음. `master`, `dictionary`에 한 행이라도 있으면 바로 실패해서 아무것도 안 들어감 (다시 돌리거나 복원한 RDS에 돌려도 기존 이력과 안 섞이게)
+    ```sql
+    DO $$
+    DECLARE
+        target record;
+        has_rows boolean;
+    BEGIN
+        FOR target IN
+            SELECT schemaname, tablename FROM pg_tables WHERE schemaname IN ('master', 'dictionary')
+        LOOP
+            EXECUTE format('SELECT EXISTS (SELECT 1 FROM %I.%I)', target.schemaname, target.tablename) INTO has_rows;
+            IF has_rows THEN
+                RAISE EXCEPTION '기존 데이터가 있어 초기 적재 중단 (%.%)', target.schemaname, target.tablename;
+            END IF;
+        END LOOP;
+    END $$;
+    ```
+  - 로컬 DB에서 돌려 count 확인, 한 번 더 돌려서 빈 표 검사로 멈추는지도 확인
+- [ ] dev가 이미 차 있으면(위 검사로 멈춤) 덮어쓰지 말고 무엇이 들어 있는지부터 확인
+- [ ] dev 적재 전 백업: 임시 파드 `/tmp`에 두면 파드와 같이 사라지니 로컬로 바로 받음. 실행마다 새 폴더에 받아서 다시 해도 앞 백업이 안 지워지게, 본문까지 끝까지 읽어서 확인
   ```bash
   (
     umask 077
-    kubectl --context p2-3 -n p2-3 exec <pod> -- sh -ec 'pg_dump --no-password \
-      --host="${PGHOST:?}" --dbname="${PGDATABASE:?}" -n master -n dictionary --data-only -Fc' \
-      > master-dictionary-before.dump &&
-      pg_restore --file=/dev/null master-dictionary-before.dump && echo backup ok
+    backup_dir=$(mktemp -d "$HOME/.jeve-backup.XXXXXXXX") || exit 1
+    backup="$backup_dir/master-dictionary-before.dump"
+    kubectl --context p2-3 -n p2-3 exec <pod> -- sh -ec 'exec pg_dump --no-password \
+      --host="${PGHOST:?}" --dbname="${PGDATABASE:?}" -n master -n dictionary --data-only -Fc' > "$backup" &&
+      pg_restore --file=/dev/null "$backup" &&
+      printf 'backup ok (%s)\n' "$backup"
   )
   ```
-  - 이 파일은 적재가 문제없이 끝난 걸 확인할 때까지 보관, 끝나면 지움
-- [ ] dev 적재: 같은 SQL을 `-v ON_ERROR_STOP=1 -1`로. 테이블 구조 변경(ALTER, CREATE, DROP) 없이 데이터만
+  - 이 파일은 적재가 문제없이 끝난 걸 확인할 때까지 보관, 끝나면 폴더째 지움
+- [ ] dev 적재: 검사와 적재를 한 트랜잭션으로 (`-1`, 표준 입력은 `-f -`). 테이블 구조 변경(ALTER, CREATE, DROP) 없이 데이터만
+  ```bash
+  kubectl --context p2-3 -n p2-3 exec -i <pod> -- sh -ec 'exec psql -X --no-password \
+    -h "${PGHOST:?}" -d "${PGDATABASE:?}" -U "${PGUSER:?}" -v ON_ERROR_STOP=1 -1 -f -' < seed.sql
+  ```
 - [ ] count를 로컬 결과와 비교
 - [ ] `GET /api/v1/admin/masters`에서 종류별 개수, `aliasCount`가 나오는지
 - [ ] 별칭 개수 쿼리 `EXPLAIN ANALYZE`. 느리면 `rule_version` 인덱스는 따로 이슈 (#84에서 미룬 것)
