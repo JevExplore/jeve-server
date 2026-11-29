@@ -92,7 +92,10 @@ curl -X POST localhost:8080/api/v1/admin/users \
 - category: 고객사 = 도메인, 프로젝트 = `고객사 · 2024.04 – 2025.03`, 사업 묶음 = `고객사 · 유형`, 역할 = 그룹, 기술 = 분류
 - aliasCount: 고객사·기술·역할만, 현재 활성 별칭 수 (`dictionary.rule_version` 최신 revision 기준)
 - 추가·수정은 아직 없음 (정규화 서버가 S3의 마스터 JSON을 읽어서 DB에만 넣으면 어긋남)
-- 검색 화면 고객사 필터 목록은 USER도: `GET /api/v1/masters/clients` → `result.clients: [{clientId, name}]`. name은 표시 이름(display_name), 표시 이름 순 → 같으면 clientId 순. 마스터가 비면 `[]`
+
+## 검색 필터 목록 (로그인한 사용자 누구나)
+
+- 고객사: `GET /api/v1/masters/clients` → `result.clients: [{clientId, name}]`. name은 표시 이름(display_name), 표시 이름 순 → 같으면 clientId 순. 마스터가 비면 `[]`
 
 ## dev 초기 관리자
 
