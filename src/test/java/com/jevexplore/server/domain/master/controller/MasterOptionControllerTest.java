@@ -49,10 +49,10 @@ class MasterOptionControllerTest {
         AppUser user = appUserRepository.saveAndFlush(AppUser.create("option-test-user", "hash", "옵션 사용자", UserRole.USER));
         userToken = jwtProvider.createAccessToken(user.getUserId(), "USER", user.getRefreshVersion());
         jdbc.update("INSERT INTO master.domain (domain_id, name) VALUES ('DZQ9', 'ZQ옵션 도메인')");
-        // 이름이 같은 두 곳(코드 순), 이름이 앞서는 한 곳
-        jdbc.update("INSERT INTO master.client (client_id, name, display_name, domain_id) VALUES ('CZQ93', 'ZQ옵션 나', 'ZQ옵션나', 'DZQ9')");
+        // 이름 순이 코드 순과 다르게: 코드가 제일 큰 곳이 이름은 제일 앞, 이름이 같은 두 곳은 코드 역순으로 넣음
+        jdbc.update("INSERT INTO master.client (client_id, name, display_name, domain_id) VALUES ('CZQ93', 'ZQ옵션 가', 'ZQ옵션가', 'DZQ9')");
         jdbc.update("INSERT INTO master.client (client_id, name, display_name, domain_id) VALUES ('CZQ92', 'ZQ옵션 나 2', 'ZQ옵션나', 'DZQ9')");
-        jdbc.update("INSERT INTO master.client (client_id, name, display_name, domain_id) VALUES ('CZQ91', 'ZQ옵션 가', 'ZQ옵션가', 'DZQ9')");
+        jdbc.update("INSERT INTO master.client (client_id, name, display_name, domain_id) VALUES ('CZQ91', 'ZQ옵션 나', 'ZQ옵션나', 'DZQ9')");
     }
 
     @Test
@@ -60,12 +60,12 @@ class MasterOptionControllerTest {
         String body = mockMvc.perform(get(API).header("Authorization", "Bearer " + userToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.isSuccess").value(true))
-                .andExpect(jsonPath("$.result.clients[?(@.clientId == 'CZQ91')].name").value("ZQ옵션가"))
+                .andExpect(jsonPath("$.result.clients[?(@.clientId == 'CZQ93')].name").value(org.hamcrest.Matchers.contains("ZQ옵션가")))
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
 
         List<String> ids = JsonPath.read(body, "$.result.clients[*].clientId");
         List<String> mine = ids.stream().filter(id -> id.startsWith("CZQ9")).toList();
-        assertThat(mine).containsExactly("CZQ91", "CZQ92", "CZQ93");
+        assertThat(mine).containsExactly("CZQ93", "CZQ91", "CZQ92");
     }
 
     @Test
