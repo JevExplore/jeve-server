@@ -89,3 +89,6 @@ jobs:
           kubectl -n "${{ env.K8S_NAMESPACE }}" get pods -l "app=${{ env.DEPLOYMENT_NAME }}" -o wide
           kubectl -n "${{ env.K8S_NAMESPACE }}" describe pods -l "app=${{ env.DEPLOYMENT_NAME }}" | tail -40
           kubectl -n "${{ env.K8S_NAMESPACE }}" logs -l "app=${{ env.DEPLOYMENT_NAME }}" --tail=50 --all-containers || true
+          # 검색 기록 Redis 단계에서 멈췄을 때 (Secret 없음, 쿼터 부족 등)
+          kubectl -n "${{ env.K8S_NAMESPACE }}" describe deployment jeve-search-history-redis | tail -20 || true
+          kubectl -n "${{ env.K8S_NAMESPACE }}" describe pods -l app=jeve-search-history-redis | tail -30 || true
