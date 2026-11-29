@@ -7,6 +7,7 @@ import java.util.Map;
 /**
  * 내부 Python 서버(검색 에이전트, 정규화 서버) 응답(snake_case)의 키를 화면용 camelCase로. 안쪽 객체, 배열 안 객체 키까지 바꿈.
  * 값은 안 바꿈 (top_n, PARTICIPATED 같은 값은 그대로). null 값도 그대로 둠.
+ * 예외: 검색 응답 columns는 rows 칸 이름을 값으로 줘서, SearchResponse가 convertKey로 rows 키와 같게 바꿈.
  * 소문자 snake_case 키(project_name)만 바꿈. 데이터가 키인 객체(정규화 카드 signals의 {"판단 불가": 1.0},
  * 대문자 코드 키 등)는 그대로 둬서 보기 이름이 바뀌지 않게
  */
@@ -25,7 +26,7 @@ public final class CamelCaseKeys {
             Map<String, Object> converted = new LinkedHashMap<>();
             map.forEach((key, inner) -> {
                 String name = String.valueOf(key);
-                String camel = isSnakeKey(name) ? toCamel(name) : name;
+                String camel = convertKey(name);
                 if (DATA_KEYED.contains(name) && inner instanceof Map<?, ?> data) {
                     Map<String, Object> kept = new LinkedHashMap<>();
                     data.forEach((label, score) -> kept.put(String.valueOf(label), convert(score)));
