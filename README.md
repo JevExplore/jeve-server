@@ -98,7 +98,8 @@ curl -X POST localhost:8080/api/v1/admin/users \
 - 원본은 RDS 하나: 마스터는 `master.*`, 별칭 사전은 `dictionary.*`. S3에는 안 둠 (S3는 원본 프로필만)
 - 처음 한 번만 지금 JSON(마스터, 시작 사전 0.4.0)을 RDS에 적재하고, 그 뒤로 JSON이나 S3에서 다시 덮지 않음
   - 이 적재는 서버 기동이나 Flyway에 없는 별도 작업 (서버를 띄운다고 마스터·사전이 채워지지 않음). 표는 Flyway(서버 기동)가 먼저 만들고, `master`·`dictionary` 표가 다 비어 있을 때만 한 번 데이터를 넣음
-  - 순서는 마스터 → 사전(`rule_version`이 마스터를 외래 키로 참조) → `dictionary.catalog`. 적재 SQL과 절차는 이 레포에 없고 별도 운영 작업 (dev 첫 적재 절차는 `docs/2026-11-30-monday-tasks.md` 3절, #93)
+  - 순서는 마스터 → 사전(`rule_version`이 마스터를 외래 키로 참조) → `dictionary.catalog`. 빈 표 검사와 적재는 한 트랜잭션으로 묶어서 실패하면 전부 롤백 (일부만 들어가면 다음 실행이 빈 표 검사에 막힘)
+  - 적재 SQL과 절차는 이 레포에 없고 별도 운영 작업. dev 첫 적재 절차는 `docs/2026-11-30-monday-tasks.md` 3절 (머지 전에는 [PR #94](https://github.com/JevExplore/jeve-server/pull/94/files))
   - 백업이나 스냅샷에서 복원한 RDS는 복원된 마스터·사전을 그대로 씀. JSON을 다시 넣으면 그 뒤 쌓인 변경 이력과 부딪힘
 - 이후 변경은 전부 RDS에서. 사전은 `dictionary.rule_version`에 규칙마다 revision을 쌓아서 바뀐 이력도 RDS에 남음 (행을 고치지 않고 새 revision 추가, 규칙별 최신 revision이 지금 상태)
 - 사전 버전은 `dictionary.catalog.dictionary_version`. `ops.outbox.payload_schema_version`은 Neo4j로 보내는 이벤트 형식 번호라 사전 버전과 다름
