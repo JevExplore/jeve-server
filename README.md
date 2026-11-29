@@ -97,7 +97,8 @@ curl -X POST localhost:8080/api/v1/admin/users \
 
 - 원본은 RDS 하나: 마스터는 `master.*`, 별칭 사전은 `dictionary.*`. S3에는 안 둠 (S3는 원본 프로필만)
 - 처음 한 번만 지금 JSON(마스터, 시작 사전 0.4.0)을 RDS에 적재하고, 그 뒤로 JSON이나 S3에서 다시 덮지 않음
-  - 이 적재는 서버 기동이나 Flyway에 없는 별도 작업 (서버를 띄운다고 마스터·사전이 채워지지 않음). 새 RDS를 구성할 때 한 번 따로 돌림
+  - 이 적재는 서버 기동이나 Flyway에 없는 별도 작업 (서버를 띄운다고 마스터·사전이 채워지지 않음). 마스터·사전 데이터가 없는 빈 DB를 처음 구성할 때만 한 번 따로 돌림
+  - 백업이나 스냅샷에서 복원한 RDS는 복원된 마스터·사전을 그대로 씀. JSON을 다시 넣으면 그 뒤 쌓인 변경 이력과 부딪힘
 - 이후 변경은 전부 RDS에서. 사전은 `dictionary.rule_version`에 규칙마다 revision을 쌓아서 바뀐 이력도 RDS에 남음 (행을 고치지 않고 새 revision 추가, 규칙별 최신 revision이 지금 상태)
 - 사전 버전은 `dictionary.catalog.dictionary_version`. `ops.outbox.payload_schema_version`은 Neo4j로 보내는 이벤트 형식 번호라 사전 버전과 다름
 - 정규화 서버(jeve-jev)도 RDS를 읽어야 함. 지금(`Feat/3-fastApiServer`)은 이미지 안 `n_data` JSON과 SQLite `dictionary_rules`를 읽어서, 옮기기 전까지는 jev 판정 기준과 서버 조회(`aliasCount` 등)가 다를 수 있음
