@@ -50,6 +50,8 @@ public class ReviewController {
 
     @Operation(summary = "검토 카드 열기",
             description = "정규화가 끝난 이력의 갈래에 카드를 엶. 이미 있으면 그 카드. "
+                    + "result.taskId는 결정 URL에 쓰는 카드 ID, result.decisionRevision은 결정 때 보낼 값. "
+                    + "result.card 안쪽 모양은 branch마다 다름. "
                     + "실패: 404 REVIEW4041(원천 이력 없음), 409 REVIEW4091(원천이 바뀜, 정규화 전), 502 REVIEW5021")
     @PostMapping
     public ApiResponse<Map<String, Object>> open(@Valid @RequestBody ReviewOpenRequest request) {
@@ -59,7 +61,9 @@ public class ReviewController {
     @Operation(summary = "검토 결정",
             description = "approve 또는 changes_requested(note 필요). 결정한 사람은 로그인한 계정으로 기록. "
                     + "실패: 400 COMMON400, 400 REVIEW4001(결정 내용 오류), 404 REVIEW4041, "
-                    + "409 REVIEW4091(카드가 바뀜, 다시 열어서 결정), 502 REVIEW5021")
+                    + "409 REVIEW4091(카드가 바뀜, 다시 열어서 결정), 502 REVIEW5021. "
+                    + "result는 결정 뒤 카드 (taskId, decisionRevision 포함). 결정 응답의 personName은 늘 null이라 "
+                    + "화면 카드를 이걸로 통째로 바꾸면 이름이 사라짐 → 이름은 열기 응답 것을 그대로 쓰거나 목록을 다시 조회")
     @PostMapping("/{taskId}/decision")
     public ApiResponse<Map<String, Object>> decide(@PathVariable @Positive long taskId,
                                                    @Valid @RequestBody ReviewDecisionRequest request,
