@@ -52,7 +52,10 @@
       -n auth -n search -n identity -n master -n dictionary -n source -n work -n final -n ops' > jeve-v5-schema.dump
     kubectl --context p2-3 -n p2-3 exec <pod> -- sh -ec 'pg_dump --no-password \
       --host="${PGHOST:?}" --dbname="${PGDATABASE:?}" --data-only -Fc -t work.flyway_schema_history' > jeve-v5-history.dump
-    pg_restore --file=/dev/null jeve-v5-schema.dump && pg_restore --file=/dev/null jeve-v5-history.dump && echo dump ok
+    # 호스트 pg_restore 버전과 상관없게 compose의 PostgreSQL 18 클라이언트로 읽음
+    for dump in jeve-v5-schema.dump jeve-v5-history.dump; do
+      docker compose exec -T postgres pg_restore --file=/dev/null < "$dump" || exit 1
+    done && echo dump ok
     ```
   - 덤프를 받은 임시 파드에서 행 수도 같이 봄 (내용은 안 보고 행 수와 크기만). 다 보면 임시 파드 지움. 남아 있으면 #82 배포가 쿼터에 걸릴 수 있음. 3절 적재 때 다시 띄움
     ```sql
@@ -95,6 +98,7 @@
       --server.address=127.0.0.1"
     ```
   - 확인: 로그에서 V5 걸린 시간 → Hibernate validate → `curl localhost:8080/actuator/health` UP → 위 쿼리가 `success = true` 1행. 다 보면 로컬 덤프 파일 지우고 결과를 #87에 남기고 닫기
+  - #87에 남길 것: 넣은 행 수, V5 걸린 시간, 기동부터 health UP까지 시간. 배포 제한(startupProbe 300초, rollout 300초)에 가까우면 dev에 오래 열린 트랜잭션·잠금이 없는지 보고 머지 (V5의 ALTER TABLE 잠금은 트랜잭션 끝까지 유지)
 
 ## 2. 머지 (하나 머지하고 배포 끝난 걸 본 뒤 다음)
 
@@ -103,7 +107,10 @@ main 머지가 곧 배포.
 1. [ ] #86 Swagger 문서 (충돌 없음)
 2. [ ] #89 고객사 필터 목록
 3. [ ] #91 마스터·사전 RDS 원칙 문서. #89 머지 뒤엔 README 마스터 절이 충돌함 → #91에 main을 merge해서 고객사 필터 목록 안내와 저장 원칙 둘 다 남기고 머지 (다른 PR끼리는 충돌 없음)
-4. [ ] #82 질문 기록 (1번 확인 끝난 뒤). #95(5절)보다 먼저. 배포 뒤 `jeve-search-history-redis` 파드 Running, 서버 로그에 Redis 연결 경고 없는지
+4. [ ] #82 질문 기록 (1번 확인 끝난 뒤). #95(5절)보다 먼저. 배포 뒤
+   - `jeve-search-history-redis` 파드 Running, 새 서버 Pod 두 개 다 `SEARCH_HISTORY_REDIS_HOST=jeve-search-history-redis`
+   - 테스트 계정으로 검색 → 응답 `sessionId`를 `previousSessionId`로 이어 묻기 → 두 응답의 `historyId`가 같은지. Redis 주소·비밀번호가 틀려도 검색 결과는 나와서 이렇게 해야 드러남
+   - 서버 로그에 세션 연결 저장·조회 실패 경고 없는지
 
 ## 3. 마스터·별칭 사전 RDS 적재
 
@@ -155,7 +162,7 @@ main 머지가 곧 배포.
     backup="$backup_dir/master-dictionary-before.dump"
     kubectl --context p2-3 -n p2-3 exec <pod> -- sh -ec 'exec pg_dump --no-password \
       --host="${PGHOST:?}" --dbname="${PGDATABASE:?}" -n master -n dictionary --data-only -Fc' > "$backup" &&
-      pg_restore --file=/dev/null "$backup" &&
+      docker compose exec -T postgres pg_restore --file=/dev/null < "$backup" &&
       printf 'backup ok (%s)\n' "$backup"
   )
   ```
@@ -165,6 +172,10 @@ main 머지가 곧 배포.
   kubectl --context p2-3 -n p2-3 exec -i <pod> -- sh -ec 'exec psql -X --no-password \
     -h "${PGHOST:?}" -d "${PGDATABASE:?}" -U "${PGUSER:?}" -v ON_ERROR_STOP=1 -f -' < seed.sql
   ```
+- [ ] 커밋 전 검사는 건수만으로는 부족함 (별칭이 엉뚱한 마스터에 붙어도 건수는 맞음). `seed.sql`의 `COMMIT` 앞 검사에 원본과 대조를 넣음: 고객사 코드·표시 이름, 별칭별 대상 코드·revision, `dictionary_version`. 다르면 `RAISE EXCEPTION`
+- [ ] 적재 직전 시각을 기록 (RDS 시점 복구 기준). 커밋 뒤 검증이 실패하면
+  - 아직 다른 데이터(검토 결정, final, 별칭 추가)가 이 마스터·사전을 참조하기 전이면: 한 트랜잭션에서 `dictionary` → `master` 순으로 이번에 넣은 행만 지우고(전부 이번 적재분이라 표를 비우는 것과 같음) 고친 `seed.sql`을 다시 돌림. 지우기 전에 다른 표가 참조하는지 확인
+  - 이미 참조가 생겼으면 지우지 말고 멈춤. 기록한 시각으로 별도 인스턴스에 복구해서 범위를 보고 정함 (공용 RDS라 시점 복구는 운영 쪽에 요청해야 할 수 있음)
 - [ ] count를 로컬 결과와 비교
 - [ ] `GET /api/v1/admin/masters`에서 종류별 개수, `aliasCount`가 나오는지
 - [ ] 별칭 개수 쿼리 `EXPLAIN ANALYZE`. 느리면 `rule_version` 인덱스는 따로 이슈 (#84에서 미룬 것)
