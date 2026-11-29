@@ -110,6 +110,9 @@ class QuestionHistoryControllerTest {
         patchHistory(id, "{\"title\": \"a\\u0000b\"}").andExpect(status().isBadRequest());
         // 앞뒤 공백을 빼고 60자면 통과
         patchHistory(id, "{\"title\": \"  " + "가".repeat(60) + "  \"}").andExpect(status().isOk());
+        // 이모지는 UTF-16으로 2칸이지만 DB 기준 1글자. 60개는 통과, 61개는 400
+        patchHistory(id, "{\"title\": \"" + "😀".repeat(60) + "\"}").andExpect(status().isOk());
+        patchHistory(id, "{\"title\": \"" + "😀".repeat(61) + "\"}").andExpect(status().isBadRequest());
     }
 
     @Test
