@@ -30,13 +30,26 @@
   # 셸에 AWS_ACCESS_KEY_ID 같은 환경변수가 남아 있으면 그게 우선이라, 프로필을 명시하고 나온 ARN이 담당자가 알려 준 p2-3 역할인지 봄
   aws --profile p2-3 sts get-caller-identity --query Arn --output text
   ```
-- [ ] `kubectl --context p2-3 -n p2-3 get pods`가 되는지 (`~/.kube/config`의 `p2-3` 컨텍스트가 위 프로필을 씀)
+- [ ] `kubectl --context p2-3 -n p2-3 get pods`가 되는지 (`~/.kube/config`의 `p2-3` 컨텍스트가 위 프로필을 씀). 셸에 남은 AWS 키가 먼저 쓰여서 다른 주체로 통과할 수 있으니 비우고 주체를 봄
+  ```bash
+  unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_SECURITY_TOKEN
+  kubectl --context p2-3 -n p2-3 auth whoami   # 담당자가 알려 준 주체(p2-3 역할)인지
+  ```
 - [ ] 로컬 준비 (이 레포 루트에서). 새로 받은 환경이면 `.env`가 없고, 표는 서버가 뜰 때 Flyway가 만들어서 한 번 띄워야 함
   ```bash
   cp -n .env.example .env          # 이미 있으면 안 덮음. 값은 로컬 docker용 그대로
   docker compose up -d --wait
   export JAVA_HOME=$(/usr/libexec/java_home -v 21)   # macOS
-  ./gradlew bootRun --args='--spring.profiles.active=local'
+  # 셸에 남은 SPRING_DATASOURCE_URL 같은 배포 값이 먼저 쓰이면 local 시드(테스트 계정 admin/user)가 dev RDS에 들어갈 수 있어서
+  # 셸 환경을 비우고(env -i) DB 주소를 명령행으로 로컬에 고정
+  (
+    set -e
+    local_db=$(docker compose exec -T postgres printenv POSTGRES_DB)
+    local_url="jdbc:postgresql://127.0.0.1:5432/${local_db:?}"
+    env -i HOME="$HOME" PATH="$PATH" JAVA_HOME="${JAVA_HOME:-}" \
+      ./gradlew --no-daemon bootRun --args="--spring.profiles.active=local \
+      --spring.datasource.url=$local_url --spring.flyway.url=$local_url"
+  )
   # 다른 터미널에서 curl localhost:8080/actuator/health 가 UP이면 Ctrl+C로 끄고 1절로 (3절 로컬 적재가 이 DB의 표에 들어감)
   ```
 
@@ -87,7 +100,12 @@ kubectl --context p2-3 -n p2-3 run "$candidate" --image=postgres:18 --restart=Ne
 
 #82(질문 기록)는 dev에 Redis 파드를 하나 더 띄우고 V5 마이그레이션이 돌아서 이것부터.
 
-- [ ] 검색 기록 Redis Secret 만들기 (gha-p2-3이 Secret을 못 만듦. 없으면 배포가 Redis 단계에서 멈춤). 이미 있으면(`kubectl --context p2-3 -n p2-3 get secret jeve-search-history-redis`) 건너뜀
+- [ ] 검색 기록 Redis Secret 만들기 (gha-p2-3이 Secret을 못 만듦. 없으면 배포가 Redis 단계에서 멈춤). 이미 있고 `password` 값이 비어 있지 않으면 건너뜀. 값은 화면에 안 내고 종료 코드로만 봄
+  ```bash
+  ( set -o pipefail
+    kubectl --context p2-3 -n p2-3 get secret jeve-search-history-redis -o jsonpath='{.data.password}' | grep -q . ) \
+    && echo "있음, 건너뜀" || echo "없거나 비어 있음 → 아래로 만들기 (있는데 비어 있으면 지우고 다시)"
+  ```
   - 비밀번호는 명령 인자(`--from-literal`)로 안 넘기고 표준 입력으로. 셸 추적도 끔
   ```bash
   (
@@ -226,7 +244,7 @@ main 머지가 곧 배포. #86, #89, #91, #94는 11/29에 머지·배포 끝남
     | `n_master/role.json` | `master.role` | `id` → `role_id`, `name`, `role_group`, `full_name`, `ko_name` |
     | `dictionary/{client,tech,role}.json` 항목 | `dictionary.rule` + `rule_version` | 항목(`id`)의 `aliases` 표기 하나마다 규칙 하나. `rule_version`: `revision` 1, `entity_type` = 파일 종류, `alias_key` = 표기(jev `lookup_key`와 같은 정규화를 쓸지 확인), 종류에 맞는 `client_id`/`tech_id`/`role_id` 하나만, `origin` `baseline`, `status` `active` |
     | `dictionary/*.json`의 `context_required` | ? | 문맥이 있어야 정하는 표기. jev는 확정에 안 씀. 정해질 때까지는 `status`를 `active`로 넣지 않음 (`aliasCount`와 별칭 사전 API가 `status = 'active'`만 세서, active로 넣으면 확정 별칭처럼 보임). `inactive`로 두고 `conditions`에 표시할지 jev 담당자와 정함 |
-    | 사전 버전, 기준값 | `dictionary.catalog` | 행 하나. `catalog_id`(기본값 없는 기본 키, 1로), `revision` 1, `dictionary_version`(확인된 버전을 psql 변수로 받아 박음: `INSERT INTO dictionary.catalog (catalog_id, revision, dictionary_version) VALUES (1, 1, :'dictionary_version');`, 실행은 `psql -v dictionary_version=...`), 확신도 기준값(기본값 0.85, 0.95를 그대로 쓸지 확인) |
+    | 사전 버전, 기준값 | `dictionary.catalog` | 행 하나. `catalog_id`(기본값 없는 기본 키, 1로), `revision` 1, `dictionary_version`(seed.sql을 만들 때 확인한 원본 버전을 SQL에 직접 고정: `INSERT INTO dictionary.catalog (catalog_id, revision, dictionary_version) VALUES (1, 1, '<확인한 버전>');`. 실행 때 넘기는 `-v dictionary_version=...`은 대조에만 씀. 둘 다 같은 인자로 쓰면 잘못 입력해도 그대로 저장되고 검사도 통과함), 확신도 기준값(기본값 0.85, 0.95를 그대로 쓸지 확인) |
   - 마스터 파일 이름이 위와 다르거나(`n_master`에 어떤 파일이 있는지) 칸이 없으면 이 표부터 고치고 진행
   - 순서: `master.*`(도메인 → 고객사 → 사업 묶음 → 프로젝트 → 기술·역할) → `dictionary.rule`·`rule_version`(마스터를 외래 키로 참조) → `dictionary.catalog`
   - `seed.sql` 첫 부분에 빈 표 검사를 넣음. `master`, `dictionary`에 한 행이라도 있으면 바로 실패해서 아무것도 안 들어감 (다시 돌리거나 복원한 RDS에 돌려도 기존 이력과 안 섞이게)
@@ -291,7 +309,7 @@ main 머지가 곧 배포. #86, #89, #91, #94는 11/29에 머지·배포 끝남
 - [ ] 커밋 전 검사는 건수만으로는 부족함 (별칭이 엉뚱한 마스터에 붙어도 건수는 맞음). `seed.sql`의 `COMMIT` 앞 검사에 원본과 대조를 넣음: 고객사 코드·표시 이름, 별칭별 대상 코드·revision, `dictionary_version`. 다르면 `RAISE EXCEPTION`
   - psql 변수(`:'dictionary_version'`)는 `DO $$ ... $$` 안에서는 안 바뀜. 버전 대조는 DO 밖에서 `\gset`으로 받아 `\if`로 가르고, 다르면 오류를 냄 (`\quit`은 종료 코드가 0이라 실패를 못 알아챔. 오류면 ON_ERROR_STOP으로 종료 코드 3, COMMIT 전이라 롤백. 로컬 docker로 확인함)
     ```sql
-    SELECT (SELECT dictionary_version FROM dictionary.catalog) = :'dictionary_version' AS version_ok \gset
+    SELECT dictionary_version = :'dictionary_version' AS version_ok FROM dictionary.catalog WHERE catalog_id = 1 \gset
     \if :version_ok
     \else
     DO $$ BEGIN RAISE EXCEPTION '사전 버전이 원본과 다름'; END $$;
