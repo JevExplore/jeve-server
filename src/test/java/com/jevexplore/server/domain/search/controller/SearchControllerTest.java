@@ -660,10 +660,33 @@ class SearchControllerTest {
     }
 
     @Test
+    void 이어_물은_게_ask로_끝나면_쿼리를_지워서_다시_열기는_409() throws Exception {
+        String first = UUID.randomUUID().toString();
+        agent.respond(200, """
+                {"status": "ready", "session_id": "%s", "notes": [], "shape": {"type": "find"}, "total": 2, "rows": [],
+                 "cypher": "MATCH (p) RETURN p", "cypher_params": {}}
+                """.formatted(first));
+        String historyId = historyIdOf(askQuestion("{\"question\": \"처음\", \"previousSessionId\": null}"));
+        agent.respond(200, """
+                {"status": "ask", "session_id": "%s", "questions": [{"id": "q1", "text": "어느 고객사?", "multi": false,
+                 "options": [{"label": "SK하이닉스", "codes": ["C0002"]}]}]}
+                """.formatted(UUID.randomUUID()));
+        askQuestion("{\"question\": \"이 중 김민수\", \"previousSessionId\": \"" + first + "\"}").andExpect(status().isOk());
+
+        agent.reset();
+        mockMvc.perform(get("/api/v1/search/histories/" + historyId + "/result").header("Authorization", "Bearer " + token))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SEARCH4091"));
+        // 결과 인원은 앞 결과 그대로
+        assertThat(questionHistoryRepository.findVisible(UUID.fromString(historyId), user.getUserId()).get().resultCount())
+                .isEqualTo(2);
+    }
+
+    @Test
     void 남의_기록은_다시_열면_404() throws Exception {
         AppUser other = appUserRepository.saveAndFlush(AppUser.create("search-reopen-other", "unused-hash", "다른 사람", UserRole.USER));
-        UUID othersHistory = questionHistoryRepository.create(other.getUserId(), "남의 질문", null);
-        questionHistoryRepository.saveQuery(othersHistory, other.getUserId(), "MATCH (p) RETURN p", java.util.Map.of());
+        UUID othersHistory = questionHistoryRepository.create(other.getUserId(), "남의 질문", 1,
+                new QuestionHistoryRepository.ResultQuery("MATCH (p) RETURN p", java.util.Map.of()));
 
         mockMvc.perform(get("/api/v1/search/histories/" + othersHistory + "/result").header("Authorization", "Bearer " + token))
                 .andExpect(status().isNotFound())

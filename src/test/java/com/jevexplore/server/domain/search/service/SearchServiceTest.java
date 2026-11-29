@@ -37,7 +37,7 @@ class SearchServiceTest {
     @Test
     void 기록_저장이_실패해도_검색_결과는_historyId_없이_준다() {
         when(agent.sendQuestion(eq("질문"), any(), eq(user.toString()))).thenReturn(ready("s-2"));
-        when(histories.recordQuestion(eq(user), any(), eq("질문"), anyBoolean(), any()))
+        when(histories.recordQuestion(eq(user), any(), eq("질문"), anyBoolean(), any(), any()))
                 .thenThrow(new DataAccessResourceFailureException("db down"));
 
         SearchResponse response = service.sendQuestion(user.toString(), new SearchQuestionRequest("질문", null));
@@ -51,7 +51,7 @@ class SearchServiceTest {
         UUID historyId = UUID.randomUUID();
         when(sessions.find("s-1", user)).thenReturn(Optional.of(historyId));
         when(agent.sendQuestion(eq("이어서"), eq("s-1"), eq(user.toString()))).thenReturn(ready("s-2"));
-        when(histories.recordQuestion(eq(user), eq(historyId), eq("이어서"), anyBoolean(), any()))
+        when(histories.recordQuestion(eq(user), eq(historyId), eq("이어서"), anyBoolean(), any(), any()))
                 .thenThrow(new DataAccessResourceFailureException("db down"));
 
         SearchResponse response = service.sendQuestion(user.toString(), new SearchQuestionRequest("이어서", "s-1"));
@@ -65,7 +65,7 @@ class SearchServiceTest {
         UUID historyId = UUID.randomUUID();
         when(sessions.find("s-1", user)).thenReturn(Optional.of(historyId));
         when(agent.sendAnswers(eq("s-1"), any(), eq(user.toString()))).thenReturn(ready("s-2"));
-        when(histories.recordResult(eq(user), eq(historyId), any()))
+        when(histories.recordResult(eq(user), eq(historyId), any(), any()))
                 .thenThrow(new DataAccessResourceFailureException("db down"));
 
         SearchResponse response = service.sendAnswers(user.toString(),
@@ -82,7 +82,7 @@ class SearchServiceTest {
                 .thenThrow(new DataAccessResourceFailureException("redis down"))
                 .thenReturn(Optional.of(historyId));
         when(agent.sendQuestion(eq("이어서"), eq("s-1"), eq(user.toString()))).thenReturn(ready("s-2"));
-        when(histories.recordQuestion(eq(user), eq(historyId), eq("이어서"), anyBoolean(), any())).thenReturn(historyId);
+        when(histories.recordQuestion(eq(user), eq(historyId), eq("이어서"), anyBoolean(), any(), any())).thenReturn(historyId);
 
         SearchResponse response = service.sendQuestion(user.toString(), new SearchQuestionRequest("이어서", "s-1"));
 
@@ -97,7 +97,7 @@ class SearchServiceTest {
                 .thenThrow(new DataAccessResourceFailureException("redis down"))
                 .thenReturn(Optional.of(historyId));
         when(agent.sendAnswers(eq("s-1"), any(), eq(user.toString()))).thenReturn(ready("s-2"));
-        when(histories.recordResult(eq(user), eq(historyId), any())).thenReturn(true);
+        when(histories.recordResult(eq(user), eq(historyId), any(), any())).thenReturn(true);
 
         SearchResponse response = service.sendAnswers(user.toString(),
                 new SearchAnswerRequest("s-1", Map.of("q1", List.of(0))));
@@ -136,7 +136,7 @@ class SearchServiceTest {
         UUID historyId = UUID.randomUUID();
         when(sessions.find("s-1", user)).thenReturn(Optional.of(historyId));
         when(agent.sendAnswers(eq("s-1"), any(), eq(user.toString()))).thenReturn(ready("s-2"));
-        when(histories.recordResult(eq(user), eq(historyId), any())).thenReturn(true);
+        when(histories.recordResult(eq(user), eq(historyId), any(), any())).thenReturn(true);
 
         SearchResponse response = service.sendAnswers(user.toString(),
                 new SearchAnswerRequest("s-1", Map.of("q1", List.of(0))));

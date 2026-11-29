@@ -57,57 +57,65 @@ public class QuestionHistoryRepository {
         this.jsonMapper = jsonMapper;
     }
 
+    /** 결과 쿼리 없이 (ask로 시작한 기록, 테스트) */
     public UUID create(UUID userId, String question, Integer resultCount) {
+        return create(userId, question, resultCount, null);
+    }
+
+    /** query: ready면 그 결과를 만든 쿼리, ask면 null('') */
+    public UUID create(UUID userId, String question, Integer resultCount, ResultQuery query) {
         return jdbc.queryForObject("""
-                INSERT INTO search.query_history (user_id, question_text, cypher, result_count)
-                VALUES (:userId, :question, :cypher, CAST(:resultCount AS int))
+                INSERT INTO search.query_history (user_id, question_text, cypher, cypher_params, result_count)
+                VALUES (:userId, :question, :cypher, CAST(:cypherParams AS jsonb), CAST(:resultCount AS int))
                 RETURNING history_id
-                """, new MapSqlParameterSource()
+                """, withQuery(new MapSqlParameterSource()
                 .addValue("userId", userId)
                 .addValue("question", question)
-                .addValue("cypher", NO_CYPHER)
-                .addValue("resultCount", resultCount), UUID.class);
+                .addValue("resultCount", resultCount), query), UUID.class);
     }
 
     /**
-     * 같은 검색에서 이어 물은 질문을 붙이고 단계를 하나 올림. ready면 결과 인원을 바꿈(모르면 null로),
-     * ask면 결과가 아직 없어서 그대로. 내 기록이 아니거나 지운 기록이면 0
+     * 같은 검색에서 이어 물은 질문을 붙이고 단계를 하나 올림. 결과 인원과 다시 열 쿼리를 같은 UPDATE에서 바꿈
+     * (따로 쓰면 하나만 실패했을 때 목록 인원과 다시 연 결과가 어긋남).
+     * - ready: 결과 인원(모르면 null), 쿼리(안 오면 '')
+     * - ask: 결과 인원은 그대로, 쿼리는 ''로. 남기면 다시 열 때 앞 결과 쿼리에 답 안 한 질문이 섞여서 맥락이 틀어짐
+     * 내 기록이 아니거나 지운 기록이면 0
      */
-    public int appendFollowup(UUID historyId, UUID userId, String question, boolean ready, Integer resultCount) {
+    public int appendFollowup(UUID historyId, UUID userId, String question, boolean ready, Integer resultCount,
+                              ResultQuery query) {
         return jdbc.update("""
                 UPDATE search.query_history
                    SET followups = followups || jsonb_build_array(CAST(:question AS text)),
                        last_step = last_step + 1,
                        result_count = CASE WHEN CAST(:ready AS boolean) THEN CAST(:resultCount AS int) ELSE result_count END,
+                       cypher = :cypher,
+                       cypher_params = CAST(:cypherParams AS jsonb),
                        updated_at = now()
                  WHERE history_id = :historyId AND user_id = :userId AND is_hidden = false
-                """, params(historyId, userId)
+                """, withQuery(params(historyId, userId)
                 .addValue("question", question)
                 .addValue("ready", ready)
-                .addValue("resultCount", resultCount));
+                .addValue("resultCount", resultCount), ready ? query : null));
     }
 
-    /** 되묻기에 답해서 결과가 나왔을 때 결과 인원만 바꿈 */
-    public int updateResultCount(UUID historyId, UUID userId, Integer resultCount) {
+    /** 되묻기에 답해서 결과가 나왔을 때. 결과 인원과 다시 열 쿼리를 한 번에 */
+    public int updateResult(UUID historyId, UUID userId, Integer resultCount, ResultQuery query) {
         return jdbc.update("""
                 UPDATE search.query_history
-                   SET result_count = CAST(:resultCount AS int), updated_at = now()
+                   SET result_count = CAST(:resultCount AS int),
+                       cypher = :cypher,
+                       cypher_params = CAST(:cypherParams AS jsonb),
+                       updated_at = now()
                  WHERE history_id = :historyId AND user_id = :userId AND is_hidden = false
-                """, params(historyId, userId).addValue("resultCount", resultCount));
+                """, withQuery(params(historyId, userId).addValue("resultCount", resultCount), query));
     }
 
-    /**
-     * ready 결과를 만든 쿼리 저장 (ERD cypher, cypher_params). 결과를 다시 열 때 씀.
-     * 에이전트가 안 주면 ''로 덮어서 앞 단계 쿼리로 다른 결과를 다시 여는 일이 없게. 순서(updated_at)는 안 건드림
-     */
-    public int saveQuery(UUID historyId, UUID userId, String cypher, Map<String, Object> cypherParams) {
-        return jdbc.update("""
-                UPDATE search.query_history
-                   SET cypher = :cypher, cypher_params = CAST(:cypherParams AS jsonb)
-                 WHERE history_id = :historyId AND user_id = :userId AND is_hidden = false
-                """, params(historyId, userId)
-                .addValue("cypher", cypher == null ? NO_CYPHER : cypher)
-                .addValue("cypherParams", jsonMapper.writeValueAsString(cypherParams == null ? Map.of() : cypherParams)));
+    /** 쿼리가 없으면 ''와 {} (다시 열기 불가) */
+    private MapSqlParameterSource withQuery(MapSqlParameterSource source, ResultQuery query) {
+        String cypher = query == null || query.cypher() == null ? NO_CYPHER : query.cypher();
+        Map<String, Object> params = query == null || query.cypherParams() == null || cypher.isEmpty()
+                ? Map.of() : query.cypherParams();
+        return source.addValue("cypher", cypher).addValue("cypherParams", jsonMapper.writeValueAsString(params));
     }
 
     /** 결과 다시 열기용. 처음 질문 + 이어 물은 질문 순서대로, 저장된 쿼리. 내 기록이 아니거나 지운 기록이면 empty */
@@ -193,5 +201,9 @@ public class QuestionHistoryRepository {
         public boolean replayable() {
             return cypher != null && !cypher.isBlank();
         }
+    }
+
+    /** ready 결과를 만든 쿼리 (에이전트 명세 2절 [요청]). 둘 다 null일 수 있음 */
+    public record ResultQuery(String cypher, Map<String, Object> cypherParams) {
     }
 }

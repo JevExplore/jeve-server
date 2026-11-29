@@ -5,6 +5,7 @@ import com.jevexplore.server.domain.search.dto.AgentSearchResponse;
 import com.jevexplore.server.domain.search.dto.SearchAnswerRequest;
 import com.jevexplore.server.domain.search.dto.SearchQuestionRequest;
 import com.jevexplore.server.domain.search.dto.SearchResponse;
+import com.jevexplore.server.domain.search.repository.QuestionHistoryRepository.ResultQuery;
 import com.jevexplore.server.domain.search.repository.QuestionHistoryRepository.StoredQuery;
 import com.jevexplore.server.domain.search.repository.SearchSessionHistoryRepository;
 import lombok.RequiredArgsConstructor;
@@ -63,14 +64,13 @@ public class SearchService {
         UUID historyId;
         try {
             historyId = questionHistoryService.recordQuestion(user, previous.orElse(null), request.question(),
-                    READY.equals(response.status()), resultCount(response));
+                    READY.equals(response.status()), resultCount(response), resultQuery(agent));
         } catch (DataAccessException e) {
             log.warn("질문 기록 저장 실패: {}", e.getClass().getSimpleName());
             // 이어 묻기였으면 새 세션도 앞 기록에 이어 둠 (DB가 돌아온 뒤 다음 질문이 새 기록으로 갈라지지 않게)
             previous.ifPresent(id -> remember(response, user, id));
             return response;
         }
-        saveQuery(agent, user, historyId);
         remember(response, user, historyId);
         return response.withHistoryId(historyId);
     }
@@ -103,7 +103,7 @@ public class SearchService {
         boolean visible;
         try {
             visible = READY.equals(response.status())
-                    ? questionHistoryService.recordResult(user, historyId.get(), resultCount(response))
+                    ? questionHistoryService.recordResult(user, historyId.get(), resultCount(response), resultQuery(agent))
                     : questionHistoryService.isVisible(user, historyId.get());
         } catch (DataAccessException e) {
             log.warn("되묻기 질문 기록 처리 실패: {}", e.getClass().getSimpleName());
@@ -113,7 +113,6 @@ public class SearchService {
         if (!visible) {
             return response;
         }
-        saveQuery(agent, user, historyId.get());
         remember(response, user, historyId.get());
         return response.withHistoryId(historyId.get());
     }
@@ -131,16 +130,9 @@ public class SearchService {
         return response.withHistoryId(historyId);
     }
 
-    /** ready면 결과를 만든 쿼리를 남김. 실패해도 검색·기록은 이미 됐으니 다시 열기만 안 될 뿐이라 경고만 */
-    private void saveQuery(AgentSearchResponse agent, UUID userId, UUID historyId) {
-        if (!READY.equals(agent.status())) {
-            return;
-        }
-        try {
-            questionHistoryService.saveQuery(userId, historyId, agent.cypher(), agent.cypherParams());
-        } catch (DataAccessException e) {
-            log.warn("질문 기록 쿼리 저장 실패: {}", e.getClass().getSimpleName());
-        }
+    /** 결과를 만든 쿼리 (에이전트가 안 주면 둘 다 null → '' 저장, 다시 열기 불가) */
+    private static ResultQuery resultQuery(AgentSearchResponse agent) {
+        return new ResultQuery(agent.cypher(), agent.cypherParams());
     }
 
     /** 처음 조회가 실패했을 때 에이전트 응답 뒤 한 번 더. 또 실패하면 empty (연결이 없다는 뜻의 Optional.empty()와 구분) */
