@@ -15,7 +15,8 @@ import java.util.UUID;
  * 프론트가 보낸 기록 ID를 믿으면 같은 사람의 다른 검색 기록에 섞일 수 있어서 (#81). DB 칸을 늘리지 않으려고 Redis에 둠
  * - 키 search:session-history:{sessionId}, 값 {userId}:{historyId}. 값에 userId를 넣어서 남의 세션이면 못 찾음
  * - TTL이 지나면(에이전트 세션도 끝났을 때쯤) 그 세션에서 이어 물으면 새 기록이 생김
- * - Redis가 끊기거나 쓰기를 거부해도 검색은 이미 끝났으니 실패로 주지 않음. 경고만 남기고 다음 이어 묻기가 새 기록이 됨
+ * - 저장 실패: 검색은 이미 끝났으니 실패로 주지 않음. 경고만 남기고 다음 이어 묻기가 새 기록이 됨
+ * - 조회 실패: 예외를 그대로 올림. '연결 없음'으로 보면 이어 묻기가 새 기록으로 갈라져서, 서비스가 그 질문은 기록 없이 결과만 줌
  */
 @Slf4j
 @Repository
@@ -45,18 +46,15 @@ public class SearchSessionHistoryRepository {
         }
     }
 
-    /** 그 세션이 이 사람 것일 때만 기록 ID. 모르는 세션, 남의 세션, 값이 깨졌으면 empty */
+    /**
+     * 그 세션이 이 사람 것일 때만 기록 ID. 모르는 세션, 남의 세션, 값이 깨졌으면 empty.
+     * Redis 조회 자체가 실패하면 DataAccessException (empty와 구분해야 해서)
+     */
     public Optional<UUID> find(String sessionId, UUID userId) {
         if (sessionId == null) {
             return Optional.empty();
         }
-        String value;
-        try {
-            value = redisTemplate.opsForValue().get(KEY + sessionId);
-        } catch (DataAccessException e) {
-            log.warn("검색 세션 → 질문 기록 연결 조회 실패: {}", e.getClass().getSimpleName());
-            return Optional.empty();
-        }
+        String value = redisTemplate.opsForValue().get(KEY + sessionId);
         if (value == null) {
             return Optional.empty();
         }

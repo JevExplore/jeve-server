@@ -20,6 +20,9 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /** 질문 기록이 검색 응답을 깨지 않는지, 세션 연결을 에이전트 호출 전에 읽는지 (#81) */
@@ -41,6 +44,32 @@ class SearchServiceTest {
 
         assertThat(response.status()).isEqualTo("ready");
         assertThat(response.historyId()).isNull();
+    }
+
+    @Test
+    void 이어_묻기_연결_조회가_실패하면_새_기록을_안_만들고_결과만_준다() {
+        when(sessions.find("s-1", user)).thenThrow(new DataAccessResourceFailureException("redis down"));
+        when(agent.sendQuestion(eq("이어서"), eq("s-1"), eq(user.toString()))).thenReturn(ready("s-2"));
+
+        SearchResponse response = service.sendQuestion(user.toString(), new SearchQuestionRequest("이어서", "s-1"));
+
+        assertThat(response.status()).isEqualTo("ready");
+        assertThat(response.historyId()).isNull();
+        verifyNoInteractions(histories);
+        verify(sessions, never()).save(any(), any(), any());
+    }
+
+    @Test
+    void 되묻기_답_연결_조회가_실패해도_결과는_준다() {
+        when(sessions.find("s-1", user)).thenThrow(new DataAccessResourceFailureException("redis down"));
+        when(agent.sendAnswers(eq("s-1"), any(), eq(user.toString()))).thenReturn(ready("s-2"));
+
+        SearchResponse response = service.sendAnswers(user.toString(),
+                new SearchAnswerRequest("s-1", Map.of("q1", List.of(0))));
+
+        assertThat(response.status()).isEqualTo("ready");
+        assertThat(response.historyId()).isNull();
+        verifyNoInteractions(histories);
     }
 
     @Test

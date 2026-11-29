@@ -34,10 +34,18 @@ public class SearchService {
     public SearchResponse sendQuestion(String userId, SearchQuestionRequest request) {
         UUID user = UUID.fromString(userId);
         // 에이전트를 기다리는 동안 TTL이 끝나지 않게 연결은 먼저 읽어 둠. 소유권·숨김은 쓸 때 SQL에서 다시 봄
-        Optional<UUID> previous = sessionHistory.find(request.previousSessionId(), user);
+        Optional<UUID> previous = Optional.empty();
+        boolean linkUnknown = false;
+        try {
+            previous = sessionHistory.find(request.previousSessionId(), user);
+        } catch (DataAccessException e) {
+            // 연결이 있는지 모르는 상태. 새 기록을 만들면 이어 묻기가 갈라지니 이번 질문은 기록 없이 결과만 줌
+            log.warn("질문 기록 연결 조회 실패: {}", e.getClass().getSimpleName());
+            linkUnknown = true;
+        }
         SearchResponse response = SearchResponse.from(
                 searchAgentClient.sendQuestion(request.question(), request.previousSessionId(), userId));
-        if (!READY.equals(response.status()) && !ASK.equals(response.status())) {
+        if (linkUnknown || (!READY.equals(response.status()) && !ASK.equals(response.status()))) {
             return response;
         }
         // 이어 묻기면 앞 세션의 기록에 붙임. 모르는 세션(TTL 지남 등)이거나 그 기록을 지웠으면 새 기록.
@@ -56,7 +64,14 @@ public class SearchService {
 
     public SearchResponse sendAnswers(String userId, SearchAnswerRequest request) {
         UUID user = UUID.fromString(userId);
-        Optional<UUID> historyId = sessionHistory.find(request.sessionId(), user);
+        Optional<UUID> historyId;
+        try {
+            historyId = sessionHistory.find(request.sessionId(), user);
+        } catch (DataAccessException e) {
+            // 어느 기록인지 모르면 기록 없이 결과만 (아래 isEmpty 경로)
+            log.warn("되묻기 질문 기록 연결 조회 실패: {}", e.getClass().getSimpleName());
+            historyId = Optional.empty();
+        }
         SearchResponse response = SearchResponse.from(
                 searchAgentClient.sendAnswers(request.sessionId(), request.answers(), userId));
         if (!READY.equals(response.status()) && !ASK.equals(response.status())) {
