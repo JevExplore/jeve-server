@@ -107,6 +107,10 @@ curl -X POST localhost:8080/api/v1/admin/users \
 - 사전 버전은 `dictionary.catalog.dictionary_version`. `ops.outbox.payload_schema_version`은 Neo4j로 보내는 이벤트 형식 번호라 사전 버전과 다름
 - 정규화 서버(jeve-jev)도 RDS를 읽어야 함. 지금(`Feat/3-fastApiServer`)은 이미지 안 `n_data` JSON과 SQLite `dictionary_rules`를 읽어서, 옮기기 전까지는 jev 판정 기준과 서버 조회(`aliasCount` 등)가 다를 수 있음
 
+## 검색 필터 목록 (로그인한 사용자 누구나)
+
+- 고객사: `GET /api/v1/masters/clients` → `result.clients: [{clientId, name}]`. name은 표시 이름(display_name), 표시 이름 순 → 같으면 clientId 순. 마스터가 비면 `[]`
+
 ## dev 초기 관리자
 
 dev에는 테스트 계정 시드가 없어요. 활성 ADMIN이 0명이면 서버가 뜰 때 Secret 값으로 관리자 1개를 만들어요(`AdminBootstrapRunner`). 이미 있으면 아무것도 안 해요.

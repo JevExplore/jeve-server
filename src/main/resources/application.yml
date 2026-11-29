@@ -27,6 +27,8 @@ springdoc:
   api-docs:
     enabled: ${SWAGGER_ENABLED:false}   # 끄면 Swagger UI도 같이 꺼짐. local은 .env에서 true, dev는 configmap에서 true
     path: /api/v3/api-docs
+    # 3.1에서는 @Schema(nullable = true)가 표준 null 허용이 아니라서 3.0으로 (스키마 검증 도구가 null을 거절하지 않게)
+    version: openapi_3_0
   swagger-ui:
     path: /api/swagger-ui.html
 
