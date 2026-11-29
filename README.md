@@ -91,7 +91,15 @@ curl -X POST localhost:8080/api/v1/admin/users \
 - query: 코드·이름·표시 이름·약어·한글 이름에 대소문자 없이 포함. `counts`는 검색어에 맞는 종류별 개수(탭 숫자)
 - category: 고객사 = 도메인, 프로젝트 = `고객사 · 2024.04 – 2025.03`, 사업 묶음 = `고객사 · 유형`, 역할 = 그룹, 기술 = 분류
 - aliasCount: 고객사·기술·역할만, 현재 활성 별칭 수 (`dictionary.rule_version` 최신 revision 기준)
-- 추가·수정은 아직 없음 (정규화 서버가 S3의 마스터 JSON을 읽어서 DB에만 넣으면 어긋남)
+- 추가·수정 API는 아직 없음
+
+## 마스터·별칭 사전 저장 원칙
+
+- 원본은 RDS 하나: 마스터는 `master.*`, 별칭 사전은 `dictionary.*`. S3에는 안 둠 (S3는 원본 프로필만)
+- 처음 한 번만 지금 JSON(마스터, 시작 사전 0.4.0)을 RDS에 적재하고, 그 뒤로 JSON이나 S3에서 다시 덮지 않음
+- 이후 변경은 전부 RDS에서. 사전은 `dictionary.rule_version`에 규칙마다 revision을 쌓아서 바뀐 이력도 RDS에 남음 (행을 고치지 않고 새 revision 추가, 규칙별 최신 revision이 지금 상태)
+- 사전 버전은 `dictionary.catalog.dictionary_version`. `ops.outbox.payload_schema_version`은 Neo4j로 보내는 이벤트 형식 번호라 사전 버전과 다름
+- 정규화 서버(jeve-jev)도 RDS를 읽어야 함. 지금(`Feat/3-fastApiServer`)은 이미지 안 `n_data` JSON과 SQLite `dictionary_rules`를 읽어서, 옮기기 전까지는 jev 판정 기준과 서버 조회(`aliasCount` 등)가 다를 수 있음
 
 ## dev 초기 관리자
 
