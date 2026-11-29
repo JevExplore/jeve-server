@@ -4,7 +4,7 @@
 
 처음 보는 사람이 알아야 할 것
 - 레포: `jeve-server`(이 레포, Spring), `jeve-client`(React), `jeve-jev`(정규화 서버, FastAPI), `jeve-agent`(검색 에이전트), `jeve-graphdb`(Neo4j). 이슈 번호는 따로 말 안 하면 이 레포 것
-- dev 환경: EKS `skala-pg` 클러스터의 `p2-3` 네임스페이스, RDS PostgreSQL 18(공용, DB `p2_3`, 동시 연결 50, VPC 안에서만 접속)
+- dev 환경: EKS 클러스터(이름은 `.github/workflows/deploy.yml`의 `EKS_CLUSTER`)의 `p2-3` 네임스페이스, 공용 RDS PostgreSQL 18(팀당 DB 하나, 동시 연결 50, VPC 안에서만 접속. 접속 값은 `rds-credentials` Secret)
 - `main` 머지가 곧 dev 배포 (`.github/workflows/deploy.yml`, self-hosted 러너). 배포 역할 `gha-p2-3`은 Secret을 못 만듦
 - 작업 규칙(이슈 → 브랜치 → PR, 커밋 형식, 하지 말 것)은 `CLAUDE.md`
 - 비밀번호, 토큰은 화면이나 셸 기록, 문서, 이슈에 남기지 않는다. kubectl 명령은 전부 `--context p2-3`을 붙인다 (현재 컨텍스트가 다른 클러스터여도 엉뚱한 곳에 안 만들게). `skala-admin-sa@class-2` 컨텍스트는 쓰지 않음
@@ -16,6 +16,7 @@
 
 ## 0. 준비
 
+- [ ] 처음 접속하는 사람은 서버 담당자에게 `p2-3` 역할 프로필(`~/.aws/config`, `source_profile = p2-3-key`)과 kubeconfig `p2-3` 컨텍스트 설정을 먼저 받음. 이미 있으면 `grep -A3 'profile p2-3' ~/.aws/config`로 `source_profile`이 `p2-3-key`인지 확인
 - [ ] AWS 자격 증명 갱신. 교육장에서 그날 받은 키(액세스 키, 시크릿, 세션 토큰. 매일 바뀜)를 넣음. 값은 터미널에서 직접 입력하고 어디에도 붙여 넣지 않음
   ```bash
   aws configure --profile p2-3-key          # 액세스 키, 시크릿 입력 (프롬프트)
@@ -37,11 +38,17 @@ kubectl --context p2-3 -n p2-3 run pg-tmp --image=postgres:18 --restart=Never --
     "env": [{"name": "PGSSLMODE", "value": "require"}],
     "resources": {"requests": {"cpu": "50m", "memory": "64Mi"}, "limits": {"cpu": "200m", "memory": "256Mi"}}
   }]}}'
-kubectl --context p2-3 -n p2-3 wait --for=condition=Ready pod/pg-tmp --timeout=120s
-# PGHOST, PGDATABASE가 rds-credentials에 없으면(레포에서 보이는 키는 SPRING_DATASOURCE_URL, PGUSER, PGPASSWORD) 위 env에 추가해서 다시 띄움.
-# 값은 SPRING_DATASOURCE_URL(jdbc:postgresql://<호스트>:5432/<DB>)에서 보고 이 문서엔 안 적음
-kubectl --context p2-3 -n p2-3 delete pod pg-tmp --wait=true   # 다 쓰면
+# Ready는 DB 접속까지 보장 안 해서 실제로 붙는지 바로 확인
+kubectl --context p2-3 -n p2-3 wait --for=condition=Ready pod/pg-tmp --timeout=120s &&
+kubectl --context p2-3 -n p2-3 exec pg-tmp -- sh -ec \
+  'psql -X -w -h "${PGHOST:?}" -d "${PGDATABASE:?}" -U "${PGUSER:?}" -c "SELECT 1"'
 ```
+
+- `PGHOST`, `PGDATABASE`가 없다고 멈추면(레포에서 보이는 `rds-credentials` 키는 `SPRING_DATASOURCE_URL`, `PGUSER`, `PGPASSWORD`뿐) 파드를 지우고 위 `env`에 두 값을 넣어 다시 띄움. 값은 `SPRING_DATASOURCE_URL`(`jdbc:postgresql://<호스트>:5432/<DB>`)에서 보고 이 문서엔 안 적음
+- 지우기는 그 절 작업이 다 끝난 뒤 따로:
+  ```bash
+  kubectl --context p2-3 -n p2-3 delete pod pg-tmp --wait=true
+  ```
 
 ### 확인용 계정
 
@@ -142,7 +149,15 @@ kubectl --context p2-3 -n p2-3 delete pod pg-tmp --wait=true   # 다 쓰면
 
 ## 2. 머지 (하나 머지하고 배포 끝난 걸 본 뒤 다음)
 
-main 머지가 곧 배포. 배포는 GitHub Actions `deploy` 실행이 success인지로 봄 (`gh run list -w deploy -L 1`). #86, #89, #91, #94는 11/29에 머지·배포 끝남
+main 머지가 곧 배포. #86, #89, #91, #94는 11/29에 머지·배포 끝남
+- 배포 확인은 "가장 최근 실행"이 아니라 그 머지 커밋으로 시작한 실행으로 봄 (머지 직후엔 최근 실행이 이전 것일 수 있음). 배포 job은 시작할 때 main 최신을 받아서, 실행 요약의 `배포 커밋`이 그 머지를 포함하는지도 봄
+  ```bash
+  merge_sha=$(gh pr view <PR번호> --json mergeCommit -q .mergeCommit.oid)
+  run_id=$(gh run list -w deploy -b main -e push --commit "$merge_sha" --json databaseId -q '.[0].databaseId')
+  gh run watch "$run_id" --exit-status
+  # 실행 요약(gh run view "$run_id")의 '배포 커밋 <sha>'를 deployed_sha로
+  git fetch -q && git merge-base --is-ancestor "$merge_sha" "$deployed_sha" && echo deployed
+  ```
 
 - [ ] #82 질문 기록 (1절 확인 끝난 뒤). #95(5절)보다 먼저. 머지 방식은 Merge commit. 배포 뒤
    - `jeve-search-history-redis` 파드 Running, 새 서버 Pod 두 개 다 `SEARCH_HISTORY_REDIS_HOST=jeve-search-history-redis`
@@ -167,7 +182,7 @@ main 머지가 곧 배포. 배포는 GitHub Actions `deploy` 실행이 success�
     | `n_master/role.json` | `master.role` | `id` → `role_id`, `name`, `role_group`, `full_name`, `ko_name` |
     | `dictionary/{client,tech,role}.json` 항목 | `dictionary.rule` + `rule_version` | 항목(`id`)의 `aliases` 표기 하나마다 규칙 하나. `rule_version`: `revision` 1, `entity_type` = 파일 종류, `alias_key` = 표기(jev `lookup_key`와 같은 정규화를 쓸지 확인), 종류에 맞는 `client_id`/`tech_id`/`role_id` 하나만, `origin` `baseline`, `status` `active` |
     | `dictionary/*.json`의 `context_required` | ? | 문맥이 있어야 정하는 표기. jev는 확정에 안 씀. `rule_version.conditions`나 `status`로 둘지 jev 담당자와 정함 |
-    | 사전 버전, 기준값 | `dictionary.catalog` | 행 하나. `dictionary_version`, `revision`, 확신도 기준값(지금 기본값 0.85, 0.95를 그대로 쓸지 확인) |
+    | 사전 버전, 기준값 | `dictionary.catalog` | 행 하나. `catalog_id`(기본값 없는 기본 키, 1로), `revision` 1, `dictionary_version`(확인된 버전을 psql 변수로 받아 박음: `INSERT INTO dictionary.catalog (catalog_id, revision, dictionary_version) VALUES (1, 1, :'dictionary_version');`, 실행은 `psql -v dictionary_version=...`), 확신도 기준값(기본값 0.85, 0.95를 그대로 쓸지 확인) |
   - 마스터 파일 이름이 위와 다르거나(`n_master`에 어떤 파일이 있는지) 칸이 없으면 이 표부터 고치고 진행
   - 순서: `master.*`(도메인 → 고객사 → 사업 묶음 → 프로젝트 → 기술·역할) → `dictionary.rule`·`rule_version`(마스터를 외래 키로 참조) → `dictionary.catalog`
   - `seed.sql` 첫 부분에 빈 표 검사를 넣음. `master`, `dictionary`에 한 행이라도 있으면 바로 실패해서 아무것도 안 들어감 (다시 돌리거나 복원한 RDS에 돌려도 기존 이력과 안 섞이게)
@@ -231,14 +246,14 @@ main 머지가 곧 배포. 배포는 GitHub Actions `deploy` 실행이 success�
 - [ ] count를 로컬 결과와 비교
 - [ ] `GET /api/v1/admin/masters`에서 종류별 개수, `aliasCount`가 나오는지
 - [ ] 별칭 개수 쿼리 `EXPLAIN ANALYZE`. 느리면 `rule_version` 인덱스는 따로 이슈 (#84에서 미룬 것)
-- [ ] jeve-jev가 RDS를 읽게 옮기는 일정 확인. 그 전까지는 RDS에서 바꾼 별칭이 정규화 판정에 안 먹음 (jev는 이미지 안 JSON + SQLite를 읽음). 옮긴 뒤 대표 별칭 몇 개로 정규화 결과와 관리자 조회가 같은지 확인
+- [ ] jeve-jev가 RDS를 읽게 옮기는 일정 확인. 그 전까지는 RDS에서 바꾼 별칭이 정규화 판정에 안 먹음 (jev는 S3에서 받은 마스터·사전 JSON과 자체 SQLite `dictionary_rules`를 읽음). 옮긴 뒤 대표 별칭 몇 개로 정규화 결과와 관리자 조회가 같은지 확인
 
 ## 4. 별칭 사전 API
 
 - [ ] 3절 적재 뒤 시작 사전이 `rule_version`에 들어갔는지 확인하고 `GET /api/v1/admin/dictionary` 만들기 (이슈부터)
   - 참고할 기존 코드: 마스터 조회 `domain/master` (`MasterQueryRepository`의 별칭 수 쿼리가 같은 "규칙별 최신 revision" 방식)
   - 쿼리: `type`(client | tech | role, 없으면 전체), `query`(표기·코드·이름 포함), `page`, `size` — 마스터 조회와 같은 규칙
-  - 응답: `{version, entries: [{type, code, name, category, aliases: [..]}], total, counts, page, size}`. `version`은 `dictionary.catalog.dictionary_version`, `name`·`category`는 마스터에서
+  - 응답: 다른 API처럼 `ApiResponse`로 감싸고 `result`에 `{version, entries: [{type, code, name, category, aliases: [..]}], total, counts, page, size}`. `version`은 `dictionary.catalog.dictionary_version`, `name`·`category`는 마스터에서
   - 묶는 기준: 규칙별 최신 revision 중 `status = 'active'`만, `(type, code)`별로 표기 묶음 (코드는 종류 안에서만 고유라 코드만으로 묶으면 섞일 수 있음)
   - 맞출 화면: jeve-client `src/mocks/dictionary.ts`의 `MOCK_DICTIONARY`(`DictionaryEntry`: `{type, code, name, category, aliases}`), `MOCK_DICTIONARY_VERSION`
   - 검토 대기 별칭(`src/mocks/dictionary-pending.ts`)은 이 표에 없을 수 있어서 범위 밖

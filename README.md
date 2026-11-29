@@ -99,8 +99,8 @@ curl -X POST localhost:8080/api/v1/admin/users \
 
 - 원본은 RDS 하나로 함: 마스터는 `master.*`, 별칭 사전은 `dictionary.*`. S3는 원본 프로필만 두는 게 목표
   - 지금은 jeve-jev 파드가 뜰 때 init 컨테이너가 S3 `n_data/n_master`, `n_data/dictionary`에서 마스터·사전 JSON을 받아서 씀 (jeve-jev `Feat/3-fastApiServer` `k8s/deployment.yaml`). jev가 RDS를 읽게 바뀌면 이 S3 사본은 안 씀
-- 처음 한 번만 지금 JSON(마스터, 시작 사전 0.4.0)을 RDS에 적재하고, 그 뒤로 JSON이나 S3에서 다시 덮지 않음
-  - 원본 고정: 팀 공용 `n_data` 폴더(git에 없음, jeve-jev README의 `JEVE_DATA_DIR`)의 마스터 JSON과 사전. 로컬 확인과 dev 적재에 같은 파일을 쓰고 파일별 `shasum -a 256` 값을 적재 기록에 남김. 사전 버전(0.3.1 / 0.4.0)은 jev 담당자 확인 필요
+- 처음 한 번만 지금 JSON(마스터, 시작 사전. 버전은 아래 확인 뒤 정함)을 RDS에 적재하고, 그 뒤로 JSON이나 S3에서 다시 덮지 않음
+  - 원본 고정: 팀 공용 `n_data` 폴더(git에 없음, jeve-jev README의 `JEVE_DATA_DIR`)의 마스터 JSON과 사전. 로컬 확인과 dev 적재에 같은 파일을 쓰고 파일별 `shasum -a 256` 값을 적재 기록에 남김. 사전 버전(jeve-jev README에 0.3.1, 0.4.0이 같이 나옴)은 jev 담당자 확인 뒤 `seed.sql`에 확인한 버전을 명시하고 진행
   - 이 적재는 서버 기동이나 Flyway에 없는 별도 작업 (서버를 띄운다고 마스터·사전이 채워지지 않음). 표는 Flyway(서버 기동)가 먼저 만들고, `master`·`dictionary` 표가 다 비어 있을 때만 한 번 데이터를 넣음
   - 순서는 마스터 → `dictionary.rule` → `rule_version`(마스터를 외래 키로 참조) → `dictionary.catalog`. `READ COMMITTED` 트랜잭션 하나에서(`REPEATABLE READ`면 잠금을 얻기 전에 스냅샷이 고정돼서, 앞선 적재가 그사이 커밋한 걸 못 보고 빈 표로 봄) `master`·`dictionary` 표를 정해진 순서로 `SHARE ROW EXCLUSIVE` 잠근 뒤 빈 표인지 보고 적재함. 행이 있거나 실패하면 전부 롤백 (동시에 두 번 돌거나 일부만 들어가는 걸 막으려고)
   - 실행용 `seed.sql`은 이 레포에 없고 별도 운영 작업에서 준비. dev 첫 적재 절차와 JSON → 테이블 대응 초안은 `docs/next-tasks.md` 3절
