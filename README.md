@@ -98,7 +98,7 @@ curl -X POST localhost:8080/api/v1/admin/users \
 - 원본은 RDS 하나: 마스터는 `master.*`, 별칭 사전은 `dictionary.*`. S3에는 안 둠 (S3는 원본 프로필만)
 - 처음 한 번만 지금 JSON(마스터, 시작 사전 0.4.0)을 RDS에 적재하고, 그 뒤로 JSON이나 S3에서 다시 덮지 않음
   - 이 적재는 서버 기동이나 Flyway에 없는 별도 작업 (서버를 띄운다고 마스터·사전이 채워지지 않음). 표는 Flyway(서버 기동)가 먼저 만들고, `master`·`dictionary` 표가 다 비어 있을 때만 한 번 데이터를 넣음
-  - 순서는 마스터 → `dictionary.rule` → `rule_version`(마스터를 외래 키로 참조) → `dictionary.catalog`. 한 트랜잭션 안에서 `master`·`dictionary` 표를 정해진 순서로 `SHARE ROW EXCLUSIVE` 잠근 뒤 빈 표인지 보고 적재함. 행이 있거나 실패하면 전부 롤백 (동시에 두 번 돌거나 일부만 들어가는 걸 막으려고)
+  - 순서는 마스터 → `dictionary.rule` → `rule_version`(마스터를 외래 키로 참조) → `dictionary.catalog`. `READ COMMITTED` 트랜잭션 하나에서(`REPEATABLE READ`면 잠금 전에 잡은 스냅샷 때문에 앞선 적재가 커밋한 걸 못 보고 빈 표로 봄) `master`·`dictionary` 표를 정해진 순서로 `SHARE ROW EXCLUSIVE` 잠근 뒤 빈 표인지 보고 적재함. 행이 있거나 실패하면 전부 롤백 (동시에 두 번 돌거나 일부만 들어가는 걸 막으려고)
   - 실행용 `seed.sql`은 이 레포에 없고 별도 운영 작업에서 준비. dev 첫 적재 절차는 [PR #94](https://github.com/JevExplore/jeve-server/pull/94/files)의 `docs/2026-11-30-monday-tasks.md` 3절
   - 백업이나 스냅샷에서 복원한 RDS는 복원된 마스터·사전을 그대로 씀. JSON을 다시 넣으면 그 뒤 쌓인 변경 이력과 부딪힘
 - 이후 변경은 전부 RDS에서. 사전은 `dictionary.rule_version`에 규칙마다 revision을 쌓아서 바뀐 이력도 RDS에 남음 (행을 고치지 않고 새 revision 추가, 규칙별 최신 revision이 지금 상태)
