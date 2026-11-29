@@ -65,7 +65,13 @@ class SwaggerConfigTest {
                 // 데이터 없는 응답(로그아웃 등)은 result 키가 늘 있고 null
                 .andExpect(jsonPath("$.components.schemas.ApiResponseVoid.required").value(
                         org.hamcrest.Matchers.hasItems("isSuccess", "code", "message", "result")))
-                .andExpect(jsonPath("$.components.schemas.ApiResponseVoid.properties.result.nullable").value(true));
+                // OpenAPI 3.0 nullable은 type이 같이 있어야 먹음
+                .andExpect(jsonPath("$.components.schemas.ApiResponseVoid.properties.result.type").value("object"))
+                .andExpect(jsonPath("$.components.schemas.ApiResponseVoid.properties.result.nullable").value(true))
+                // 데이터 있는 성공 응답은 $ref만 (null 허용으로 안 나감)
+                .andExpect(jsonPath("$.components.schemas.ApiResponseLoginResponse.properties.result['$ref']")
+                        .value("#/components/schemas/LoginResponse"))
+                .andExpect(jsonPath("$.components.schemas.ApiResponseLoginResponse.properties.result.nullable").doesNotExist());
     }
 
     @Test
