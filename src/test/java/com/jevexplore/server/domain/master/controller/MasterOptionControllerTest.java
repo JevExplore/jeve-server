@@ -65,8 +65,10 @@ class MasterOptionControllerTest {
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
 
         List<String> ids = JsonPath.read(body, "$.result.clients[*].clientId");
-        List<String> mine = ids.stream().filter(id -> id.startsWith("CZQ9")).toList();
-        assertThat(mine).containsExactly("CZQ93", "CZQ91", "CZQ92");
+        // 넣은 세 행만 골라 순서를 봄 (로컬 DB에 비슷한 코드가 있어도 안 깨지게)
+        List<String> expected = List.of("CZQ93", "CZQ91", "CZQ92");
+        List<String> mine = ids.stream().filter(expected::contains).toList();
+        assertThat(mine).containsExactlyElementsOf(expected);
     }
 
     @Test
