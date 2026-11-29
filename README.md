@@ -53,6 +53,7 @@ export JAVA_HOME=$(/usr/libexec/java_home -v 21)   # macOS
   - 쓴 refresh token은 바로 폐기됨. 여러 탭에서 동시에 부르면 하나만 성공하고 나머지는 401이니 프론트에서 refresh 호출은 한 번만 나가게 묶어야 함
   - 폐기된 토큰이 10초 지나서 다시 오면 탈취로 보고 그 계정의 refresh token을 전부 폐기함
 - `POST /api/v1/auth/logout`: refresh token 폐기, 쿠키 삭제. 200, `result`는 `null`
+- `GET /api/v1/me`: 지금 로그인한 사람 `{userId, loginId, displayName, role}`. 새로고침 뒤 이름·역할 표시용. 토큰 없거나 막힌 계정이면 401 `AUTH4003`
 
 ```bash
 curl -X POST localhost:8080/api/v1/auth/login \
@@ -95,6 +96,15 @@ curl -X POST localhost:8080/api/v1/admin/users \
 - `PATCH /api/v1/search/histories/{id}`: `{"title": "..."}`, `{"pinned": true}` 처럼 바꿀 칸만. title `""`이면 처음 질문으로 되돌림. 순서는 안 바뀜
 - `DELETE /api/v1/search/histories/{id}`: 목록에서 숨김
 - 없거나 남의 기록이면 404 `SEARCH4043`
+
+## 마스터 데이터 (ADMIN, 읽기만)
+
+- `GET /api/v1/admin/masters?type=&query=&page=0&size=50`: `{entries: [{type, code, name, category, aliasCount}], total, counts, page, size}`
+- type: `client`, `project`, `tech`, `role`, `domain`, `program` (없으면 전체). 정렬은 이 순서 → 코드 순
+- query: 코드·이름·표시 이름·약어·한글 이름에 대소문자 없이 포함. `counts`는 검색어에 맞는 종류별 개수(탭 숫자)
+- category: 고객사 = 도메인, 프로젝트 = `고객사 · 2024.04 – 2025.03`, 사업 묶음 = `고객사 · 유형`, 역할 = 그룹, 기술 = 분류
+- aliasCount: 고객사·기술·역할만, 현재 활성 별칭 수 (`dictionary.rule_version` 최신 revision 기준)
+- 추가·수정은 아직 없음 (정규화 서버가 S3의 마스터 JSON을 읽어서 DB에만 넣으면 어긋남)
 
 ## dev 초기 관리자
 

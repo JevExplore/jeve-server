@@ -1,7 +1,6 @@
 package com.jevexplore.server.global.security;
 
 import com.jevexplore.server.global.security.TokenUserLookup.ActiveTokenUser;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -22,12 +21,11 @@ import java.util.UUID;
 public class JwtUserAuthenticationConverter implements Converter<Jwt, AbstractAuthenticationToken> {
 
     private final TokenUserLookup tokenUserLookup;
-    private final boolean versionCheckEnabled;
+    private final AccessTokenVersionPolicy versionPolicy;
 
-    public JwtUserAuthenticationConverter(TokenUserLookup tokenUserLookup,
-                                          @Value("${app.auth.access-version-check-enabled:true}") boolean versionCheckEnabled) {
+    public JwtUserAuthenticationConverter(TokenUserLookup tokenUserLookup, AccessTokenVersionPolicy versionPolicy) {
         this.tokenUserLookup = tokenUserLookup;
-        this.versionCheckEnabled = versionCheckEnabled;
+        this.versionPolicy = versionPolicy;
     }
 
     @Override
@@ -35,28 +33,9 @@ public class JwtUserAuthenticationConverter implements Converter<Jwt, AbstractAu
         UUID userId = parseUserId(jwt.getSubject());
         // InvalidBearerTokenException → BearerTokenAuthenticationFilter가 401로 응답
         ActiveTokenUser user = tokenUserLookup.findActiveUser(userId)
-                .filter(found -> !versionCheckEnabled || found.refreshVersion() == tokenVersion(jwt))
+                .filter(found -> versionPolicy.matches(jwt, found.refreshVersion()))
                 .orElseThrow(() -> new InvalidBearerTokenException("사용할 수 없는 계정입니다."));
         return new JwtAuthenticationToken(jwt, List.of(new SimpleGrantedAuthority("ROLE_" + user.role())), userId.toString());
-    }
-
-    /**
-     * 발급 때의 refresh_version. 막기·비밀번호 초기화로 DB 버전이 오르면 그 전 토큰은 다시 열어도 안 통함.
-     * ver가 없는 예전 토큰(#76 전 발급)은 0으로 봄. 버전이 한 번도 안 오른 계정만 만료까지 통과
-     */
-    private long tokenVersion(Jwt jwt) {
-        if (!jwt.hasClaim(JwtProvider.VERSION_CLAIM)) {
-            return 0L;
-        }
-        // 정수만. 1.5처럼 소수부가 있는 값을 longValue()로 잘라서 1과 같게 보지 않음 (발급기는 long만 넣음)
-        Object ver = jwt.getClaims().get(JwtProvider.VERSION_CLAIM);
-        if (ver instanceof Integer version && version >= 0) {
-            return version.longValue();
-        }
-        if (ver instanceof Long version && version >= 0L) {
-            return version;
-        }
-        throw new InvalidBearerTokenException("잘못된 토큰입니다.");
     }
 
     private UUID parseUserId(String subject) {
