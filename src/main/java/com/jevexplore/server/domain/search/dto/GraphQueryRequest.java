@@ -21,7 +21,7 @@ public record GraphQueryRequest(
         @NotBlank @Size(max = 500) String question,
         @Schema(description = "지금 화면의 결과 인물 ID (필터로 숨긴 사람 빼고, 500명까지)")
         @NotNull @Size(max = 500) List<@NotNull @Pattern(regexp = SearchIds.PATTERN) String> resultPeople,
-        @Schema(description = "필터로 숨긴 인물 ID. 안 보내면 빈 배열", nullable = true)
+        @Schema(description = "필터로 숨긴 인물 ID. scope=all(그래프 전체)에서도 답에서 뺌. resultPeople에서 빼는 것만으로는 scope=all 답에 다시 나올 수 있어서 같이 보내야 함. 최대 500명, 안 보내면 빈 배열", nullable = true)
         @Size(max = 500) List<@NotNull @Pattern(regexp = SearchIds.PATTERN) String> excluded
 ) {
 
