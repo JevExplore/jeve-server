@@ -53,7 +53,8 @@ public class AuthController {
             + "access token은 서버가 못 지워서 만료 전까지 통함 → 프론트가 들고 있는 access token도 같이 지워야 함 (공용 PC). "
             + "재발급과 로그아웃이 같은 쿠키로 같이 나가면, 로그아웃 응답의 쿠키 삭제 뒤에 재발급 응답의 새 쿠키가 들어와서 "
             + "로그인 상태가 남을 수 있음. 쿠키가 지워지는 순서여도 재발급이 먼저 처리됐으면 새 refresh token은 서버에 유효하게 남음 "
-            + "→ 로그아웃을 시작하면 새 재발급을 막고, 진행 중인 재발급 응답을 받아 쿠키가 바뀐 뒤 로그아웃 호출")
+            + "→ 로그아웃을 시작하면 새 재발급을 막고, 진행 중인 재발급이 끝나면(성공이든 실패든) 그다음 로그아웃 호출. "
+            + "재발급이 실패해도 예전 쿠키가 살아 있을 수 있어서 로그아웃은 꼭 부름")
     @PostMapping("/logout")
     public ResponseEntity<ApiResponse<Void>> logout(
             @CookieValue(name = RefreshTokenCookie.NAME, required = false) String refreshToken) {
