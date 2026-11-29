@@ -27,19 +27,26 @@
     aws configure --profile p2-3-key        # 액세스 키, 시크릿 입력 (입력이 안 보이는 게 정상)
   )
   # 세션 토큰은 명령 인자로 넘기면 셸 기록에 남아서, ~/.aws/credentials의 [p2-3-key]에 편집기로 aws_session_token = ... 한 줄을 넣음
-  AWS_PROFILE=p2-3 aws sts get-caller-identity --query Arn --output text   # p2-3 프로필은 p2-3-key로 역할을 받음
+  # 셸에 AWS_ACCESS_KEY_ID 같은 환경변수가 남아 있으면 그게 우선이라, 프로필을 명시하고 나온 ARN이 담당자가 알려 준 p2-3 역할인지 봄
+  aws --profile p2-3 sts get-caller-identity --query Arn --output text
   ```
 - [ ] `kubectl --context p2-3 -n p2-3 get pods`가 되는지 (`~/.kube/config`의 `p2-3` 컨텍스트가 위 프로필을 씀)
-- [ ] 로컬 `docker compose up -d --wait` (이 레포 루트에서)
+- [ ] 로컬 준비 (이 레포 루트에서). 새로 받은 환경이면 `.env`가 없고, 표는 서버가 뜰 때 Flyway가 만들어서 한 번 띄워야 함
+  ```bash
+  cp -n .env.example .env          # 이미 있으면 안 덮음. 값은 로컬 docker용 그대로
+  docker compose up -d --wait
+  export JAVA_HOME=$(/usr/libexec/java_home -v 21)   # macOS
+  ./gradlew bootRun --args='--spring.profiles.active=local'
+  # 다른 터미널에서 curl localhost:8080/actuator/health 가 UP이면 Ctrl+C로 끄고 1절로 (3절 로컬 적재가 이 DB의 표에 들어감)
+  ```
 
 ### 임시 DB 파드 (1절·3절에서 `"$pod"`로 씀)
 
 RDS가 VPC 안에서만 열려서 덤프·적재는 클러스터 안 임시 파드에서 함. 네임스페이스 쿼터 때문에 resources가 꼭 있어야 뜸. 다 쓰면 바로 지움 (남아 있으면 배포가 쿼터에 걸릴 수 있음)
 
-이름은 작업마다 새로 만들어서 같은 셸에서 덤프·적재·지우기에 같은 `"$pod"`를 씀 (고정 이름이면 팀원이 먼저 만든 파드에 붙거나 그걸 지울 수 있음)
+이름은 작업마다 새로 만들어서 같은 셸에서 덤프·적재·지우기에 같은 `"$pod"`를 씀 (고정 이름이면 팀원이 먼저 만든 파드에 붙거나 그걸 지울 수 있음). 셸을 새로 열었으면 위 출력의 `pod=...`로 다시 넣음
 
 ```bash
-pod="pg-tmp-$(openssl rand -hex 4)"
 pod_overrides='{
   "spec": {"containers": [{
     "name": "pg", "image": "postgres:18", "command": ["sleep", "3600"],
@@ -47,11 +54,22 @@ pod_overrides='{
     "env": [{"name": "PGSSLMODE", "value": "require"}],
     "resources": {"requests": {"cpu": "50m", "memory": "64Mi"}, "limits": {"cpu": "200m", "memory": "256Mi"}}
   }]}}'
-# run이 실패하면 거기서 멈춤. Ready는 DB 접속까지 보장 안 해서 실제로 붙는지 바로 확인
-kubectl --context p2-3 -n p2-3 run "$pod" --image=postgres:18 --restart=Never --overrides="$pod_overrides" &&
-kubectl --context p2-3 -n p2-3 wait --for=condition=Ready "pod/$pod" --timeout=120s &&
-kubectl --context p2-3 -n p2-3 exec "$pod" -- sh -ec \
-  'psql -X -w -h "${PGHOST:?}" -d "${PGDATABASE:?}" -U "${PGUSER:?}" -c "SELECT 1"'
+# 검사까지 통과한 이름만 pod에 넣음. 만들기에 실패하면 pod는 비어 있어서 지우기가 남의 파드를 안 건드리고,
+# 만든 뒤 Ready·DB 접속이 실패하면 방금 만든 파드만 지움. Ready는 DB 접속까지 보장 안 해서 SELECT 1로 확인
+unset pod
+candidate="pg-tmp-$(openssl rand -hex 4)" &&
+kubectl --context p2-3 -n p2-3 run "$candidate" --image=postgres:18 --restart=Never --overrides="$pod_overrides" &&
+{
+  if kubectl --context p2-3 -n p2-3 wait --for=condition=Ready "pod/$candidate" --timeout=120s &&
+     kubectl --context p2-3 -n p2-3 exec "$candidate" -- sh -ec \
+       'psql -X -w -h "${PGHOST:?}" -d "${PGDATABASE:?}" -U "${PGUSER:?}" -c "SELECT 1"'
+  then
+    pod=$candidate && echo "pod=$pod"
+  else
+    kubectl --context p2-3 -n p2-3 delete pod "$candidate" --wait=true
+    false
+  fi
+}
 ```
 
 - `PGHOST`, `PGDATABASE`가 없다고 멈추면(레포에서 보이는 `rds-credentials` 키는 `SPRING_DATASOURCE_URL`, `PGUSER`, `PGPASSWORD`뿐) 파드를 지우고 `pod_overrides`의 `env`에 두 값을 넣어 다시 띄움. 값은 `SPRING_DATASOURCE_URL`(`jdbc:postgresql://<호스트>:5432/<DB>`)에서 보고 이 문서엔 안 적음
@@ -176,6 +194,7 @@ main 머지가 곧 배포. #86, #89, #91, #94는 11/29에 머지·배포 끝남
     git merge-base --is-ancestor "$merge_sha" "${deployed_sha:?}" && echo deployed
   )
   ```
+  - 그 실행이 cancelled면: 같은 배포 그룹에서 뒤에 들어온 main 푸시가 대기 중인 실행을 밀어낸 것. 그 뒤 성공한 실행(`gh run list -w deploy -b main -s success`)의 요약에서 배포 커밋을 읽어서 같은 `merge-base` 검사를 함
 
 - [ ] #82 질문 기록 (1절 확인 끝난 뒤). #95(5절)보다 먼저. 머지 방식은 Merge commit. 배포 뒤
    - `jeve-search-history-redis` 파드 Running, 새 서버 Pod 두 개 다 `SEARCH_HISTORY_REDIS_HOST=jeve-search-history-redis`
@@ -199,7 +218,7 @@ main 머지가 곧 배포. #86, #89, #91, #94는 11/29에 머지·배포 끝남
     | `n_master/tech.json` | `master.tech` | `id` → `tech_id`, `name`, `category` |
     | `n_master/role.json` | `master.role` | `id` → `role_id`, `name`, `role_group`, `full_name`, `ko_name` |
     | `dictionary/{client,tech,role}.json` 항목 | `dictionary.rule` + `rule_version` | 항목(`id`)의 `aliases` 표기 하나마다 규칙 하나. `rule_version`: `revision` 1, `entity_type` = 파일 종류, `alias_key` = 표기(jev `lookup_key`와 같은 정규화를 쓸지 확인), 종류에 맞는 `client_id`/`tech_id`/`role_id` 하나만, `origin` `baseline`, `status` `active` |
-    | `dictionary/*.json`의 `context_required` | ? | 문맥이 있어야 정하는 표기. jev는 확정에 안 씀. `rule_version.conditions`나 `status`로 둘지 jev 담당자와 정함 |
+    | `dictionary/*.json`의 `context_required` | ? | 문맥이 있어야 정하는 표기. jev는 확정에 안 씀. 정해질 때까지는 `status`를 `active`로 넣지 않음 (`aliasCount`와 별칭 사전 API가 `status = 'active'`만 세서, active로 넣으면 확정 별칭처럼 보임). `inactive`로 두고 `conditions`에 표시할지 jev 담당자와 정함 |
     | 사전 버전, 기준값 | `dictionary.catalog` | 행 하나. `catalog_id`(기본값 없는 기본 키, 1로), `revision` 1, `dictionary_version`(확인된 버전을 psql 변수로 받아 박음: `INSERT INTO dictionary.catalog (catalog_id, revision, dictionary_version) VALUES (1, 1, :'dictionary_version');`, 실행은 `psql -v dictionary_version=...`), 확신도 기준값(기본값 0.85, 0.95를 그대로 쓸지 확인) |
   - 마스터 파일 이름이 위와 다르거나(`n_master`에 어떤 파일이 있는지) 칸이 없으면 이 표부터 고치고 진행
   - 순서: `master.*`(도메인 → 고객사 → 사업 묶음 → 프로젝트 → 기술·역할) → `dictionary.rule`·`rule_version`(마스터를 외래 키로 참조) → `dictionary.catalog`
