@@ -60,7 +60,8 @@ public class SwaggerConfig {
                 ## 공통 응답
                 서버가 응답하는 `/api/v1/**`는 늘 `{ "isSuccess": true, "code": "COMMON200", "message": "성공입니다.", "result": ... }`.
                 실패면 isSuccess false, result null, code로 구분.
-                CORS 차단(허용 안 된 출처), ingress·프록시 오류(502, 504 HTML 등)는 서버까지 안 와서 이 본문이 없음 → 본문을 못 읽으면 HTTP 상태로 처리
+                ingress·프록시 오류(502, 504 HTML 등)는 이 본문이 없음 → 응답은 읽히는데 본문이 이 형식이 아니면 HTTP 상태로 처리.
+                CORS로 막히면(허용 안 된 출처) 브라우저가 상태 코드도 안 보여 줌 → fetch가 던지는 네트워크 오류로 처리
 
                 ## 인증
                 - 로그인(`POST /api/v1/auth/login`) 응답의 `result.accessToken`을 오른쪽 위 Authorize에 넣으면 인증이 필요한 요청에 Bearer가 붙음. 로그인·재발급·로그아웃은 Bearer 없이 호출
