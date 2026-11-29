@@ -50,7 +50,9 @@ public class AuthController {
     }
 
     @Operation(summary = "로그아웃", description = "refresh token 폐기하고 쿠키 삭제. access token이 만료됐어도 호출 가능. result는 null. "
-            + "access token은 서버가 못 지워서 만료 전까지 통함 → 프론트가 들고 있는 access token도 같이 지워야 함 (공용 PC)")
+            + "access token은 서버가 못 지워서 만료 전까지 통함 → 프론트가 들고 있는 access token도 같이 지워야 함 (공용 PC). "
+            + "재발급과 겹치면 재발급이 쿠키를 먼저 바꾸고 로그아웃은 예전 토큰만 지워서 새 쿠키가 남을 수 있음 → "
+            + "로그아웃을 시작하면 새 재발급을 막고, 진행 중인 재발급이 끝난 뒤 호출")
     @PostMapping("/logout")
     public ResponseEntity<ApiResponse<Void>> logout(
             @CookieValue(name = RefreshTokenCookie.NAME, required = false) String refreshToken) {
