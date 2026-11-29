@@ -2,6 +2,9 @@
 
 엔티티 정규화 Agent와 관계형 인재 지식 그래프 백엔드
 
+> 남은 작업과 순서는 [`docs/next-tasks.md`](docs/next-tasks.md). 처음 이어받으면 거기부터
+> DB 테이블 구조와 변경 이력은 [`docs/erd.md`](docs/erd.md)
+
 ## Stack
 Java 21, Spring Boot 4.1, PostgreSQL 18, Neo4j 5, Redis 7, Flyway
 
@@ -107,7 +110,26 @@ curl -X POST localhost:8080/api/v1/admin/users \
 - query: 코드·이름·표시 이름·약어·한글 이름에 대소문자 없이 포함. `counts`는 검색어에 맞는 종류별 개수(탭 숫자)
 - category: 고객사 = 도메인, 프로젝트 = `고객사 · 2024.04 – 2025.03`, 사업 묶음 = `고객사 · 유형`, 역할 = 그룹, 기술 = 분류
 - aliasCount: 고객사·기술·역할만, 현재 활성 별칭 수 (`dictionary.rule_version` 최신 revision 기준)
-- 추가·수정은 아직 없음 (정규화 서버가 S3의 마스터 JSON을 읽어서 DB에만 넣으면 어긋남)
+- 추가·수정 API는 아직 없음
+
+## 마스터·별칭 사전 저장 원칙
+
+- 원본은 RDS 하나로 함: 마스터는 `master.*`, 별칭 사전은 `dictionary.*`. S3는 원본 프로필만 두는 게 목표
+  - 지금은 jeve-jev 파드가 뜰 때 init 컨테이너가 S3 `n_data/n_master`, `n_data/dictionary`에서 마스터·사전 JSON을 받아서 씀 (jeve-jev `Feat/3-fastApiServer` `k8s/deployment.yaml`). jev가 RDS를 읽게 바뀌면 이 S3 사본은 안 씀
+- 처음 한 번만 지금 JSON(마스터, 시작 사전. 버전은 아래 확인 뒤 정함)을 RDS에 적재하고, 그 뒤로 JSON이나 S3에서 다시 덮지 않음
+  - 원본 고정: 팀 공용 `n_data` 폴더(git에 없음, jeve-jev README의 `JEVE_DATA_DIR`)의 마스터 JSON과 사전. 로컬 확인과 dev 적재에 같은 파일을 쓰고 파일별 `shasum -a 256` 값을 적재 기록에 남김. 사전 버전(jeve-jev README에 0.3.1, 0.4.0이 같이 나옴)은 jev 담당자 확인 뒤 `seed.sql`에 확인한 버전을 명시하고 진행
+  - 이 적재는 서버 기동이나 Flyway에 없는 별도 작업 (서버를 띄운다고 마스터·사전이 채워지지 않음). 표는 Flyway(서버 기동)가 먼저 만들고, `master`·`dictionary` 표가 다 비어 있을 때만 한 번 데이터를 넣음
+  - 순서는 마스터 → `dictionary.rule` → `rule_version`(마스터를 외래 키로 참조) → `dictionary.catalog`. `READ COMMITTED` 트랜잭션 하나에서(`REPEATABLE READ`면 잠금을 얻기 전에 스냅샷이 고정돼서, 앞선 적재가 그사이 커밋한 걸 못 보고 빈 표로 봄) `master`·`dictionary` 표를 정해진 순서로 `SHARE ROW EXCLUSIVE` 잠근 뒤 빈 표인지 보고 적재함. 행이 있거나 실패하면 전부 롤백 (동시에 두 번 돌거나 일부만 들어가는 걸 막으려고)
+  - 실행용 `seed.sql`은 이 레포에 없고 별도 운영 작업에서 준비. dev 첫 적재 절차와 JSON → 테이블 대응 초안은 `docs/next-tasks.md` 3절
+  - 백업이나 스냅샷에서 복원한 RDS는 복원된 마스터·사전을 그대로 씀. JSON을 다시 넣으면 그 뒤 쌓인 변경 이력과 부딪힘
+  - 초기 적재 전 시점에서 복원해서 표가 비어 있으면 그 RDS는 아직 처음 구성 상태라 위 첫 적재를 그대로 함. 반대로 복원했는데 일부 표만 비어 있으면 JSON으로 채우지 말고 복원 범위부터 확인
+- 이후 변경은 전부 RDS에서. 사전은 `dictionary.rule_version`에 규칙마다 revision을 쌓아서 바뀐 이력도 RDS에 남음 (행을 고치지 않고 새 revision 추가, 규칙별 최신 revision이 지금 상태)
+- 사전 버전은 `dictionary.catalog.dictionary_version`. `ops.outbox.payload_schema_version`은 Neo4j로 보내는 이벤트 형식 번호라 사전 버전과 다름
+- 정규화 서버(jeve-jev)도 RDS를 읽어야 함. 지금(`Feat/3-fastApiServer`)은 S3에서 받은 `n_data` JSON과 jev 자체 SQLite `dictionary_rules`(운영 중 추가·막은 별칭)를 읽어서, 옮기기 전까지는 jev 판정 기준과 서버 조회(`aliasCount` 등)가 다를 수 있음
+
+## 검색 필터 목록 (로그인한 사용자 누구나)
+
+- 고객사: `GET /api/v1/masters/clients` → `result.clients: [{clientId, name}]`. name은 표시 이름(display_name), 표시 이름 순 → 같으면 clientId 순. 마스터가 비면 `[]`
 
 ## dev 초기 관리자
 

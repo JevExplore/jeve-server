@@ -80,8 +80,9 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 | `session_id` | 기존 | 다음 질문의 `previous_session_id`로 씀 |
 | `notes` | 기존 | 해석하면서 넣은 가정, 안내 (빈 배열 가능) |
 | `shape` | 기존 | 답 모양. 아래 2-1 |
-| `total` | 기존 | `rows` 전체 행 수 (`rows`가 잘렸어도 전체). `find`, `top_n`은 사람 수, `group_count`는 그룹 수, `count`, `aggregate`는 항상 1 (사람이 0명이어도 결과 행 한 줄) |
+| `total` | 기존 | `rows` 전체 행 수 (`rows`가 잘렸어도 전체). `find`, `top_n`은 사람 수, `group_count`는 그룹 수, `count`, `aggregate`는 항상 1 (사람이 0명이어도 결과 행 한 줄). Text2Cypher 답(`table`, `value`)은 실행을 500줄(graphdb `text2cypher/guard.py` `MAX_ROWS`)에서 끊고, 끊긴 경우에만 전체 수를 따로 셈. 세기가 실패하거나 시간이 모자라면 `null`이라 `null`이면 500건보다 많다는 것만 확실함 (화면은 "500건 이상") **[추가]** |
 | `rows` | 기존 | 답 모양별 행. 아래 2-1 |
+| `columns` | **[추가]** | Text2Cypher 답(`table`, `value`)만. `rows` 칸 이름을 보여 줄 순서대로. 조건 블록 답에는 없음 |
 | `context` | **[추가]** | 질문에서 정해진 조건. 화면 필터 초기값과 제목. 없는 칸은 `null` |
 | `people` | **[추가]** | 결과 인물 요약. 사람이 나오는 답(`find`, `top_n`)에서만. 아래 2-2 |
 | `evidence` | **[추가]** | 결과 인물이 조건에 맞은 근거 경로. 아래 2-3 (graphdb #42) |
@@ -107,9 +108,15 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 | `group_count` | `by` | `{key, label, value}` (`key`는 코드, `label`은 이름, `value`는 사람 수) | `value` 큰 순 |
 | `top_n` | `n`, `by` | `{person_id, name, value}` (`value`는 `by` 기준 값. `days`면 일수) | `value` 큰 순, 같으면 최근 순 |
 | `aggregate` | `func`, `field` | `{value, people}` 한 줄 (`value`는 결과, 사람이 없으면 null. `people`은 계산에 든 사람 수) | - |
+| `table` **[추가]** | `kind` (`person`, `project`, `client` 등) | `columns` 순서의 칸. 앞 두 칸은 늘 `{kind}_id`, `{kind}_name`, 셋째부터 질문마다 다름. 날짜는 `"YYYY-MM-DD"` 글자 | Cypher가 정한 순서 |
+| `value` **[추가]** | 없음 | `columns` 한 칸의 한 줄 (예: `{count}`) | - |
 
 - `find` 결과가 많으면 `rows`는 앞 100명까지, `total`은 전체 수 **[확인 필요]**
 - `group_count`의 `key`가 역할처럼 코드가 없는 값이면 `key`와 `label`을 같은 값으로
+- `table`, `value`는 조건 블록으로 못 담는 질문(순서, 비교 등)을 Text2Cypher로 돌린 답. `rows`는 100건까지, `total`은 전체 수(500건 넘는데 세지 못했으면 `null`)
+- `columns`는 Cypher 결과 첫 행의 칸 이름 순서 그대로 (graphdb `text2cypher/result.py` `columns_of`)
+- Text2Cypher는 결과가 없으면 답 모양(표인지 값인지)을 몰라서 `rows: []` ready 대신 `end` + `guide`로 줌. 조회 실패도 `end`
+- 예: `{"status": "ready", "shape": {"type": "table", "kind": "person"}, "columns": ["person_id", "person_name", "project_name", "period_start"], "rows": [{"person_id": "V0067", "person_name": "김OO", "project_name": "차세대 정보계 구축", "period_start": "2025-03-01"}], "total": 1, ...}`
 
 #### 2-2. `people` 한 명
 
@@ -305,6 +312,9 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 ## 7. Spring이 화면에 내려줄 때
 
 - 키를 camelCase로 (`person_id` → `personId`, `follow_ups` → `followUps`). 안쪽 객체, 배열 안 객체 키까지 바꿈 (#53). 값은 안 바꿈
+- 예외로 `columns` 값은 `rows` 키와 같은 규칙으로 바꿈 (`["person_id", "count"]` → `["personId", "count"]`). 화면이 `columns` 이름으로 `rows` 칸을 찾아서 (#98)
+- 바꾼 이름이 겹치는 표(`project_count_2025`, `project_count2025` → 둘 다 `projectCount2025`)는 그 응답만 `columns`, `rows` 맨 위 키를 원래 이름으로 둠. 바꾸면 두 칸이 한 키로 합쳐져 값 하나가 사라져서. 화면은 늘 `columns` 이름으로 `rows`를 찾으면 됨 (#98)
+- `total`이 `null`이면 응답에서 칸이 빠짐. 화면은 `table`, `value`에서 `total`이 없으면 "500건 이상"으로 봄 (위 2절 `total`)
 - 되묻기 보기의 `codes`는 빼고 `isNone`만 (기존)
 - 인물 요약, 상세에 RDB 인사 정보를 붙임, 사람 노드 `code`(사번)를 Spring이 채움: RDB(`identity.person`)에 사번, 팀, 등급 칸이 아직 없어서 안 함
 - Spring API 경로 (#53에서 만듦, 에이전트 응답을 키만 바꿔서 넘김): `POST /api/v1/search/questions`, `/answers`(기존), `GET /api/v1/graph/nodes/{id}/neighbors`, `POST /api/v1/graph/query`, `GET /api/v1/people/{personId}?sessionId=&businessCode=`, `GET /api/v1/search/histories/{historyId}/result`(8절, #81). people의 두 쿼리는 선택이고 Spring이 내부 API의 `session_id`, `business_code`로 그대로 넘김
