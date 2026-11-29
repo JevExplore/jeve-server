@@ -152,7 +152,7 @@ class SearchControllerTest {
                  "shape": {"type": "table", "kind": "person"},
                  "columns": ["person_id", "person_name", "project_count_2025", "project_count2025"],
                  "rows": [{"person_id": "V0067", "person_name": "김민수", "project_count_2025": 3,
-                           "project_count2025": 7}],
+                           "project_count2025": 7, "signals": {"model_a": 0.3, "modelA": 0.7}}],
                  "total": 1}
                 """);
 
@@ -165,7 +165,9 @@ class SearchControllerTest {
                 .andExpect(jsonPath("$.result.columns[3]").value("project_count2025"))
                 .andExpect(jsonPath("$.result.rows[0].person_name").value("김민수"))
                 .andExpect(jsonPath("$.result.rows[0].project_count_2025").value(3))
-                .andExpect(jsonPath("$.result.rows[0].project_count2025").value(7));
+                .andExpect(jsonPath("$.result.rows[0].project_count2025").value(7))
+                .andExpect(jsonPath("$.result.rows[0].signals.model_a").value(0.3))
+                .andExpect(jsonPath("$.result.rows[0].signals.modelA").value(0.7));
     }
 
     @Test

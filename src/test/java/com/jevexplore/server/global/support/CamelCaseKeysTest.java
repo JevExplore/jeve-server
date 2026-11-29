@@ -77,4 +77,12 @@ class CamelCaseKeysTest {
                 Map.of("project_count_2025", 3, "project_info", Map.of("clientName", "KEPLA"))));
         assertThat(CamelCaseKeys.convertValuesOnly(null)).isNull();
     }
+
+    @Test
+    void 값만_바꿀_때도_signals_보기_이름은_안_바꿔서_다른_보기와_안_합쳐진다() {
+        List<Map<String, Object>> converted = CamelCaseKeys.convertValuesOnly(List.of(
+                Map.of("signals", Map.of("model_a", 0.3, "modelA", 0.7))));
+
+        assertThat(converted).isEqualTo(List.of(Map.of("signals", Map.of("model_a", 0.3, "modelA", 0.7))));
+    }
 }

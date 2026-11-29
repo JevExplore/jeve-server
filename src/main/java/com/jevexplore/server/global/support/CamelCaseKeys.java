@@ -26,14 +26,7 @@ public final class CamelCaseKeys {
             Map<String, Object> converted = new LinkedHashMap<>();
             map.forEach((key, inner) -> {
                 String name = String.valueOf(key);
-                String camel = convertKey(name);
-                if (DATA_KEYED.contains(name) && inner instanceof Map<?, ?> data) {
-                    Map<String, Object> kept = new LinkedHashMap<>();
-                    data.forEach((label, score) -> kept.put(String.valueOf(label), convert(score)));
-                    converted.put(camel, kept);
-                    return;
-                }
-                converted.put(camel, convert(inner));
+                converted.put(convertKey(name), convertEntryValue(name, inner));
             });
             return converted;
         }
@@ -71,9 +64,19 @@ public final class CamelCaseKeys {
         }
         return list.stream().map(row -> {
             Map<String, Object> kept = new LinkedHashMap<>();
-            row.forEach((key, inner) -> kept.put(key, convert(inner)));
+            row.forEach((key, inner) -> kept.put(key, convertEntryValue(key, inner)));
             return kept;
         }).toList();
+    }
+
+    /** 키 하나의 값을 바꿈. signals처럼 안쪽 키가 데이터인 칸은 안쪽 키를 안 바꿈 (convert, convertValuesOnly 같이 씀) */
+    private static Object convertEntryValue(String key, Object value) {
+        if (DATA_KEYED.contains(key) && value instanceof Map<?, ?> data) {
+            Map<String, Object> kept = new LinkedHashMap<>();
+            data.forEach((label, score) -> kept.put(String.valueOf(label), convert(score)));
+            return kept;
+        }
+        return convert(value);
     }
 
     /**
