@@ -47,6 +47,35 @@ class SearchServiceTest {
     }
 
     @Test
+    void 이어_묻기_기록_저장이_실패해도_새_세션은_앞_기록에_이어_둔다() {
+        UUID historyId = UUID.randomUUID();
+        when(sessions.find("s-1", user)).thenReturn(Optional.of(historyId));
+        when(agent.sendQuestion(eq("이어서"), eq("s-1"), eq(user.toString()))).thenReturn(ready("s-2"));
+        when(histories.recordQuestion(eq(user), eq(historyId), eq("이어서"), anyBoolean(), any()))
+                .thenThrow(new DataAccessResourceFailureException("db down"));
+
+        SearchResponse response = service.sendQuestion(user.toString(), new SearchQuestionRequest("이어서", "s-1"));
+
+        assertThat(response.historyId()).isNull();
+        verify(sessions).save("s-2", user, historyId);
+    }
+
+    @Test
+    void 되묻기_답_기록_처리가_실패해도_새_세션은_그_기록에_이어_둔다() {
+        UUID historyId = UUID.randomUUID();
+        when(sessions.find("s-1", user)).thenReturn(Optional.of(historyId));
+        when(agent.sendAnswers(eq("s-1"), any(), eq(user.toString()))).thenReturn(ready("s-2"));
+        when(histories.recordResult(eq(user), eq(historyId), any()))
+                .thenThrow(new DataAccessResourceFailureException("db down"));
+
+        SearchResponse response = service.sendAnswers(user.toString(),
+                new SearchAnswerRequest("s-1", Map.of("q1", List.of(0))));
+
+        assertThat(response.historyId()).isNull();
+        verify(sessions).save("s-2", user, historyId);
+    }
+
+    @Test
     void 이어_묻기_연결_조회가_실패하면_새_기록을_안_만들고_결과만_준다() {
         when(sessions.find("s-1", user)).thenThrow(new DataAccessResourceFailureException("redis down"));
         when(agent.sendQuestion(eq("이어서"), eq("s-1"), eq(user.toString()))).thenReturn(ready("s-2"));

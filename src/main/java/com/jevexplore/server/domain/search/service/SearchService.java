@@ -56,6 +56,8 @@ public class SearchService {
                     READY.equals(response.status()), resultCount(response));
         } catch (DataAccessException e) {
             log.warn("질문 기록 저장 실패: {}", e.getClass().getSimpleName());
+            // 이어 묻기였으면 새 세션도 앞 기록에 이어 둠 (DB가 돌아온 뒤 다음 질문이 새 기록으로 갈라지지 않게)
+            previous.ifPresent(id -> remember(response, user, id));
             return response;
         }
         remember(response, user, historyId);
@@ -90,6 +92,7 @@ public class SearchService {
                     : questionHistoryService.isVisible(user, historyId.get());
         } catch (DataAccessException e) {
             log.warn("되묻기 질문 기록 처리 실패: {}", e.getClass().getSimpleName());
+            remember(response, user, historyId.get());
             return response;
         }
         if (!visible) {
