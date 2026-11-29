@@ -8,11 +8,13 @@ import java.util.Map;
 
 /**
  * 에이전트 응답을 화면용 camelCase로 바꾼 것. status에 해당하는 칸만 내려감
- * - ready: sessionId, notes, shape, total, rows, context, people, evidence, followUps
+ * - ready: sessionId, notes, shape, total, rows, columns, context, people, evidence, followUps
  * - end: guide
  * - ask: sessionId, questions
  * shape, rows, context, people, evidence는 모양이 바뀔 수 있어서 값은 그대로 두고 키 이름만 안쪽까지 바꿈
  * (person_id → personId). top_n, days 같은 값은 안 바꿈
+ * columns는 rows 칸 이름이라 값이지만 rows 키와 같은 규칙으로 바꿈 (화면이 columns 이름으로 rows 칸을 찾게).
+ * Text2Cypher 답(table, value)에만 있음. total이 null(전체 수 모름)이면 칸이 빠짐
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record SearchResponse(
@@ -23,6 +25,7 @@ public record SearchResponse(
         Map<String, Object> shape,
         Long total,
         List<Map<String, Object>> rows,
+        List<String> columns,
         List<Question> questions,
         Map<String, Object> context,
         List<Map<String, Object>> people,
@@ -46,6 +49,7 @@ public record SearchResponse(
                 CamelCaseKeys.convertMap(agent.shape()),
                 agent.total(),
                 CamelCaseKeys.convertList(agent.rows()),
+                agent.columns() == null ? null : agent.columns().stream().map(CamelCaseKeys::convertKey).toList(),
                 agent.questions() == null ? null : agent.questions().stream().map(SearchResponse::toQuestion).toList(),
                 CamelCaseKeys.convertMap(agent.context()),
                 CamelCaseKeys.convertList(agent.people()),

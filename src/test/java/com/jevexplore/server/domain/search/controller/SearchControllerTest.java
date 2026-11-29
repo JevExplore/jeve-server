@@ -120,6 +120,63 @@ class SearchControllerTest {
     }
 
     @Test
+    void Text2Cypher_table이면_columns도_rows_키와_같게_camelCase로_준다() throws Exception {
+        agent.respond(200, """
+                {"status": "ready", "session_id": "s-1", "notes": [],
+                 "shape": {"type": "table", "kind": "person"},
+                 "columns": ["person_id", "person_name", "project_name", "period_start"],
+                 "rows": [{"person_id": "V0067", "person_name": "김민수", "project_name": "차세대 정보계 구축",
+                           "period_start": "2025-03-01"}],
+                 "total": 1}
+                """);
+
+        askQuestion("""
+                {"question": "차세대 정보계 구축에 가장 먼저 들어간 사람"}
+                """)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.shape.type").value("table"))
+                .andExpect(jsonPath("$.result.shape.kind").value("person"))
+                .andExpect(jsonPath("$.result.columns[0]").value("personId"))
+                .andExpect(jsonPath("$.result.columns[1]").value("personName"))
+                .andExpect(jsonPath("$.result.columns[2]").value("projectName"))
+                .andExpect(jsonPath("$.result.columns[3]").value("periodStart"))
+                .andExpect(jsonPath("$.result.rows[0].personName").value("김민수"))
+                .andExpect(jsonPath("$.result.rows[0].periodStart").value("2025-03-01"))
+                .andExpect(jsonPath("$.result.total").value(1));
+    }
+
+    @Test
+    void Text2Cypher_value는_columns_그대로_주고_total이_null이면_칸을_뺀다() throws Exception {
+        agent.respond(200, """
+                {"status": "ready", "session_id": "s-1", "notes": [],
+                 "shape": {"type": "value"}, "columns": ["count"], "rows": [{"count": 12}], "total": null}
+                """);
+
+        askQuestion("""
+                {"question": "2025년에 KEPLA에 들어간 사람은 몇 명"}
+                """)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.shape.type").value("value"))
+                .andExpect(jsonPath("$.result.columns[0]").value("count"))
+                .andExpect(jsonPath("$.result.rows[0].count").value(12))
+                .andExpect(jsonPath("$.result.total").doesNotExist());
+    }
+
+    @Test
+    void 조건_블록_답은_columns가_없다() throws Exception {
+        agent.respond(200, """
+                {"status": "ready", "session_id": "s-1", "notes": [], "shape": {"type": "find"}, "total": 0,
+                 "rows": []}
+                """);
+
+        askQuestion("""
+                {"question": "없는 조건"}
+                """)
+                .andExpect(jsonPath("$.result.columns").doesNotExist())
+                .andExpect(jsonPath("$.result.rows").isEmpty());
+    }
+
+    @Test
     void end면_guide만_준다() throws Exception {
         agent.respond(200, """
                 {"status": "end", "guide": "거주지 정보는 데이터에 없어요."}
