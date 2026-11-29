@@ -14,6 +14,9 @@ metadata:
 spec:
   replicas: 1
   revisionHistoryLimit: 3
+  # 롤링이면 교체 중 Redis 두 개가 같은 Service 뒤에 떠서 연결이 갈라짐. 잠깐 끊기는 게 나음(끊기면 기록 없이 결과만)
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: jeve-search-history-redis
