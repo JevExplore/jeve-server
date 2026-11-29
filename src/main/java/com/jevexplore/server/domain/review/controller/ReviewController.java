@@ -62,7 +62,8 @@ public class ReviewController {
             description = "approve 또는 changes_requested(note 필요). 결정한 사람은 로그인한 계정으로 기록. "
                     + "실패: 400 COMMON400, 400 REVIEW4001(결정 내용 오류), 404 REVIEW4041, "
                     + "409 REVIEW4091(카드가 바뀜, 다시 열어서 결정), 502 REVIEW5021. "
-                    + "result는 결정 뒤 카드 (taskId, decisionRevision 포함)")
+                    + "result는 결정 뒤 카드 (taskId, decisionRevision 포함). 결정 응답의 personName은 늘 null이라 "
+                    + "화면 카드를 이걸로 통째로 바꾸면 이름이 사라짐 → 이름은 열기 응답 것을 그대로 쓰거나 목록을 다시 조회")
     @PostMapping("/{taskId}/decision")
     public ApiResponse<Map<String, Object>> decide(@PathVariable @Positive long taskId,
                                                    @Valid @RequestBody ReviewDecisionRequest request,
