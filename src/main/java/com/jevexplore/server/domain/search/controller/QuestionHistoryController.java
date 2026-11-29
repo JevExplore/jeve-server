@@ -43,7 +43,9 @@ public class QuestionHistoryController {
             description = "사이드바에서 기록을 눌렀을 때. 저장된 쿼리로 결과를 다시 만들어서 질문 보내기의 ready와 같은 모양으로 줌. "
                     + "새 sessionId가 오고, 그걸 previousSessionId로 이어 물으면 같은 기록에 붙음. "
                     + "결과는 지금 그래프 기준이라 처음 봤을 때와 다를 수 있음. "
-                    + "저장된 쿼리가 없으면 409 SEARCH4091 → 같은 질문(question)으로 새 검색을 보내면 됨. "
+                    + "저장된 쿼리가 없으면 409 SEARCH4091 (마지막이 답 안 한 되묻기였거나 에이전트가 쿼리를 안 줬을 때). "
+                    + "이때 자동으로 다시 검색하지 말고 '다시 열 수 없음'을 보여 주고, 사용자가 새 검색을 고를 때만 "
+                    + "question을 previousSessionId: null로 보냄 (자동으로 보내면 열 때마다 새 기록이 쌓이고 이어 물은 조건도 빠짐). "
                     + "지금은 검색 에이전트가 쿼리를 아직 안 줘서 늘 409. "
                     + "없거나 남의 기록이면 404 SEARCH4043, 에이전트 실패는 502 SEARCH5021")
     @GetMapping("/{historyId}/result")
