@@ -127,15 +127,18 @@ kubectl --context p2-3 -n p2-3 run "$candidate" --image=postgres:18 --restart=Ne
       -n auth -n search -n identity -n master -n dictionary -n source -n work -n final -n ops' > jeve-v5-schema.dump
     kubectl --context p2-3 -n p2-3 exec "$pod" -- sh -ec 'pg_dump --no-password \
       --host="${PGHOST:?}" --dbname="${PGDATABASE:?}" --data-only -Fc -t work.flyway_schema_history' > jeve-v5-history.dump
-    # 호스트 pg_restore 버전과 상관없게 compose의 PostgreSQL 18 클라이언트로 읽음
-    for dump in jeve-v5-schema.dump jeve-v5-history.dump; do
-      docker compose exec -T postgres pg_restore --file=/dev/null < "$dump" || exit 1
-    done && echo dump ok
+    # 호스트 pg_restore 버전과 상관없게 compose의 PostgreSQL 18 클라이언트로 읽음. 괄호 안이라 실패해도 터미널은 안 꺼짐
+    (
+      for dump in jeve-v5-schema.dump jeve-v5-history.dump; do
+        docker compose exec -T postgres pg_restore --file=/dev/null < "$dump" || exit 1
+      done && echo dump ok
+    )
     ```
   - 덤프를 받은 임시 파드에서 행 수도 같이 봄 (내용은 안 보고 행 수와 크기만). 다 보면 임시 파드 지움. 남아 있으면 #82 배포가 쿼터에 걸릴 수 있음. 3절 적재 때 다시 띄움
-    ```sql
-    SELECT n_live_tup AS estimated_rows, pg_total_relation_size(relid) AS total_bytes
-      FROM pg_stat_user_tables WHERE schemaname = 'search' AND relname = 'query_history';
+    ```bash
+    kubectl --context p2-3 -n p2-3 exec "$pod" -- sh -ec 'psql -X -w -h "${PGHOST:?}" -d "${PGDATABASE:?}" -U "${PGUSER:?}" -c "
+      SELECT n_live_tup AS estimated_rows, pg_total_relation_size(relid) AS total_bytes
+        FROM pg_stat_user_tables WHERE schemaname = '\''search'\'' AND relname = '\''query_history'\''"'
     ```
     ```bash
     kubectl --context p2-3 -n p2-3 delete pod "${pod:?}" --wait=true
@@ -152,6 +155,10 @@ kubectl --context p2-3 -n p2-3 run "$candidate" --image=postgres:18 --restart=Ne
     )
     ```
   - **기동 전에** V5가 아직 안 돌았는지 보고(0행), 위 행 수가 많으면 비슷한 양의 가짜 행을 `search.query_history`에 먼저 넣음 (구조만 복구해서 `auth.app_user`가 비어 있으니 가짜 계정부터. 행 수는 dev 추정치에 맞춤). 서버를 한 번 띄우면 V5가 적용돼서 그 뒤에 행을 넣고 다시 띄워도 V5는 안 돎. 다시 재려면 확인용 DB를 지우고 새로 복구
+    ```bash
+    # 로컬 확인용 DB에 붙는 psql (아래 SQL은 여기서 실행)
+    docker compose exec postgres sh -ec 'exec psql -X -U "$POSTGRES_USER" -d jeve_v5_check'
+    ```
     ```sql
     SELECT version, success FROM work.flyway_schema_history WHERE version = '5';
 
@@ -172,7 +179,7 @@ kubectl --context p2-3 -n p2-3 run "$candidate" --image=postgres:18 --restart=Ne
       --spring.datasource.url=$check_url --spring.flyway.url=$check_url \
       --server.address=127.0.0.1"
     ```
-  - 확인: 로그에서 V5 걸린 시간 → Hibernate validate → `curl localhost:8080/actuator/health` UP → 위 쿼리가 `success = true` 1행. 다 보면 로컬 덤프 파일 지우고 결과를 #87에 남기고 닫기
+  - 확인: 로그에서 V5 걸린 시간 → Hibernate validate → `curl localhost:8080/actuator/health` UP → 위 psql에서 `flyway_schema_history` 쿼리가 `success = true` 1행. 확인 끝나면 서버는 Ctrl+C로 끔. 다 보면 로컬 덤프 파일 지우고 결과를 #87에 남기고 닫기
   - #87에 남길 것: 넣은 행 수, V5 걸린 시간, 기동부터 health UP까지 시간. 배포 제한(startupProbe 300초, rollout 300초)에 가까우면 dev에 오래 열린 트랜잭션·잠금이 없는지 보고 머지 (V5의 ALTER TABLE 잠금은 트랜잭션 끝까지 유지)
 
 ## 2. 머지 (하나 머지하고 배포 끝난 걸 본 뒤 다음)
@@ -261,6 +268,7 @@ main 머지가 곧 배포. #86, #89, #91, #94는 11/29에 머지·배포 끝남
     docker compose exec -T postgres sh -ec 'exec psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
       -v ON_ERROR_STOP=1 -v dictionary_version="$1" -f -' sh "${dictionary_version:?}" < seed.sql
     ```
+- [ ] dev 쪽 작업은 0절 임시 DB 파드를 새로 띄워서 (1절 끝에 지웠으니). 아래 백업·적재 모두 그 `"$pod"`로 하고, 다 끝나면 지움
 - [ ] dev가 이미 차 있으면(위 검사로 멈춤) 덮어쓰지 말고 무엇이 들어 있는지부터 확인
 - [ ] dev 적재 전 백업: 임시 파드 `/tmp`에 두면 파드와 같이 사라지니 로컬로 바로 받음. 실행마다 새 폴더에 받아서 다시 해도 앞 백업이 안 지워지게, 본문까지 끝까지 읽어서 확인
   ```bash
@@ -281,6 +289,14 @@ main 머지가 곧 배포. #86, #89, #91, #94는 11/29에 머지·배포 끝남
     -h "${PGHOST:?}" -d "${PGDATABASE:?}" -U "${PGUSER:?}" -v ON_ERROR_STOP=1 -v dictionary_version="$1" -f -' sh "${dictionary_version:?확인한 사전 버전}" < seed.sql
   ```
 - [ ] 커밋 전 검사는 건수만으로는 부족함 (별칭이 엉뚱한 마스터에 붙어도 건수는 맞음). `seed.sql`의 `COMMIT` 앞 검사에 원본과 대조를 넣음: 고객사 코드·표시 이름, 별칭별 대상 코드·revision, `dictionary_version`. 다르면 `RAISE EXCEPTION`
+  - psql 변수(`:'dictionary_version'`)는 `DO $$ ... $$` 안에서는 안 바뀜. 버전 대조는 DO 밖에서 `\gset`으로 받아 `\if`로 가르고, 다르면 오류를 냄 (`\quit`은 종료 코드가 0이라 실패를 못 알아챔. 오류면 ON_ERROR_STOP으로 종료 코드 3, COMMIT 전이라 롤백. 로컬 docker로 확인함)
+    ```sql
+    SELECT (SELECT dictionary_version FROM dictionary.catalog) = :'dictionary_version' AS version_ok \gset
+    \if :version_ok
+    \else
+    DO $$ BEGIN RAISE EXCEPTION '사전 버전이 원본과 다름'; END $$;
+    \endif
+    ```
 - [ ] 적재 직전 시각을 기록 (RDS 시점 복구 기준). 커밋 뒤 검증이 실패하면
   - 아직 다른 데이터(검토 결정, final, 별칭 추가)가 이 마스터·사전을 참조하기 전이면: 한 트랜잭션에서 `dictionary` → `master` 순으로 이번에 넣은 행만 지우고(전부 이번 적재분이라 표를 비우는 것과 같음) 고친 `seed.sql`을 다시 돌림. 지우기 전에 다른 표가 참조하는지 확인
   - 이미 참조가 생겼으면 지우지 말고 멈춤. 기록한 시각으로 별도 인스턴스에 복구해서 범위를 보고 정함 (공용 RDS라 시점 복구는 운영 쪽에 요청해야 할 수 있음)
@@ -311,9 +327,9 @@ main 머지가 곧 배포. #86, #89, #91, #94는 11/29에 머지·배포 끝남
   ACCESS_VERSION_CHECK_ENABLED: "true"
   SEARCH_HISTORY_REDIS_HOST: "jeve-search-history-redis"
   ```
-- [ ] PR #95 머지 (`ACCESS_VERSION_CHECK_ENABLED` `"false"` → `"true"`)
+- [ ] PR #95 머지 (`ACCESS_VERSION_CHECK_ENABLED` `"false"` → `"true"`). 배포 확인은 2절 방법 그대로 (`pr=95`)
 - [ ] 롤아웃이 끝난 뒤 새 서버 Pod 두 개 다 `ACCESS_VERSION_CHECK_ENABLED=true`를 받았는지 (롤링 중엔 예전 Pod가 섞여서 결과가 왔다 갔다 함)
-- [ ] 테스트 계정으로 막 로그인한 토큰으로 `GET /api/v1/me` 200 확인 → 관리자 화면에서 비밀번호 초기화 → 같은 토큰으로 401 AUTH4003 → 새로 로그인한 토큰으로 다시 200 (만료된 토큰으로 401이 나는 걸 착각하지 않게)
+- [ ] 테스트 계정으로 막 로그인한 토큰으로 `GET /api/v1/me` 200 확인 → 관리자 토큰으로 `PUT /api/v1/admin/users/{userId}/password` `{password}`로 그 계정 비밀번호 초기화 → 같은 토큰으로 401 AUTH4003 → 새 비밀번호로 로그인한 토큰으로 다시 200 (만료된 토큰으로 401이 나는 걸 착각하지 않게)
 - [ ] 확인되면 #76 닫기
 
 ## 6. 그 밖에
