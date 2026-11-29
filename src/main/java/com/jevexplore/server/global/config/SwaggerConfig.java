@@ -44,7 +44,8 @@ public class SwaggerConfig {
                 - refresh token은 `refresh_token` 쿠키(HttpOnly, Secure, SameSite=Strict, Path=/api/v1/auth). body로는 안 옴
                 - 쿠키가 SameSite=Strict라 프론트와 API가 같은 사이트여야 재발급이 됨. 배포 환경은 HTTPS, 로컬 `http://localhost`는 Chrome에서 확인 가능. 출처가 다르면 `CORS_ALLOWED_ORIGINS`에 프론트 출처를 넣고 로그인·재발급·로그아웃을 credentials include로 호출
                 - 401 AUTH4003이면 refresh 한 번. 같은 refresh token은 한 번만 쓸 수 있어서 refresh를 겹쳐 부르면 한 요청만 성공하고 나머지는 401 AUTH4002일 수 있음. 여러 요청이 동시에 AUTH4003을 받으면 진행 중인 refresh 하나를 같이 기다림
-                - 이미 바뀐(쓴) refresh token을 10초 넘게 지나 다시 보내면 탈취로 보고 그 계정 refresh token을 전부 끊음 (다른 탭·기기도 다시 로그인). 네트워크 오류 뒤 재시도는 10초 안에, 실패하면 다시 로그인
+                - 이미 바뀐(쓴) refresh token을 다시 보내면 401 AUTH4002. 교체 응답을 못 받아 이전 쿠키만 남았으면 10초 안에 다시 보내도 AUTH4002라 다시 로그인
+                - 10초가 지나 다시 오면 탈취로 보고 그 계정 refresh token을 전부 끊음 (다른 탭·기기도 다시 로그인). 기본 설정(`REFRESH_VERSION_ENABLED=true`)에서는 그 토큰이 계정의 지금 버전일 때만 끊고, 비밀번호 초기화 전 토큰이면 새 세션은 그대로 둠
                 - refresh가 401 AUTH4002(쿠키 없음·만료·폐기)면 다시 로그인
                 - `/api/v1/admin/**`은 ADMIN만. 로그인했는데 권한이 없으면 403 AUTH4004
 
