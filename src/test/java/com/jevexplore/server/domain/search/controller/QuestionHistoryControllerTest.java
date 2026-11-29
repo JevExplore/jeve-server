@@ -70,7 +70,7 @@ class QuestionHistoryControllerTest {
         mockMvc.perform(get(API).header("Authorization", bearer()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result.histories.length()").value(2))
-                .andExpect(jsonPath("$.result.histories[0].id").value(newer.toString()))
+                .andExpect(jsonPath("$.result.histories[0].historyId").value(newer.toString()))
                 .andExpect(jsonPath("$.result.histories[0].title").value("나중에 물은 질문"))
                 .andExpect(jsonPath("$.result.histories[0].resultCount").value(nullValue()))
                 .andExpect(jsonPath("$.result.histories[1].question").value("먼저 물은 질문"))
