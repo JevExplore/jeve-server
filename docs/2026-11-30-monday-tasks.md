@@ -54,7 +54,19 @@
       --host="${PGHOST:?}" --dbname="${PGDATABASE:?}" --data-only -Fc -t work.flyway_schema_history' > jeve-v5-history.dump
     pg_restore --file=/dev/null jeve-v5-schema.dump && pg_restore --file=/dev/null jeve-v5-history.dump && echo dump ok
     ```
+  - 덤프를 받은 임시 파드에서 행 수도 같이 봄 (내용은 안 보고 행 수와 크기만). 다 보면 임시 파드 지움. 남아 있으면 #82 배포가 쿼터에 걸릴 수 있음. 3절 적재 때 다시 띄움
+    ```sql
+    SELECT n_live_tup AS estimated_rows, pg_total_relation_size(relid) AS total_bytes
+      FROM pg_stat_user_tables WHERE schemaname = 'search' AND relname = 'query_history';
+    ```
+    ```bash
+    kubectl --context p2-3 -n p2-3 delete pod <pod> --wait=true
+    ```
   - 복구: 로컬 docker PostgreSQL에 확인용 DB를 따로 만들어서 (`jeve_v5_check`) 구조 → 이력 순서로
+  - **기동 전에** V5가 아직 안 돌았는지 보고(0행), 위 행 수가 많으면 비슷한 양의 가짜 행을 `search.query_history`에 먼저 넣음. 서버를 한 번 띄우면 V5가 적용돼서 그 뒤에 행을 넣고 다시 띄워도 V5는 안 돎. 다시 재려면 확인용 DB를 지우고 새로 복구
+    ```sql
+    SELECT version, success FROM work.flyway_schema_history WHERE version = '5';
+    ```
   - 기동: **명령행 인자로 로컬 DB를 고정**. 환경변수로만 덮으면 셸에 남은 배포용 `SPRING_DATASOURCE_URL`(rds-credentials 키)이 `DB_URL`보다 먼저 쓰여서 머지 전에 실제 dev RDS에 V5가 돌 수 있음. 명령행 인자가 제일 우선
     ```bash
     # #82 브랜치 체크아웃에서. DB 계정은 로컬 docker 값(.env). REDIS_PASSWORD=는 비밀번호 없는 로컬 Redis용
@@ -63,13 +75,7 @@
       --spring.datasource.url=$check_url --spring.flyway.url=$check_url \
       --server.address=127.0.0.1"
     ```
-  - 구조만으로는 기존 행이 많을 때 V5 인덱스 생성(`CREATE INDEX`, 그동안 쓰기 대기) 시간을 못 봄. dev 행 수만 보고, 많으면 비슷한 양의 가짜 행을 로컬 확인용 DB에 넣고 V5 시간을 잼
-    ```sql
-    -- 임시 파드 psql에서. 행 수와 크기만 (내용은 안 봄)
-    SELECT n_live_tup AS estimated_rows, pg_total_relation_size(relid) AS total_bytes
-      FROM pg_stat_user_tables WHERE schemaname = 'search' AND relname = 'query_history';
-    ```
-  - 확인: 마이그레이션 → Hibernate validate → `curl localhost:8080/actuator/health` UP. 다 보면 로컬 덤프 파일 지우고 결과를 #87에 남기고 닫기
+  - 확인: 로그에서 V5 걸린 시간 → Hibernate validate → `curl localhost:8080/actuator/health` UP → 위 쿼리가 `success = true` 1행. 다 보면 로컬 덤프 파일 지우고 결과를 #87에 남기고 닫기
 
 ## 2. 머지 (하나 머지하고 배포 끝난 걸 본 뒤 다음)
 
@@ -77,7 +83,7 @@ main 머지가 곧 배포.
 
 1. [ ] #86 Swagger 문서 (충돌 없음)
 2. [ ] #89 고객사 필터 목록
-3. [ ] #91 마스터·사전 RDS 원칙 문서
+3. [ ] #91 마스터·사전 RDS 원칙 문서. #89 머지 뒤엔 README 마스터 절이 충돌함 → #91에 main을 merge해서 고객사 필터 목록 안내와 저장 원칙 둘 다 남기고 머지 (다른 PR끼리는 충돌 없음)
 4. [ ] #82 질문 기록 (1번 확인 끝난 뒤). 배포 뒤 `jeve-search-history-redis` 파드 Running, 서버 로그에 Redis 연결 경고 없는지
 
 ## 3. 마스터·별칭 사전 RDS 적재
@@ -88,20 +94,28 @@ main 머지가 곧 배포.
   - 순서: `master.*`(도메인 → 고객사 → 사업 묶음 → 프로젝트 → 기술·역할) → `dictionary.rule`·`rule_version`(origin `baseline`, 마스터를 외래 키로 참조) → `dictionary.catalog`
   - `seed.sql` 첫 부분에 빈 표 검사를 넣음. `master`, `dictionary`에 한 행이라도 있으면 바로 실패해서 아무것도 안 들어감 (다시 돌리거나 복원한 RDS에 돌려도 기존 이력과 안 섞이게)
     ```sql
+    BEGIN;
+    SET LOCAL lock_timeout = '5s';
     DO $$
     DECLARE
         target record;
         has_rows boolean;
     BEGIN
+        -- 검사하는 동안 다른 세션이 못 넣게 잠그고 봄. 순서를 고정해서 서로 기다리다 막히지 않게
         FOR target IN
             SELECT schemaname, tablename FROM pg_tables WHERE schemaname IN ('master', 'dictionary')
+             ORDER BY schemaname, tablename
         LOOP
+            EXECUTE format('LOCK TABLE %I.%I IN SHARE ROW EXCLUSIVE MODE', target.schemaname, target.tablename);
             EXECUTE format('SELECT EXISTS (SELECT 1 FROM %I.%I)', target.schemaname, target.tablename) INTO has_rows;
             IF has_rows THEN
                 RAISE EXCEPTION '기존 데이터가 있어 초기 적재 중단 (%.%)', target.schemaname, target.tablename;
             END IF;
         END LOOP;
     END $$;
+    -- 여기부터 INSERT (마스터 → 사전 → catalog)
+    -- ...
+    COMMIT;
     ```
   - 로컬 DB에서 돌려 count 확인, 한 번 더 돌려서 빈 표 검사로 멈추는지도 확인
 - [ ] dev가 이미 차 있으면(위 검사로 멈춤) 덮어쓰지 말고 무엇이 들어 있는지부터 확인
@@ -118,10 +132,10 @@ main 머지가 곧 배포.
   )
   ```
   - 이 파일은 적재가 문제없이 끝난 걸 확인할 때까지 보관, 끝나면 폴더째 지움
-- [ ] dev 적재: 검사와 적재를 한 트랜잭션으로 (`-1`, 표준 입력은 `-f -`). 테이블 구조 변경(ALTER, CREATE, DROP) 없이 데이터만
+- [ ] dev 적재: 테이블 구조 변경(ALTER, CREATE, DROP) 없이 데이터만. `seed.sql`이 스스로 `BEGIN`으로 시작해서 맨 끝 `COMMIT`으로 끝나게 만들고 `-1`은 안 씀 (`-1`은 입력이 중간에 잘려도 거기까지 커밋함. 직접 쓴 `COMMIT`이 없으면 다 롤백)
   ```bash
   kubectl --context p2-3 -n p2-3 exec -i <pod> -- sh -ec 'exec psql -X --no-password \
-    -h "${PGHOST:?}" -d "${PGDATABASE:?}" -U "${PGUSER:?}" -v ON_ERROR_STOP=1 -1 -f -' < seed.sql
+    -h "${PGHOST:?}" -d "${PGDATABASE:?}" -U "${PGUSER:?}" -v ON_ERROR_STOP=1 -f -' < seed.sql
   ```
 - [ ] count를 로컬 결과와 비교
 - [ ] `GET /api/v1/admin/masters`에서 종류별 개수, `aliasCount`가 나오는지
