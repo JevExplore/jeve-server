@@ -55,11 +55,13 @@ spec:
             requests: { cpu: 50m, memory: 64Mi }
             limits:   { cpu: 200m, memory: 128Mi }
           readinessProbe:
-            exec: { command: [redis-cli, ping] }
+            # redis-cli는 NOAUTH 같은 오류 응답에도 0으로 끝나서 PONG인지 직접 봄
+            exec: { command: [sh, -ec, 'test "$(redis-cli -e --raw ping)" = PONG'] }
             periodSeconds: 10
             timeoutSeconds: 3
           livenessProbe:
-            exec: { command: [redis-cli, ping] }
+            # redis-cli는 NOAUTH 같은 오류 응답에도 0으로 끝나서 PONG인지 직접 봄
+            exec: { command: [sh, -ec, 'test "$(redis-cli -e --raw ping)" = PONG'] }
             periodSeconds: 20
             timeoutSeconds: 3
 ---
