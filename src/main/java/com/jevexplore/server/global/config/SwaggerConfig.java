@@ -34,7 +34,7 @@ public class SwaggerConfig {
 
     /**
      * 데이터 없는 응답(로그아웃, 비밀번호 초기화 등)의 result는 늘 null. type: object + nullable만 두면 {}도 맞는 값이 돼서
-     * enum [null]로 null만 허용
+     * enum [null]로 null만 허용. nullable도 여기서만 붙임 (공통 필드에 두면 객체를 주는 응답까지 null 허용이 됨)
      */
     @Bean
     public OpenApiCustomizer voidResultSchema() {
@@ -44,7 +44,9 @@ public class SwaggerConfig {
             }
             Schema<?> response = api.getComponents().getSchemas().get("ApiResponseVoid");
             if (response != null && response.getProperties() != null && response.getProperties().get("result") != null) {
-                response.getProperties().get("result").setEnum(Collections.singletonList(null));
+                Schema<?> result = response.getProperties().get("result");
+                result.setNullable(true);
+                result.setEnum(Collections.singletonList(null));
             }
         };
     }

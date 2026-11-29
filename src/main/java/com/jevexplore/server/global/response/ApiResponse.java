@@ -14,7 +14,8 @@ public record ApiResponse<T>(
         String code,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "사람이 읽는 메시지", example = "성공입니다.")
         String message,
-        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "응답 데이터. 데이터 없는 성공, 실패면 null", nullable = true)
+        // null 허용은 데이터 없는 응답(ApiResponseVoid)에만 SwaggerConfig에서 붙임. 여기 두면 객체를 주는 응답도 null 허용으로 나옴
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "응답 데이터. 데이터 없는 성공, 실패면 null")
         T result
 ) {
 

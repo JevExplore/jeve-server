@@ -74,7 +74,10 @@ class SwaggerConfigTest {
                 // 데이터 있는 성공 응답은 $ref만 (null 허용으로 안 나감)
                 .andExpect(jsonPath("$.components.schemas.ApiResponseLoginResponse.properties.result['$ref']")
                         .value("#/components/schemas/LoginResponse"))
-                .andExpect(jsonPath("$.components.schemas.ApiResponseLoginResponse.properties.result.nullable").doesNotExist());
+                .andExpect(jsonPath("$.components.schemas.ApiResponseLoginResponse.properties.result.nullable").doesNotExist())
+                // 인라인 객체로 나오는 응답(검토 열기·결정, 그래프 질의)도 null 허용이 아님
+                .andExpect(jsonPath("$.components.schemas.ApiResponseMapStringObject.properties.result").exists())
+                .andExpect(jsonPath("$.components.schemas.ApiResponseMapStringObject.properties.result.nullable").doesNotExist());
     }
 
     @Test
