@@ -4,6 +4,8 @@ import com.jayway.jsonpath.JsonPath;
 import com.jevexplore.server.domain.auth.entity.AppUser;
 import com.jevexplore.server.domain.auth.entity.UserRole;
 import com.jevexplore.server.domain.auth.repository.AppUserRepository;
+import com.jevexplore.server.domain.master.repository.MasterQueryRepository;
+import com.jevexplore.server.domain.master.service.MasterQueryService;
 import com.jevexplore.server.global.security.JwtProvider;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -69,6 +71,20 @@ class MasterOptionControllerTest {
         List<String> expected = List.of("CZQ93", "CZQ91", "CZQ92");
         List<String> mine = ids.stream().filter(expected::contains).toList();
         assertThat(mine).containsExactlyElementsOf(expected);
+    }
+
+    @Test
+    void 마스터가_비어_있으면_빈_배열() throws Exception {
+        // 로컬 DB에 다른 고객사가 있어도 되게 저장소만 빈 목록으로
+        MasterQueryRepository empty = org.mockito.Mockito.mock(MasterQueryRepository.class);
+        org.mockito.Mockito.when(empty.findClientOptions()).thenReturn(List.of());
+        org.springframework.test.web.servlet.setup.MockMvcBuilders
+                .standaloneSetup(new MasterOptionController(new MasterQueryService(empty)))
+                .build()
+                .perform(get(API))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.clients").isArray())
+                .andExpect(jsonPath("$.result.clients").isEmpty());
     }
 
     @Test
