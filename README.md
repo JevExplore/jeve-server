@@ -84,6 +84,15 @@ curl -X POST localhost:8080/api/v1/admin/users \
   -d '{"loginId":"teammate","password":"<12자 이상>","displayName":"팀원","role":"USER"}'
 ```
 
+## 마스터 데이터 (ADMIN, 읽기만)
+
+- `GET /api/v1/admin/masters?type=&query=&page=0&size=50`: `{entries: [{type, code, name, category, aliasCount}], total, counts, page, size}`
+- type: `client`, `project`, `tech`, `role`, `domain`, `program` (없으면 전체). 정렬은 이 순서 → 코드 순
+- query: 코드·이름·표시 이름·약어·한글 이름에 대소문자 없이 포함. `counts`는 검색어에 맞는 종류별 개수(탭 숫자)
+- category: 고객사 = 도메인, 프로젝트 = `고객사 · 2024.04 – 2025.03`, 사업 묶음 = `고객사 · 유형`, 역할 = 그룹, 기술 = 분류
+- aliasCount: 고객사·기술·역할만, 현재 활성 별칭 수 (`dictionary.rule_version` 최신 revision 기준)
+- 추가·수정은 아직 없음 (정규화 서버가 S3의 마스터 JSON을 읽어서 DB에만 넣으면 어긋남)
+
 ## dev 초기 관리자
 
 dev에는 테스트 계정 시드가 없어요. 활성 ADMIN이 0명이면 서버가 뜰 때 Secret 값으로 관리자 1개를 만들어요(`AdminBootstrapRunner`). 이미 있으면 아무것도 안 해요.
