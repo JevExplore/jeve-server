@@ -44,7 +44,7 @@
   ```
 - [ ] dev 덤프 복구본에서 V5 확인
   - 덤프는 구조 + Flyway 이력만 받음. 계정 비밀번호 해시, 실명, 원천 프로필, 검색 기록을 로컬로 안 가져오려고. V5는 칸·CHECK·인덱스 추가라 구조만으로 확인됨
-  - 덤프는 클러스터 안 임시 파드(`postgres:18`, `rds-credentials` 주입, resources 필수)에서 돌리고, 파일은 파드 `/tmp`가 아니라 `kubectl exec ... > 로컬 파일`로 바로 받음 (임시 파드가 지워지면 `/tmp`도 사라짐). 접속 대상이 비어 있으면 기본값으로 엉뚱한 곳에 붙으니 `PGHOST`, `PGDATABASE`를 필수로
+  - 덤프는 클러스터 안 임시 파드(`postgres:18`, `rds-credentials` 주입, resources 필수)에서 돌리고 (레포에서 보이는 `rds-credentials` 키는 `SPRING_DATASOURCE_URL`, `PGUSER`, `PGPASSWORD`뿐. `PGHOST`, `PGDATABASE`가 Secret에 없으면 임시 파드 `env`에 직접 넣음. 값은 `SPRING_DATASOURCE_URL`에서 보고 이 문서엔 안 적음), 파일은 파드 `/tmp`가 아니라 `kubectl exec ... > 로컬 파일`로 바로 받음 (임시 파드가 지워지면 `/tmp`도 사라짐). 접속 대상이 비어 있으면 기본값으로 엉뚱한 곳에 붙으니 `PGHOST`, `PGDATABASE`를 필수로
     ```bash
     # <pod>: 띄운 임시 파드 이름. 스키마 9개 전부 (talent_v2만 뺌. 5개만 받으면 V2가 만든 스키마가 빠져 외래 키 복구가 깨짐)
     kubectl --context p2-3 -n p2-3 exec <pod> -- sh -ec 'pg_dump --no-password \
@@ -103,7 +103,7 @@ main 머지가 곧 배포.
 1. [ ] #86 Swagger 문서 (충돌 없음)
 2. [ ] #89 고객사 필터 목록
 3. [ ] #91 마스터·사전 RDS 원칙 문서. #89 머지 뒤엔 README 마스터 절이 충돌함 → #91에 main을 merge해서 고객사 필터 목록 안내와 저장 원칙 둘 다 남기고 머지 (다른 PR끼리는 충돌 없음)
-4. [ ] #82 질문 기록 (1번 확인 끝난 뒤). 배포 뒤 `jeve-search-history-redis` 파드 Running, 서버 로그에 Redis 연결 경고 없는지
+4. [ ] #82 질문 기록 (1번 확인 끝난 뒤). #95(5절)보다 먼저. 배포 뒤 `jeve-search-history-redis` 파드 Running, 서버 로그에 Redis 연결 경고 없는지
 
 ## 3. 마스터·별칭 사전 RDS 적재
 
@@ -113,7 +113,8 @@ main 머지가 곧 배포.
   - 순서: `master.*`(도메인 → 고객사 → 사업 묶음 → 프로젝트 → 기술·역할) → `dictionary.rule`·`rule_version`(origin `baseline`, 마스터를 외래 키로 참조) → `dictionary.catalog`
   - `seed.sql` 첫 부분에 빈 표 검사를 넣음. `master`, `dictionary`에 한 행이라도 있으면 바로 실패해서 아무것도 안 들어감 (다시 돌리거나 복원한 RDS에 돌려도 기존 이력과 안 섞이게)
     ```sql
-    BEGIN;
+    -- READ COMMITTED여야 잠금을 얻은 뒤 앞선 적재의 커밋이 보임 (REPEATABLE READ면 잠금 전에 잡은 스냅샷 때문에 빈 표로 봄)
+    BEGIN ISOLATION LEVEL READ COMMITTED;
     SET LOCAL lock_timeout = '5s';
     DO $$
     DECLARE
@@ -134,6 +135,14 @@ main 머지가 곧 배포.
     END $$;
     -- 여기부터 INSERT (마스터 → 사전 → catalog)
     -- ...
+    -- COMMIT 전에 표별 건수를 원본 JSON에서 센 값과 비교. 다르면 전부 롤백 (커밋 뒤 비교하면 빠진 채로 들어가고 재실행은 빈 표 검사에 막힘)
+    DO $$
+    BEGIN
+        IF (SELECT count(*) FROM master.client) <> 120 THEN  -- 120은 예시. seed.sql 만들 때 표마다 원본 건수를 넣음
+            RAISE EXCEPTION 'master.client 건수가 원본과 다름';
+        END IF;
+        -- 다른 표도 같은 식으로
+    END $$;
     COMMIT;
     ```
   - 로컬 DB에서 돌려 count 확인, 한 번 더 돌려서 빈 표 검사로 멈추는지도 확인
@@ -171,8 +180,13 @@ main 머지가 곧 배포.
 ## 5. access token 버전 확인 켜기 (#78 → #76)
 
 - [ ] dev 서버 Pod 이미지가 전부 ver 발급 코드 이후인지 확인
-- [ ] 머지·롤아웃 뒤 두 Pod 다 `ACCESS_VERSION_CHECK_ENABLED=true`를 받았는지 (롤링 중엔 예전 Pod가 섞여서 결과가 왔다 갔다 함)
-- [ ] `k8s/configmap.yaml`의 `ACCESS_VERSION_CHECK_ENABLED: "false"` "true"로 바꾼 PR #95 머지
+- [ ] #82가 먼저 머지·배포된 뒤에 #95. 둘 다 `k8s/configmap.yaml`의 같은 자리를 고쳐서 충돌함 (merge-tree로 확인). #95에 main을 merge하면서 두 줄 다 남김. #95 쪽만 남기면 질문 기록이 전용 Redis 주소를 잃고 로그인용 Redis를 씀
+  ```yaml
+  ACCESS_VERSION_CHECK_ENABLED: "true"
+  SEARCH_HISTORY_REDIS_HOST: "jeve-search-history-redis"
+  ```
+- [ ] PR #95 머지 (`ACCESS_VERSION_CHECK_ENABLED` `"false"` → `"true"`)
+- [ ] 롤아웃이 끝난 뒤 새 서버 Pod 두 개 다 `ACCESS_VERSION_CHECK_ENABLED=true`를 받았는지 (롤링 중엔 예전 Pod가 섞여서 결과가 왔다 갔다 함)
 - [ ] 테스트 계정으로 막 로그인한 토큰으로 `GET /api/v1/me` 200 확인 → 관리자 화면에서 비밀번호 초기화 → 같은 토큰으로 401 AUTH4003 → 새로 로그인한 토큰으로 다시 200 (만료된 토큰으로 401이 나는 걸 착각하지 않게)
 - [ ] 확인되면 #76 닫기
 
