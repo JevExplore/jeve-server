@@ -50,9 +50,9 @@ class MasterOptionControllerTest {
         userToken = jwtProvider.createAccessToken(user.getUserId(), "USER", user.getRefreshVersion());
         jdbc.update("INSERT INTO master.domain (domain_id, name) VALUES ('DZQ9', 'ZQ옵션 도메인')");
         // 표시 이름 순이 코드 순, 내부 이름(name) 순과 다르게: 코드가 제일 큰 곳이 표시 이름은 제일 앞(내부 이름은 제일 뒤),
-        // 표시 이름이 같은 두 곳은 코드 역순으로 넣음
+        // 표시 이름이 같은 두 곳은 코드 역순으로 넣고 내부 이름은 코드와 반대 순서로 (display_name, name으로 바뀌어도 잡게)
         jdbc.update("INSERT INTO master.client (client_id, name, display_name, domain_id) VALUES ('CZQ93', 'ZQ옵션 다', 'ZQ옵션가', 'DZQ9')");
-        jdbc.update("INSERT INTO master.client (client_id, name, display_name, domain_id) VALUES ('CZQ92', 'ZQ옵션 나 2', 'ZQ옵션나', 'DZQ9')");
+        jdbc.update("INSERT INTO master.client (client_id, name, display_name, domain_id) VALUES ('CZQ92', 'ZQ옵션 가', 'ZQ옵션나', 'DZQ9')");
         jdbc.update("INSERT INTO master.client (client_id, name, display_name, domain_id) VALUES ('CZQ91', 'ZQ옵션 나', 'ZQ옵션나', 'DZQ9')");
     }
 
