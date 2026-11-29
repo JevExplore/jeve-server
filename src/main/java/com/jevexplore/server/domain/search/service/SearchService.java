@@ -39,14 +39,22 @@ public class SearchService {
         try {
             previous = sessionHistory.find(request.previousSessionId(), user);
         } catch (DataAccessException e) {
-            // 연결이 있는지 모르는 상태. 새 기록을 만들면 이어 묻기가 갈라지니 이번 질문은 기록 없이 결과만 줌
+            // 연결이 있는지 모르는 상태. 에이전트 응답 뒤 한 번 더 봄
             log.warn("질문 기록 연결 조회 실패: {}", e.getClass().getSimpleName());
             linkUnknown = true;
         }
         SearchResponse response = SearchResponse.from(
                 searchAgentClient.sendQuestion(request.question(), request.previousSessionId(), userId));
-        if (linkUnknown || (!READY.equals(response.status()) && !ASK.equals(response.status()))) {
+        if (!READY.equals(response.status()) && !ASK.equals(response.status())) {
             return response;
+        }
+        if (linkUnknown) {
+            // 그사이 Redis가 돌아왔으면 평소처럼. 또 실패하면 새 기록을 만들면 이어 묻기가 갈라지니 기록 없이 결과만
+            Optional<Optional<UUID>> retried = findAgain(request.previousSessionId(), user);
+            if (retried.isEmpty()) {
+                return response;
+            }
+            previous = retried.get();
         }
         // 이어 묻기면 앞 세션의 기록에 붙임. 모르는 세션(TTL 지남 등)이거나 그 기록을 지웠으면 새 기록.
         // 기록 저장이 실패해도 검색은 이미 됐으니 결과는 historyId 없이 그대로 줌
@@ -66,18 +74,22 @@ public class SearchService {
 
     public SearchResponse sendAnswers(String userId, SearchAnswerRequest request) {
         UUID user = UUID.fromString(userId);
-        Optional<UUID> historyId;
+        Optional<UUID> historyId = Optional.empty();
+        boolean linkUnknown = false;
         try {
             historyId = sessionHistory.find(request.sessionId(), user);
         } catch (DataAccessException e) {
-            // 어느 기록인지 모르면 기록 없이 결과만 (아래 isEmpty 경로)
             log.warn("되묻기 질문 기록 연결 조회 실패: {}", e.getClass().getSimpleName());
-            historyId = Optional.empty();
+            linkUnknown = true;
         }
         SearchResponse response = SearchResponse.from(
                 searchAgentClient.sendAnswers(request.sessionId(), request.answers(), userId));
         if (!READY.equals(response.status()) && !ASK.equals(response.status())) {
             return response;
+        }
+        if (linkUnknown) {
+            // 또 실패하면 어느 기록인지 모르니 기록 없이 결과만 (아래 isEmpty 경로)
+            historyId = findAgain(request.sessionId(), user).orElse(Optional.empty());
         }
         if (historyId.isEmpty()) {
             return response;
@@ -100,6 +112,16 @@ public class SearchService {
         }
         remember(response, user, historyId.get());
         return response.withHistoryId(historyId.get());
+    }
+
+    /** 처음 조회가 실패했을 때 에이전트 응답 뒤 한 번 더. 또 실패하면 empty (연결이 없다는 뜻의 Optional.empty()와 구분) */
+    private Optional<Optional<UUID>> findAgain(String sessionId, UUID userId) {
+        try {
+            return Optional.of(sessionHistory.find(sessionId, userId));
+        } catch (DataAccessException e) {
+            log.warn("질문 기록 연결 다시 조회도 실패: {}", e.getClass().getSimpleName());
+            return Optional.empty();
+        }
     }
 
     /** 새로 받은 sessionId로 다음 이어 묻기·답이 같은 기록을 찾게 */

@@ -76,6 +76,36 @@ class SearchServiceTest {
     }
 
     @Test
+    void 연결_조회가_잠깐_실패해도_에이전트_응답_뒤_다시_찾으면_앞_기록에_붙인다() {
+        UUID historyId = UUID.randomUUID();
+        when(sessions.find("s-1", user))
+                .thenThrow(new DataAccessResourceFailureException("redis down"))
+                .thenReturn(Optional.of(historyId));
+        when(agent.sendQuestion(eq("이어서"), eq("s-1"), eq(user.toString()))).thenReturn(ready("s-2"));
+        when(histories.recordQuestion(eq(user), eq(historyId), eq("이어서"), anyBoolean(), any())).thenReturn(historyId);
+
+        SearchResponse response = service.sendQuestion(user.toString(), new SearchQuestionRequest("이어서", "s-1"));
+
+        assertThat(response.historyId()).isEqualTo(historyId);
+        verify(sessions).save("s-2", user, historyId);
+    }
+
+    @Test
+    void 되묻기_답_연결_조회가_잠깐_실패해도_다시_찾으면_그_기록에_남긴다() {
+        UUID historyId = UUID.randomUUID();
+        when(sessions.find("s-1", user))
+                .thenThrow(new DataAccessResourceFailureException("redis down"))
+                .thenReturn(Optional.of(historyId));
+        when(agent.sendAnswers(eq("s-1"), any(), eq(user.toString()))).thenReturn(ready("s-2"));
+        when(histories.recordResult(eq(user), eq(historyId), any())).thenReturn(true);
+
+        SearchResponse response = service.sendAnswers(user.toString(),
+                new SearchAnswerRequest("s-1", Map.of("q1", List.of(0))));
+
+        assertThat(response.historyId()).isEqualTo(historyId);
+    }
+
+    @Test
     void 이어_묻기_연결_조회가_실패하면_새_기록을_안_만들고_결과만_준다() {
         when(sessions.find("s-1", user)).thenThrow(new DataAccessResourceFailureException("redis down"));
         when(agent.sendQuestion(eq("이어서"), eq("s-1"), eq(user.toString()))).thenReturn(ready("s-2"));
