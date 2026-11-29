@@ -130,7 +130,7 @@ public class SearchService {
     /**
      * 저장된 기록의 결과 다시 열기 (#81). 저장된 쿼리로 에이전트가 결과를 다시 만들고 새 sessionId를 줌.
      * 그 세션도 이 기록의 마지막 단계에 이어 둬서, 다시 연 결과에서 이어 물으면 같은 기록에 붙음.
-     * ready에 새 sessionId가 없으면 이어 물을 수 없는 응답이라 502
+     * ready에 새 sessionId가 없으면 이어 물을 수 없는 응답이라 502, 세션 연결을 못 남기면 503
      */
     public SearchResponse reopen(String userId, UUID historyId) {
         UUID user = UUID.fromString(userId);
@@ -141,7 +141,10 @@ public class SearchService {
             log.warn("검색 에이전트 다시 열기 응답이 ready·session_id 형식이 아님");
             throw new ApiException(ErrorStatus.SEARCH_UPSTREAM_FAILED);
         }
-        remember(response, user, new HistoryLink(historyId, stored.lastStep()));
+        // 연결을 못 남기면 이 화면에서 이어 물을 때 새 기록이 생겨서, 다시 연 결과를 주지 않고 다시 시도하게 함
+        if (!sessionHistory.save(response.sessionId(), user, new HistoryLink(historyId, stored.lastStep()))) {
+            throw new ApiException(ErrorStatus.SEARCH_HISTORY_LINK_UNAVAILABLE);
+        }
         return response.withHistoryId(historyId);
     }
 

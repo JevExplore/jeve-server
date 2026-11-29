@@ -41,12 +41,15 @@ public class SearchSessionHistoryRepository {
         this.ttl = ttl;
     }
 
-    public void save(String sessionId, UUID userId, HistoryLink link) {
+    /** 저장했으면 true. 실패하면 경고만 남기고 false (검색 결과는 그대로 주고, 다시 열기는 503) */
+    public boolean save(String sessionId, UUID userId, HistoryLink link) {
         try {
             redisTemplate.opsForValue().set(KEY + sessionId, userId + ":" + link.historyId() + ":" + link.step(), ttl);
+            return true;
         } catch (DataAccessException e) {
             // 세션 ID, 질문은 안 남김
             log.warn("검색 세션 → 질문 기록 연결 저장 실패: {}", e.getClass().getSimpleName());
+            return false;
         }
     }
 

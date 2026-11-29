@@ -47,7 +47,8 @@ public class QuestionHistoryController {
                     + "이때 자동으로 다시 검색하지 말고 '다시 열 수 없음'을 보여 주고, 사용자가 새 검색을 고를 때만 "
                     + "question을 previousSessionId: null로 보냄 (자동으로 보내면 열 때마다 새 기록이 쌓이고 이어 물은 조건도 빠짐). "
                     + "지금은 검색 에이전트가 쿼리를 아직 안 줘서 늘 409. "
-                    + "없거나 남의 기록이면 404 SEARCH4043, 에이전트 실패는 502 SEARCH5021")
+                    + "없거나 남의 기록이면 404 SEARCH4043, 에이전트 실패는 502 SEARCH5021, "
+                    + "이어 물을 연결을 못 남기면(Redis 장애) 503 SEARCH5031 → 잠시 뒤 다시 열기")
     @GetMapping("/{historyId}/result")
     public ApiResponse<SearchResponse> reopen(@PathVariable UUID historyId, Authentication authentication) {
         return ApiResponse.onSuccess(searchService.reopen(authentication.getName(), historyId));

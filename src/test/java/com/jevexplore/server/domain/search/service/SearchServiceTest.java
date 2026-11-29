@@ -182,6 +182,20 @@ class SearchServiceTest {
         verify(sessions, never()).save(any(), any(), any());
     }
 
+    @Test
+    void 다시_열기에서_세션_연결을_못_남기면_503() {
+        UUID historyId = UUID.randomUUID();
+        when(histories.replayableQuery(user, historyId)).thenReturn(
+                new QuestionHistoryRepository.StoredQuery(List.of("질문"), "MATCH (p) RETURN p", Map.of(), 3));
+        when(agent.replay(any(), any(), any(), eq(user.toString()))).thenReturn(ready("s-9"));
+        when(sessions.save("s-9", user, new HistoryLink(historyId, 3))).thenReturn(false);
+
+        assertThatThrownBy(() -> service.reopen(user.toString(), historyId))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getErrorStatus())
+                .isEqualTo(ErrorStatus.SEARCH_HISTORY_LINK_UNAVAILABLE);
+    }
+
     private static HistoryLink link(UUID historyId) {
         return new HistoryLink(historyId, 1);
     }
