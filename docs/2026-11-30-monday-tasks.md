@@ -1,7 +1,7 @@
 # 월요일(11/30) 작업 목록
 
 주말에 클러스터 접근이 안 돼서(로컬 AWS 자격 증명 만료) 못 한 것과, 머지·적재 순서. 위에서부터 차례로.
-비밀번호, 토큰은 화면이나 셸 기록에 남기지 않는다. kube context는 `p2-3`만 쓴다.
+비밀번호, 토큰은 화면이나 셸 기록에 남기지 않는다. kubectl 명령은 전부 `--context p2-3`을 붙인다 (현재 컨텍스트가 다른 클러스터여도 엉뚱한 곳에 안 만들게).
 
 ## 0. 준비
 
@@ -13,21 +13,49 @@
 #82(질문 기록)는 dev에 Redis 파드를 하나 더 띄우고 V5 마이그레이션이 돌아서 이것부터.
 
 - [ ] 검색 기록 Redis Secret 만들기 (gha-p2-3이 Secret을 못 만듦. 없으면 배포가 Redis 단계에서 멈춤)
+  - 비밀번호는 명령 인자(`--from-literal`)로 안 넘기고 표준 입력으로. 셸 추적도 끔
   ```bash
-  kubectl -n p2-3 create secret generic jeve-search-history-redis --from-literal=password="$(openssl rand -hex 32)"
+  (
+    set +x
+    set -o pipefail
+    password=$(openssl rand -hex 32) || exit 1
+    printf '%s' "$password" | kubectl --context p2-3 -n p2-3 \
+      create secret generic jeve-search-history-redis --from-file=password=/dev/stdin
+  )
   ```
-- [ ] 쿼터 여유: Redis 요청 50m CPU / 64Mi, 제한 200m / 128Mi + 서버 롤링 임시 파드 1개
+- [ ] 쿼터 여유: Redis 요청 50m CPU / 64Mi, 제한 200m / 128Mi + 서버 롤링 임시 파드 1개 (합쳐서 파드 2개, 요청 350m / 832Mi, 제한 1200m / 1152Mi)
   ```bash
-  kubectl -n p2-3 describe resourcequota
+  kubectl --context p2-3 -n p2-3 describe resourcequota
   ```
-- [ ] 배포 계정 권한: Deployment·Service create/get/patch, Deployment list/watch
+- [ ] 배포 역할(gha-p2-3) 권한: 내 계정이 아니라 배포 역할로 확인해야 의미 있음. 배포 역할로 못 돌리면 첫 배포가 실패했을 때 deploy.yml 진단 로그(#82에서 추가)로 원인 확인
   ```bash
-  kubectl -n p2-3 apply --dry-run=server -f k8s/search-history-redis.yaml
+  (
+    for resource in deployments.apps services; do
+      for verb in create get patch; do
+        kubectl --context p2-3 -n p2-3 auth can-i "$verb" "$resource" || exit 1
+      done
+    done
+    for verb in list watch; do
+      kubectl --context p2-3 -n p2-3 auth can-i "$verb" deployments.apps || exit 1
+    done
+    # #82 브랜치 체크아웃에서
+    kubectl --context p2-3 -n p2-3 apply --dry-run=server -f k8s/search-history-redis.yaml
+  )
   ```
 - [ ] dev 덤프 복구본에서 V5 확인
-  - 클러스터 안 임시 파드(`postgres:18`, `rds-credentials` 주입, resources 필수)에서 Flyway 관리 스키마만 `pg_dump -Fc` (`talent_v2` 빼고)
-  - 로컬 PostgreSQL에 복구 → `dev` 프로필로 기동 → 마이그레이션 → Hibernate validate → `/actuator/health` UP
-  - 결과를 #87에 남기고 닫기
+  - 덤프: 클러스터 안 임시 파드(`postgres:18`, `rds-credentials` 주입, resources 필수)에서. Flyway `schemas` 다섯 개만 받으면 V2가 만든 스키마가 빠져서 외래 키 복구가 깨지니 9개 전부 (`talent_v2`만 뺌)
+    ```bash
+    pg_dump -Fc -n auth -n search -n identity -n master -n dictionary \
+      -n source -n work -n final -n ops -f /tmp/jeve-v5.dump
+    ```
+  - 복구: 로컬 docker PostgreSQL에 확인용 DB를 따로 만들어서 (`jeve_v5_check`)
+  - 기동: **반드시 로컬 DB를 가리키게** `DB_*`를 로컬 값으로 덮어쓰고 실행. `dev` 프로필은 `DB_URL`을 환경에서 받아서, 덤프 때 쓴 RDS 값이 셸에 남아 있으면 머지 전에 실제 dev RDS에 V5가 돎
+    ```bash
+    env | grep -E '^(DB_|SPRING_DATASOURCE)' | cut -d= -f1   # 값은 안 보고 이름만. RDS 값이 있으면 새 터미널에서
+    # #82 브랜치 체크아웃에서. DB_USERNAME, DB_PASSWORD는 로컬 docker 값 (.env)
+    DB_URL=jdbc:postgresql://127.0.0.1:5432/jeve_v5_check SPRING_PROFILES_ACTIVE=dev ./gradlew bootRun
+    ```
+  - 확인: 마이그레이션 → Hibernate validate → `curl localhost:8080/actuator/health` UP. 결과를 #87에 남기고 닫기
 
 ## 2. 머지 (하나 머지하고 배포 끝난 걸 본 뒤 다음)
 
@@ -43,16 +71,21 @@ main 머지가 곧 배포.
 원칙은 README '마스터·별칭 사전 저장 원칙' (#90). RDS가 유일한 원본이고 처음 한 번만 JSON에서 넣음.
 
 - [ ] 로컬에서 먼저: `n_data`의 마스터 JSON, 시작 사전 0.4.0을 `master.*`, `dictionary.rule`·`rule_version`(origin `baseline`), `dictionary.catalog`에 넣는 SQL을 만들고 로컬 DB에서 count 확인
-- [ ] dev 적재 전 백업: `pg_dump -n master -n dictionary --data-only`
+- [ ] dev 적재 전 백업: 화면에 출력하지 말고 파일로, 읽히는지까지 확인 (클러스터 임시 파드에서)
+  ```bash
+  pg_dump -n master -n dictionary --data-only -Fc -f /tmp/jeve-master-dictionary-before.dump &&
+    pg_restore --list /tmp/jeve-master-dictionary-before.dump >/dev/null && echo backup ok
+  ```
 - [ ] dev 적재: 같은 SQL을 `-v ON_ERROR_STOP=1 -1`로. 테이블 구조 변경(ALTER, CREATE, DROP) 없이 데이터만
 - [ ] count를 로컬 결과와 비교
 - [ ] `GET /api/v1/admin/masters`에서 종류별 개수, `aliasCount`가 나오는지
 - [ ] 별칭 개수 쿼리 `EXPLAIN ANALYZE`. 느리면 `rule_version` 인덱스는 따로 이슈 (#84에서 미룬 것)
+- [ ] jeve-jev가 RDS를 읽게 옮기는 일정 확인. 그 전까지는 RDS에서 바꾼 별칭이 정규화 판정에 안 먹음 (jev는 이미지 안 JSON + SQLite를 읽음). 옮긴 뒤 대표 별칭 몇 개로 정규화 결과와 관리자 조회가 같은지 확인
 
 ## 4. 별칭 사전 API
 
 - [ ] 3번 적재 뒤 시작 사전이 `rule_version`에 들어갔는지 확인하고 `GET /api/v1/admin/dictionary` 만들기 (이슈부터)
-  - 규칙별 최신 revision 중 `active`만, 마스터 코드별로 표기 묶음. `version`은 `dictionary.catalog.dictionary_version`
+  - 규칙별 최신 revision 중 `active`만, `(type, code)`별로 표기 묶음 (코드는 종류 안에서만 고유라 코드만으로 묶으면 섞일 수 있음. `aliasCount`도 종류+코드로 묶음). `version`은 `dictionary.catalog.dictionary_version`
   - client `MOCK_DICTIONARY` 모양 `{type, code, name, category, aliases}`
 - [ ] 관리자 홈 요약, 처리 내역은 jev #38 답 오면
 
@@ -60,7 +93,7 @@ main 머지가 곧 배포.
 
 - [ ] dev 서버 Pod 이미지가 전부 ver 발급 코드 이후인지 확인
 - [ ] `k8s/configmap.yaml`의 `ACCESS_VERSION_CHECK_ENABLED: "false"` 지우고 배포 (#78 PR)
-- [ ] 관리자 화면에서 테스트 계정 비밀번호 초기화 → 그 전 access token으로 API 부르면 401 AUTH4003인지
+- [ ] 테스트 계정으로 막 로그인한 토큰으로 `GET /api/v1/me` 200 확인 → 관리자 화면에서 비밀번호 초기화 → 같은 토큰으로 401 AUTH4003 → 새로 로그인한 토큰으로 다시 200 (만료된 토큰으로 401이 나는 걸 착각하지 않게)
 - [ ] 확인되면 #76 닫기
 
 ## 6. 그 밖에
