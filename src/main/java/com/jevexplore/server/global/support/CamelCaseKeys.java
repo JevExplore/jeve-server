@@ -62,6 +62,21 @@ public final class CamelCaseKeys {
     }
 
     /**
+     * 행마다 맨 위 키는 그대로 두고 값 안쪽만 convert. 바꾼 이름이 겹쳐서(project_count_2025, project_count2025)
+     * 칸 이름을 못 바꾸는 검색 표에 씀
+     */
+    public static List<Map<String, Object>> convertValuesOnly(List<Map<String, Object>> list) {
+        if (list == null) {
+            return null;
+        }
+        return list.stream().map(row -> {
+            Map<String, Object> kept = new LinkedHashMap<>();
+            row.forEach((key, inner) -> kept.put(key, convert(inner)));
+            return kept;
+        }).toList();
+    }
+
+    /**
      * 소문자로 시작하고 소문자·숫자 구간을 '_' 하나로 이은 키인지 (project_name, top_n_2). 정규식 반복 그룹은 구간이 아주 많으면
      * 스택을 넘칠 수 있어서 한 글자씩 봄
      */

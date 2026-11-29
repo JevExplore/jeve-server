@@ -146,6 +146,29 @@ class SearchControllerTest {
     }
 
     @Test
+    void columns_이름이_바꾼_뒤_겹치면_그_표는_원래_이름으로_줘서_값을_둘_다_남긴다() throws Exception {
+        agent.respond(200, """
+                {"status": "ready", "session_id": "s-1", "notes": [],
+                 "shape": {"type": "table", "kind": "person"},
+                 "columns": ["person_id", "person_name", "project_count_2025", "project_count2025"],
+                 "rows": [{"person_id": "V0067", "person_name": "김민수", "project_count_2025": 3,
+                           "project_count2025": 7}],
+                 "total": 1}
+                """);
+
+        askQuestion("""
+                {"question": "2025년 프로젝트 수 비교"}
+                """)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.columns[0]").value("person_id"))
+                .andExpect(jsonPath("$.result.columns[2]").value("project_count_2025"))
+                .andExpect(jsonPath("$.result.columns[3]").value("project_count2025"))
+                .andExpect(jsonPath("$.result.rows[0].person_name").value("김민수"))
+                .andExpect(jsonPath("$.result.rows[0].project_count_2025").value(3))
+                .andExpect(jsonPath("$.result.rows[0].project_count2025").value(7));
+    }
+
+    @Test
     void Text2Cypher_value는_columns_그대로_주고_total이_null이면_칸을_뺀다() throws Exception {
         agent.respond(200, """
                 {"status": "ready", "session_id": "s-1", "notes": [],
