@@ -9,7 +9,7 @@ Jev 결정 모델로 엔티티를 정규화하고, 그 결과로 인재 지식 �
 - PostgreSQL 18 (AWS RDS): `auth`(로그인 계정), `search`(채팅 이력), `identity`(인재), `master`/`dictionary`/`source`/`work`/`final`/`ops`(정규화) 스키마
 - Neo4j: 사람-프로젝트-고객사-기술 관계
 - Redis: refresh token, 로그인 시도 횟수
-- S3: 원본 프로필
+- S3: 원본 프로필. 마스터·별칭 사전은 S3에 안 두고 RDS(`master`, `dictionary`)가 유일한 원본 (README '마스터·별칭 사전 저장 원칙')
 - 배포: EKS
 - 정규화 파이프라인(jev_loop)은 Python API(FastAPI)로 따로 뜨고, 이 서버는 HTTP로 호출만 한다
 - 흐름: S3 원본 → 원천 적재 → Python 정규화 API → 확신도 구간별 분기(자동 확정 / 검토 카드) → User2 검토 → final 승격 → Neo4j 적재 → User1 관계 검색
