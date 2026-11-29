@@ -174,6 +174,19 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 - 노드 500개를 넘으면 자르고 `notes`에 알림 **[확인 필요]**. 자른 뒤에는 양 끝 노드가 모두 남은 관계만 줌
 - 사람이 안 나오는 답(`count`, `group_count`, `aggregate`)은 `people: []`, `evidence: {"nodes": [], "edges": []}`
 
+### `ready`의 쿼리 `cypher`, `cypher_params` **[요청]**
+
+질문 기록에서 결과를 다시 열 때 쓰려고 Spring이 `search.query_history.cypher`, `cypher_params`(ERD 칸)에 저장함 (#81). 화면에는 안 내려감.
+
+- `cypher`: 이 `ready` 결과를 만든 마지막 Cypher 문자열. 값은 문자열에 박지 말고 파라미터로
+- `cypher_params`: 그 Cypher의 파라미터 객체. 없으면 `{}`
+- 안 주면 Spring은 `''`로 저장하고 다시 열기는 409 (같은 질문으로 새 검색). 이어 물은 `ready`에 안 오면 앞 단계 쿼리도 지움
+
+```json
+{"status": "ready", "session_id": "s-1", "...": "...",
+ "cypher": "MATCH (p:Person)-[:PARTICIPATED]->(:Project {program: $program}) RETURN p", "cypher_params": {"program": "B0012"}}
+```
+
 ### `ask`, `end`
 
 기존과 같음. `ask`는 `session_id`, `questions`(`id`, `text`, `multi`, `options[{label, codes}]`), `end`는 `guide`.
@@ -276,9 +289,19 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 - 사번, 팀, 직무, 등급, 입사일, 입사 구분, 자격증은 에이전트가 안 줌. 나중에 Spring이 RDB에서 붙일 예정이고 지금 화면 응답에는 없음 (7절)
 - 없는 사람이면 404 `NOT_FOUND`
 
+## 8. 저장된 결과 다시 만들기 `POST /search/replay` **[요청]**
+
+사이드바에서 지난 기록을 눌렀을 때. Spring이 기록 주인·숨김을 확인한 뒤 저장해 둔 쿼리를 넘김.
+
+- 요청 `{"questions": ["SOFA 사업 PM", "이 중 AWS"], "cypher": "...", "cypher_params": {...}, "user_id": "..."}`
+  - `questions`: 처음 질문부터 이어 물은 순서. 새 세션이 이어 묻기 맥락(사업, 고객사)을 갖게
+- 응답: 2의 `ready`와 같은 모양에 새 `session_id`. Spring이 이 세션을 같은 기록에 이어 둬서 여기서 이어 물으면 같은 기록에 붙음
+- 결과는 지금 그래프 기준 (처음 봤을 때와 다를 수 있음)
+- 오류는 1의 오류 키 그대로. Cypher가 지금 그래프 구조와 안 맞으면 `UPSTREAM_FAILED` 말고 새 키가 필요한지 **[확인 필요]**
+
 ## 7. Spring이 화면에 내려줄 때
 
 - 키를 camelCase로 (`person_id` → `personId`, `follow_ups` → `followUps`). 안쪽 객체, 배열 안 객체 키까지 바꿈 (#53). 값은 안 바꿈
 - 되묻기 보기의 `codes`는 빼고 `isNone`만 (기존)
 - 인물 요약, 상세에 RDB 인사 정보를 붙임, 사람 노드 `code`(사번)를 Spring이 채움: RDB(`identity.person`)에 사번, 팀, 등급 칸이 아직 없어서 안 함
-- Spring API 경로 (#53에서 만듦, 에이전트 응답을 키만 바꿔서 넘김): `POST /api/v1/search/questions`, `/answers`(기존), `GET /api/v1/graph/nodes/{id}/neighbors`, `POST /api/v1/graph/query`, `GET /api/v1/people/{personId}?sessionId=&businessCode=`. 두 쿼리 다 선택이고 Spring이 내부 API의 `session_id`, `business_code`로 그대로 넘김
+- Spring API 경로 (#53에서 만듦, 에이전트 응답을 키만 바꿔서 넘김): `POST /api/v1/search/questions`, `/answers`(기존), `GET /api/v1/graph/nodes/{id}/neighbors`, `POST /api/v1/graph/query`, `GET /api/v1/people/{personId}?sessionId=&businessCode=`, `GET /api/v1/search/histories/{historyId}/result`(8절, #81). people의 두 쿼리는 선택이고 Spring이 내부 API의 `session_id`, `business_code`로 그대로 넘김

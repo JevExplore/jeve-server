@@ -94,8 +94,9 @@ curl -X POST localhost:8080/api/v1/admin/users \
   - `SEARCH_HISTORY_REDIS_HOST`(+ `_PORT`, `_PASSWORD`, `_DATABASE`)를 주면 로그인·refresh token Redis와 따로 붙어요. 로그인용 Redis는 noeviction이라 검색 키로 메모리가 차면 로그인도 막혀서요. 비우면 같이 써요. dev는 `k8s/search-history-redis.yaml`(48mb, allkeys-lru, 저장 안 함)을 배포할 때 같이 띄워서 따로 써요
 - 결과 인원: find·top_n은 `total`, count는 `rows[0].value`, aggregate는 `rows[0].people`, group_count는 모름(null)
 - `GET /api/v1/search/histories`: 내 기록 `{histories: [{historyId, title, question, pinned, resultCount, askedAt, updatedAt}]}`. 최근 순, 최대 100건
-- `PATCH /api/v1/search/histories/{id}`: `{"title": "..."}`, `{"pinned": true}` 처럼 바꿀 칸만. title `""`이면 처음 질문으로 되돌림. 순서는 안 바뀜
-- `DELETE /api/v1/search/histories/{id}`: 목록에서 숨김
+- `PATCH /api/v1/search/histories/{historyId}`: `{"title": "..."}`, `{"pinned": true}` 처럼 바꿀 칸만. title `""`이면 처음 질문으로 되돌림. 순서는 안 바뀜
+- `DELETE /api/v1/search/histories/{historyId}`: 목록에서 숨김
+- `GET /api/v1/search/histories/{historyId}/result`: 결과 다시 열기. 저장된 쿼리(ERD `cypher`, `cypher_params`)로 에이전트가 다시 만듦. 에이전트가 쿼리를 아직 안 줘서 지금은 늘 409 `SEARCH4091` → 같은 질문으로 새 검색
 - 없거나 남의 기록이면 404 `SEARCH4043`
 
 ## 마스터 데이터 (ADMIN, 읽기만)
