@@ -19,35 +19,45 @@
 - [ ] 처음 접속하는 사람은 서버 담당자에게 `p2-3` 역할 프로필(`~/.aws/config`, `source_profile = p2-3-key`)과 kubeconfig `p2-3` 컨텍스트 설정을 먼저 받음. 이미 있으면 `grep -A3 'profile p2-3' ~/.aws/config`로 `source_profile`이 `p2-3-key`인지 확인
 - [ ] AWS 자격 증명 갱신. 교육장에서 그날 받은 키(액세스 키, 시크릿, 세션 토큰. 매일 바뀜)를 넣음. 값은 터미널에서 직접 입력하고 어디에도 붙여 넣지 않음
   ```bash
-  aws configure --profile p2-3-key          # 액세스 키, 시크릿 입력 (프롬프트)
+  # aws configure는 시크릿 키를 입력하는 대로 화면에 보여서, 입력하는 동안 터미널 에코를 끔
+  (
+    tty_state=$(stty -g) || exit 1
+    trap 'stty "$tty_state"' EXIT
+    stty -echo || exit 1
+    aws configure --profile p2-3-key        # 액세스 키, 시크릿 입력 (입력이 안 보이는 게 정상)
+  )
   # 세션 토큰은 명령 인자로 넘기면 셸 기록에 남아서, ~/.aws/credentials의 [p2-3-key]에 편집기로 aws_session_token = ... 한 줄을 넣음
   AWS_PROFILE=p2-3 aws sts get-caller-identity --query Arn --output text   # p2-3 프로필은 p2-3-key로 역할을 받음
   ```
 - [ ] `kubectl --context p2-3 -n p2-3 get pods`가 되는지 (`~/.kube/config`의 `p2-3` 컨텍스트가 위 프로필을 씀)
 - [ ] 로컬 `docker compose up -d --wait` (이 레포 루트에서)
 
-### 임시 DB 파드 (1절·3절에서 `<pod>`로 씀)
+### 임시 DB 파드 (1절·3절에서 `"$pod"`로 씀)
 
 RDS가 VPC 안에서만 열려서 덤프·적재는 클러스터 안 임시 파드에서 함. 네임스페이스 쿼터 때문에 resources가 꼭 있어야 뜸. 다 쓰면 바로 지움 (남아 있으면 배포가 쿼터에 걸릴 수 있음)
 
+이름은 작업마다 새로 만들어서 같은 셸에서 덤프·적재·지우기에 같은 `"$pod"`를 씀 (고정 이름이면 팀원이 먼저 만든 파드에 붙거나 그걸 지울 수 있음)
+
 ```bash
-kubectl --context p2-3 -n p2-3 run pg-tmp --image=postgres:18 --restart=Never --overrides='{
+pod="pg-tmp-$(openssl rand -hex 4)"
+pod_overrides='{
   "spec": {"containers": [{
-    "name": "pg-tmp", "image": "postgres:18", "command": ["sleep", "3600"],
+    "name": "pg", "image": "postgres:18", "command": ["sleep", "3600"],
     "envFrom": [{"secretRef": {"name": "rds-credentials"}}],
     "env": [{"name": "PGSSLMODE", "value": "require"}],
     "resources": {"requests": {"cpu": "50m", "memory": "64Mi"}, "limits": {"cpu": "200m", "memory": "256Mi"}}
   }]}}'
-# Ready는 DB 접속까지 보장 안 해서 실제로 붙는지 바로 확인
-kubectl --context p2-3 -n p2-3 wait --for=condition=Ready pod/pg-tmp --timeout=120s &&
-kubectl --context p2-3 -n p2-3 exec pg-tmp -- sh -ec \
+# run이 실패하면 거기서 멈춤. Ready는 DB 접속까지 보장 안 해서 실제로 붙는지 바로 확인
+kubectl --context p2-3 -n p2-3 run "$pod" --image=postgres:18 --restart=Never --overrides="$pod_overrides" &&
+kubectl --context p2-3 -n p2-3 wait --for=condition=Ready "pod/$pod" --timeout=120s &&
+kubectl --context p2-3 -n p2-3 exec "$pod" -- sh -ec \
   'psql -X -w -h "${PGHOST:?}" -d "${PGDATABASE:?}" -U "${PGUSER:?}" -c "SELECT 1"'
 ```
 
-- `PGHOST`, `PGDATABASE`가 없다고 멈추면(레포에서 보이는 `rds-credentials` 키는 `SPRING_DATASOURCE_URL`, `PGUSER`, `PGPASSWORD`뿐) 파드를 지우고 위 `env`에 두 값을 넣어 다시 띄움. 값은 `SPRING_DATASOURCE_URL`(`jdbc:postgresql://<호스트>:5432/<DB>`)에서 보고 이 문서엔 안 적음
+- `PGHOST`, `PGDATABASE`가 없다고 멈추면(레포에서 보이는 `rds-credentials` 키는 `SPRING_DATASOURCE_URL`, `PGUSER`, `PGPASSWORD`뿐) 파드를 지우고 `pod_overrides`의 `env`에 두 값을 넣어 다시 띄움. 값은 `SPRING_DATASOURCE_URL`(`jdbc:postgresql://<호스트>:5432/<DB>`)에서 보고 이 문서엔 안 적음
 - 지우기는 그 절 작업이 다 끝난 뒤 따로:
   ```bash
-  kubectl --context p2-3 -n p2-3 delete pod pg-tmp --wait=true
+  kubectl --context p2-3 -n p2-3 delete pod "${pod:?}" --wait=true
   ```
 
 ### 확인용 계정
@@ -93,11 +103,11 @@ kubectl --context p2-3 -n p2-3 exec pg-tmp -- sh -ec \
   - 덤프는 구조 + Flyway 이력만 받음. 계정 비밀번호 해시, 실명, 원천 프로필, 검색 기록을 로컬로 안 가져오려고. V5는 칸·CHECK·인덱스 추가라 구조만으로 확인됨
   - 덤프는 클러스터 안 임시 파드(`postgres:18`, `rds-credentials` 주입, resources 필수)에서 돌리고 (레포에서 보이는 `rds-credentials` 키는 `SPRING_DATASOURCE_URL`, `PGUSER`, `PGPASSWORD`뿐. `PGHOST`, `PGDATABASE`가 Secret에 없으면 임시 파드 `env`에 직접 넣음. 값은 `SPRING_DATASOURCE_URL`에서 보고 이 문서엔 안 적음), 파일은 파드 `/tmp`가 아니라 `kubectl exec ... > 로컬 파일`로 바로 받음 (임시 파드가 지워지면 `/tmp`도 사라짐). 접속 대상이 비어 있으면 기본값으로 엉뚱한 곳에 붙으니 `PGHOST`, `PGDATABASE`를 필수로
     ```bash
-    # <pod>: 0절 임시 DB 파드 (pg-tmp). 스키마 9개 전부 (talent_v2만 뺌. 5개만 받으면 V2가 만든 스키마가 빠져 외래 키 복구가 깨짐)
-    kubectl --context p2-3 -n p2-3 exec <pod> -- sh -ec 'pg_dump --no-password \
+    # "$pod": 0절 임시 DB 파드. 스키마 9개 전부 (talent_v2만 뺌. 5개만 받으면 V2가 만든 스키마가 빠져 외래 키 복구가 깨짐)
+    kubectl --context p2-3 -n p2-3 exec "$pod" -- sh -ec 'pg_dump --no-password \
       --host="${PGHOST:?}" --dbname="${PGDATABASE:?}" --schema-only -Fc \
       -n auth -n search -n identity -n master -n dictionary -n source -n work -n final -n ops' > jeve-v5-schema.dump
-    kubectl --context p2-3 -n p2-3 exec <pod> -- sh -ec 'pg_dump --no-password \
+    kubectl --context p2-3 -n p2-3 exec "$pod" -- sh -ec 'pg_dump --no-password \
       --host="${PGHOST:?}" --dbname="${PGDATABASE:?}" --data-only -Fc -t work.flyway_schema_history' > jeve-v5-history.dump
     # 호스트 pg_restore 버전과 상관없게 compose의 PostgreSQL 18 클라이언트로 읽음
     for dump in jeve-v5-schema.dump jeve-v5-history.dump; do
@@ -110,7 +120,7 @@ kubectl --context p2-3 -n p2-3 exec pg-tmp -- sh -ec \
       FROM pg_stat_user_tables WHERE schemaname = 'search' AND relname = 'query_history';
     ```
     ```bash
-    kubectl --context p2-3 -n p2-3 delete pod <pod> --wait=true
+    kubectl --context p2-3 -n p2-3 delete pod "${pod:?}" --wait=true
     ```
   - 복구: 로컬 docker PostgreSQL에 확인용 DB를 따로 만들어서 (`jeve_v5_check`) 구조 → 이력 순서로. dev 역할이 로컬에 없으니 소유자·권한은 빼고, 첫 오류에서 멈춤
     ```bash
@@ -151,12 +161,20 @@ kubectl --context p2-3 -n p2-3 exec pg-tmp -- sh -ec \
 
 main 머지가 곧 배포. #86, #89, #91, #94는 11/29에 머지·배포 끝남
 - 배포 확인은 "가장 최근 실행"이 아니라 그 머지 커밋으로 시작한 실행으로 봄 (머지 직후엔 최근 실행이 이전 것일 수 있음). 배포 job은 시작할 때 main 최신을 받아서, 실행 요약의 `배포 커밋`이 그 머지를 포함하는지도 봄
+  - `배포 커밋`은 Actions 실행 요약 화면에만 나와서(`gh run view` 기본 출력엔 없음) 웹에서 읽음. 실행이 아직 목록에 없거나 실패하면 거기서 멈춤
   ```bash
-  merge_sha=$(gh pr view <PR번호> --json mergeCommit -q .mergeCommit.oid)
-  run_id=$(gh run list -w deploy -b main -e push --commit "$merge_sha" --json databaseId -q '.[0].databaseId')
-  gh run watch "$run_id" --exit-status
-  # 실행 요약(gh run view "$run_id")의 '배포 커밋 <sha>'를 deployed_sha로
-  git fetch -q && git merge-base --is-ancestor "$merge_sha" "$deployed_sha" && echo deployed
+  (
+    set -e
+    pr=82   # 확인할 PR 번호
+    merge_sha=$(gh pr view "$pr" --json mergeCommit -q '.mergeCommit.oid // empty')
+    run_id=$(gh run list -w deploy -b main -e push --commit "${merge_sha:?머지 커밋 확인}" \
+      --json databaseId -q '.[0].databaseId // empty')
+    gh run watch "${run_id:?실행이 목록에 나타난 뒤 다시}" --exit-status
+    gh run view "$run_id" --web
+    read -r -p '실행 요약의 배포 커밋 SHA: ' deployed_sha
+    git fetch -q origin main
+    git merge-base --is-ancestor "$merge_sha" "${deployed_sha:?}" && echo deployed
+  )
   ```
 
 - [ ] #82 질문 기록 (1절 확인 끝난 뒤). #95(5절)보다 먼저. 머지 방식은 Merge commit. 배포 뒤
@@ -177,7 +195,7 @@ main 머지가 곧 배포. #86, #89, #91, #94는 11/29에 머지·배포 끝남
     | `n_master/domain.json` | `master.domain` | `id` → `domain_id`, `name` |
     | `n_master/client.json` | `master.client` | `id` → `client_id`, `name`, `display_name`, `abbr`, `dart_code`, 도메인 → `domain_id` |
     | `n_master/program.json` | `master.program` | `id` → `program_id`, `name`, 고객사 → `client_id`, `type` |
-    | `n_master/project.json` | `master.project` | `id` → `project_id`, `name`, `client_id`, `domain_id`, `program_id`, 계약 기간 → `contract_start`, `contract_end` |
+    | `n_master/project.json` | `master.project` | `id` → `project_id`, `name`, `client_id`, `domain_id`, `program_id`, 계약 기간 → `contract_start`, `contract_end`. V2 기준 `domain_id`, `contract_start`, `contract_end`는 필수, `program_id`는 비워도 됨 (dev는 V3로 맞춘 뒤라 `\d master.project`로 실제 NULL 허용 확인). 필수값 빠진 행은 적재 전에 확인 |
     | `n_master/tech.json` | `master.tech` | `id` → `tech_id`, `name`, `category` |
     | `n_master/role.json` | `master.role` | `id` → `role_id`, `name`, `role_group`, `full_name`, `ko_name` |
     | `dictionary/{client,tech,role}.json` 항목 | `dictionary.rule` + `rule_version` | 항목(`id`)의 `aliases` 표기 하나마다 규칙 하나. `rule_version`: `revision` 1, `entity_type` = 파일 종류, `alias_key` = 표기(jev `lookup_key`와 같은 정규화를 쓸지 확인), 종류에 맞는 `client_id`/`tech_id`/`role_id` 하나만, `origin` `baseline`, `status` `active` |
@@ -219,7 +237,11 @@ main 머지가 곧 배포. #86, #89, #91, #94는 11/29에 머지·배포 끝남
     END $$;
     COMMIT;
     ```
-  - 로컬 DB에서 돌려 count 확인, 한 번 더 돌려서 빈 표 검사로 멈추는지도 확인
+  - 로컬 DB에서 돌려 count 확인, 한 번 더 돌려서 빈 표 검사로 멈추는지도 확인. 로컬도 dev와 같이 버전 변수를 넘김
+    ```bash
+    docker compose exec -T postgres sh -ec 'exec psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+      -v ON_ERROR_STOP=1 -v dictionary_version="$1" -f -' sh "${dictionary_version:?}" < seed.sql
+    ```
 - [ ] dev가 이미 차 있으면(위 검사로 멈춤) 덮어쓰지 말고 무엇이 들어 있는지부터 확인
 - [ ] dev 적재 전 백업: 임시 파드 `/tmp`에 두면 파드와 같이 사라지니 로컬로 바로 받음. 실행마다 새 폴더에 받아서 다시 해도 앞 백업이 안 지워지게, 본문까지 끝까지 읽어서 확인
   ```bash
@@ -227,7 +249,7 @@ main 머지가 곧 배포. #86, #89, #91, #94는 11/29에 머지·배포 끝남
     umask 077
     backup_dir=$(mktemp -d "$HOME/.jeve-backup.XXXXXXXX") || exit 1
     backup="$backup_dir/master-dictionary-before.dump"
-    kubectl --context p2-3 -n p2-3 exec <pod> -- sh -ec 'exec pg_dump --no-password \
+    kubectl --context p2-3 -n p2-3 exec "$pod" -- sh -ec 'exec pg_dump --no-password \
       --host="${PGHOST:?}" --dbname="${PGDATABASE:?}" -n master -n dictionary --data-only -Fc' > "$backup" &&
       docker compose exec -T postgres pg_restore --file=/dev/null < "$backup" &&
       printf 'backup ok (%s)\n' "$backup"
@@ -236,8 +258,8 @@ main 머지가 곧 배포. #86, #89, #91, #94는 11/29에 머지·배포 끝남
   - 이 파일은 적재가 문제없이 끝난 걸 확인할 때까지 보관, 끝나면 폴더째 지움
 - [ ] dev 적재: 테이블 구조 변경(ALTER, CREATE, DROP) 없이 데이터만. `seed.sql`이 스스로 `BEGIN`으로 시작해서 맨 끝 `COMMIT`으로 끝나게 만들고 `-1`은 안 씀 (`-1`은 입력이 중간에 잘려도 거기까지 커밋함. 직접 쓴 `COMMIT`이 없으면 다 롤백)
   ```bash
-  kubectl --context p2-3 -n p2-3 exec -i <pod> -- sh -ec 'exec psql -X --no-password \
-    -h "${PGHOST:?}" -d "${PGDATABASE:?}" -U "${PGUSER:?}" -v ON_ERROR_STOP=1 -f -' < seed.sql
+  kubectl --context p2-3 -n p2-3 exec -i "$pod" -- sh -ec 'exec psql -X --no-password \
+    -h "${PGHOST:?}" -d "${PGDATABASE:?}" -U "${PGUSER:?}" -v ON_ERROR_STOP=1 -v dictionary_version="$1" -f -' sh "${dictionary_version:?확인한 사전 버전}" < seed.sql
   ```
 - [ ] 커밋 전 검사는 건수만으로는 부족함 (별칭이 엉뚱한 마스터에 붙어도 건수는 맞음). `seed.sql`의 `COMMIT` 앞 검사에 원본과 대조를 넣음: 고객사 코드·표시 이름, 별칭별 대상 코드·revision, `dictionary_version`. 다르면 `RAISE EXCEPTION`
 - [ ] 적재 직전 시각을 기록 (RDS 시점 복구 기준). 커밋 뒤 검증이 실패하면
