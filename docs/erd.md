@@ -1,0 +1,716 @@
+# ERD (RDS PostgreSQL)
+
+2026-11-29 기준. `src/main/resources/db/migration`의 V1~V4(main)와 V5(#82, 머지 대기)를 빈 DB에 차례로 돌린 결과를 그대로 옮김. 테이블 29개, 뷰 2개.
+
+- 구조의 원본은 Flyway SQL이고 이 문서는 읽기용 정리. 둘이 다르면 SQL이 맞음
+- 스키마를 바꾸는 PR은 이 문서도 같이 고침 (아래 "바꿀 때")
+- `talent_v2`는 팀원 실험 스키마라 여기에 없고 마이그레이션도 안 건드림
+
+## 지금 누가 어떤 테이블을 쓰나
+
+| 스키마 | 테이블 | 지금 쓰는 곳 |
+|---|---|---|
+| `auth` | `app_user` | server. 로그인, 계정 관리 (JPA `AppUser`) |
+| `search` | `query_history` | server. 질문 기록 (#82, JDBC `QuestionHistoryRepository`) |
+| `master` | 6개 | server는 읽기만 (마스터 조회, 고객사 필터). 정해진 원본 적재는 `docs/next-tasks.md` 3절 |
+| `dictionary` | `rule_version` | server는 읽기만 (마스터 조회의 별칭 수 `aliasCount`). 적재는 3절 |
+| `identity` | `person` | server는 읽기만 (검토 카드의 `personName`) |
+| `source`, `work`, `final`, `ops` | 나머지 | 지금 읽고 쓰는 서비스 없음 (dev에는 V2 전에 넣은 데이터가 있을 수 있음). 정규화 서버(jeve-jev `Feat/3-fastApiServer`)는 지금 자기 SQLite 파일(`app/db.py`, `JEVE_API_DB`)에 작업·검토·참여·outbox를 저장하고, 마스터·사전은 S3 `n_data` 파일을 읽음 |
+
+- 목표는 정규화 서버도 이 RDS 테이블을 쓰는 것. 마스터·사전은 RDS가 유일한 원본 (README "마스터·별칭 사전 저장 원칙", `docs/next-tasks.md` 3절)
+- 사람을 가리키는 칸 중 `work.review_task.assignee_id`, `answered_by`, `work.decision_log.actor_id`, `final.approval.approved_by`, `master.change_log.requested_by`, `changed_by`는 `auth.app_user.user_id` 값을 넣지만 FK는 없음. 계정을 지우지 않고 `is_active=false`로 막는 이유
+
+## 흐름
+
+```text
+S3 원본 → source.document / source.row (원본 한 줄, 판 번호 source_revision)
+        → work.career (줄마다 정규화 상태) → work.norm_item (갈래·항목별 판정, 후보 master ID)
+        → 확신도 높음: 자동 확정 / 낮음: work.review_task (User2 검토 카드) → work.decision_log
+        → final.approval (승인 스냅샷) → final.participation + participation_segment (확정 참여)
+        → ops.outbox → Neo4j
+사전·마스터·원본이 바뀌면 ops.refresh_job / refresh_target 으로 다시 판정
+```
+
+## 관계도
+
+mermaid라 GitHub에서 그림으로 보임. 이름의 `.`은 `_`로 바꿈. 컬럼은 키만.
+
+### 원천 → 판정 → 확정 → 그래프
+
+```mermaid
+erDiagram
+    source_document ||--o{ source_row : "source_id"
+    identity_person ||--o{ source_row : "person_id"
+    source_row ||--o| work_career : "row_id, source_revision"
+    work_career ||--o{ work_norm_item : "row_id, source_revision"
+    work_career ||--o{ work_review_task : "row_id, source_revision"
+    work_review_task ||--o{ work_review_task_item : "task_id"
+    work_norm_item ||--o{ work_review_task_item : "item_id"
+    work_norm_item ||--o{ work_decision_log : "item_id"
+    work_review_task |o--o{ work_decision_log : "task_id"
+    work_career ||--o{ final_approval : "row_id, source_revision"
+    final_approval ||--o| final_participation_segment : "approval_id, row_id"
+    final_participation ||--|{ final_participation_segment : "participation_id"
+    final_participation_segment ||--o{ final_segment_role : "row_id"
+    final_participation_segment ||--o{ final_segment_tech : "row_id"
+    identity_person ||--o{ final_participation : "person_id"
+    identity_person ||--o{ final_person_tech : "person_id"
+    identity_person ||--o{ ops_outbox : "person_id"
+    ops_refresh_job ||--o{ ops_refresh_target : "job_id"
+    work_career ||--o{ ops_refresh_target : "row_id, expected_source_revision"
+```
+
+### 마스터·사전 참조
+
+```mermaid
+erDiagram
+    master_domain ||--o{ master_client : "domain_id"
+    master_client ||--o{ master_program : "client_id"
+    master_client ||--o{ master_project : "client_id"
+    master_domain ||--o{ master_project : "domain_id"
+    master_program |o--o{ master_project : "program_id"
+    dictionary_rule ||--o{ dictionary_rule_version : "rule_id"
+    master_project |o--o{ dictionary_rule_version : "project_id"
+    master_client |o--o{ dictionary_rule_version : "client_id"
+    master_role |o--o{ dictionary_rule_version : "role_id"
+    master_tech |o--o{ dictionary_rule_version : "tech_id"
+    work_decision_log |o--o{ dictionary_rule_version : "evidence_decision_id"
+    dictionary_rule_version |o--o{ work_norm_item : "applied_rule_id, revision"
+    dictionary_rule_version |o--o{ work_decision_log : "rule_id, rule_revision"
+    master_project |o--o{ work_norm_item : "project_id"
+    master_client |o--o{ work_norm_item : "client_id"
+    master_domain |o--o{ work_norm_item : "domain_id"
+    master_role |o--o{ work_norm_item : "role_id"
+    master_tech |o--o{ work_norm_item : "tech_id"
+    master_project |o--o{ final_participation : "project_id"
+    master_program |o--o{ final_participation : "program_id"
+    master_client ||--o{ final_participation : "client_id"
+    master_domain ||--o{ final_participation : "domain_id"
+    master_role ||--o{ final_segment_role : "role_id"
+    master_tech ||--o{ final_segment_tech : "tech_id"
+    master_tech ||--o{ final_person_tech : "tech_id"
+    work_review_task |o--o{ master_change_log : "task_id"
+    master_change_log |o--o{ ops_refresh_job : "change_id"
+    dictionary_rule |o--o{ ops_refresh_job : "rule_id"
+```
+
+### 로그인·검색
+
+```mermaid
+erDiagram
+    auth_app_user ||--o{ search_query_history : "user_id"
+```
+
+## 테이블
+
+- NULL 허용 칸이 비어 있으면 NOT NULL
+- 키: PK, UQ(단독 또는 묶음 UNIQUE의 일부), FK → 참조 대상. 묶음 UNIQUE·묶음 FK·CASCADE는 표 아래에 따로
+- 인덱스는 생략. 필요하면 아래 "직접 확인"의 `\d`로 봄
+
+### auth
+
+#### `auth.app_user`
+
+로그인 계정. 관리자가 발급 (회원가입 없음). 지우지 않고 is_active=false로 막음
+
+| 컬럼 | 타입 | NULL 허용 | 기본값 | 키 |
+|---|---|---|---|---|
+| `user_id` | uuid |  | `gen_random_uuid()` | PK |
+| `login_id` | varchar(100) |  |  | UQ |
+| `password_hash` | varchar(100) |  |  |  |
+| `display_name` | varchar(100) |  |  |  |
+| `user_role` | varchar(20) |  |  |  |
+| `is_active` | boolean |  | `true` |  |
+| `created_at` | timestamptz |  | `now()` |  |
+| `updated_at` | timestamptz |  | `now()` |  |
+| `refresh_version` | bigint |  | `0` |  |
+
+- CHECK `user_role IN ('USER', 'ADMIN')`
+
+### search
+
+#### `search.query_history`
+
+User1 질문 기록. 꼬리 질문은 followups 배열에, last_step은 단계 번호 겸 낙관적 버전
+
+| 컬럼 | 타입 | NULL 허용 | 기본값 | 키 |
+|---|---|---|---|---|
+| `history_id` | uuid |  | `gen_random_uuid()` | PK |
+| `user_id` | uuid |  |  | FK → auth.app_user(user_id) |
+| `question_text` | text |  |  |  |
+| `cypher` | text |  |  |  |
+| `cypher_params` | jsonb |  | `'{}'` |  |
+| `followups` | jsonb |  | `'[]'` |  |
+| `last_step` | integer |  | `1` |  |
+| `is_hidden` | boolean |  | `false` |  |
+| `created_at` | timestamptz |  | `now()` |  |
+| `updated_at` | timestamptz |  | `now()` |  |
+| `title` | varchar(60) | O |  |  |
+| `is_pinned` | boolean |  | `false` |  |
+| `result_count` | integer | O |  |  |
+
+- CHECK `last_step >= 1`
+- CHECK `(result_count IS NULL) OR (result_count >= 0)`
+
+### identity
+
+#### `identity.person`
+
+인재. person_name은 실명이라 로그·응답 밖으로 안 냄
+
+| 컬럼 | 타입 | NULL 허용 | 기본값 | 키 |
+|---|---|---|---|---|
+| `person_id` | varchar(10) |  |  | PK |
+| `person_name` | varchar(100) |  |  |  |
+| `start_year` | date |  |  |  |
+| `ax_start_year` | date |  |  |  |
+| `revision` | bigint |  | `1` |  |
+| `updated_at` | timestamptz |  | `now()` |  |
+
+### master
+
+#### `master.change_log`
+
+마스터 변경 요청·반영 기록. 검토 카드(task)에서 요청될 수 있음
+
+| 컬럼 | 타입 | NULL 허용 | 기본값 | 키 |
+|---|---|---|---|---|
+| `change_id` | uuid |  | `gen_random_uuid()` | PK |
+| `entity` | varchar(30) |  |  |  |
+| `entity_key` | varchar(10) | O |  |  |
+| `change` | varchar(30) |  |  |  |
+| `status` | varchar(20) |  | `'applied'` |  |
+| `task_id` | uuid | O |  | FK → work.review_task(task_id) |
+| `before_value` | jsonb | O |  |  |
+| `after_value` | jsonb | O |  |  |
+| `reason` | text | O |  |  |
+| `requested_by` | uuid | O |  |  |
+| `changed_by` | uuid | O |  |  |
+| `requested_at` | timestamptz | O |  |  |
+| `changed_at` | timestamptz | O |  |  |
+
+- CHECK `status IN ('requested', 'applied', 'rejected')`
+- CHECK `(status <> 'applied') OR ((entity_key IS NOT NULL) AND (changed_at IS NOT NULL))`
+- CHECK `(status <> 'requested') OR (requested_at IS NOT NULL)`
+
+#### `master.client`
+
+고객사. domain에 속함
+
+| 컬럼 | 타입 | NULL 허용 | 기본값 | 키 |
+|---|---|---|---|---|
+| `client_id` | varchar(10) |  |  | PK |
+| `name` | varchar(200) |  |  |  |
+| `display_name` | varchar(200) |  |  |  |
+| `abbr` | varchar(30) | O |  |  |
+| `dart_code` | varchar(30) | O |  |  |
+| `domain_id` | varchar(10) |  |  | FK → master.domain(domain_id) |
+| `code_note` | text | O |  |  |
+| `created_at` | timestamptz |  | `now()` |  |
+
+#### `master.domain`
+
+산업 분야
+
+| 컬럼 | 타입 | NULL 허용 | 기본값 | 키 |
+|---|---|---|---|---|
+| `domain_id` | varchar(10) |  |  | PK |
+| `name` | varchar(100) |  |  |  |
+| `created_at` | timestamptz |  | `now()` |  |
+
+#### `master.program`
+
+사업 묶음(단계형, 연도별 등). client에 속함
+
+| 컬럼 | 타입 | NULL 허용 | 기본값 | 키 |
+|---|---|---|---|---|
+| `program_id` | varchar(10) |  |  | PK |
+| `name` | varchar(300) |  |  |  |
+| `client_id` | varchar(10) |  |  | FK → master.client(client_id) |
+| `type` | varchar(20) |  |  |  |
+| `created_at` | timestamptz |  | `now()` |  |
+
+- CHECK `type IN ('단계형', '일반', '연도별 운영', '연도별 용역', '대형')`
+
+#### `master.project`
+
+프로젝트. client·domain 필수, program은 선택
+
+| 컬럼 | 타입 | NULL 허용 | 기본값 | 키 |
+|---|---|---|---|---|
+| `project_id` | varchar(10) |  |  | PK |
+| `name` | varchar(300) |  |  |  |
+| `client_id` | varchar(10) |  |  | FK → master.client(client_id) |
+| `domain_id` | varchar(10) |  |  | FK → master.domain(domain_id) |
+| `program_id` | varchar(10) | O |  | FK → master.program(program_id) |
+| `contract_start` | date |  |  |  |
+| `contract_end` | date |  |  |  |
+| `revision` | bigint |  | `1` |  |
+| `created_at` | timestamptz |  | `now()` |  |
+| `updated_at` | timestamptz |  | `now()` |  |
+
+#### `master.role`
+
+역할
+
+| 컬럼 | 타입 | NULL 허용 | 기본값 | 키 |
+|---|---|---|---|---|
+| `role_id` | varchar(10) |  |  | PK |
+| `name` | varchar(50) |  |  |  |
+| `role_group` | varchar(10) |  |  |  |
+| `full_name` | varchar(100) | O |  |  |
+| `ko_name` | varchar(100) | O |  |  |
+| `created_at` | timestamptz |  | `now()` |  |
+
+#### `master.tech`
+
+기술
+
+| 컬럼 | 타입 | NULL 허용 | 기본값 | 키 |
+|---|---|---|---|---|
+| `tech_id` | varchar(10) |  |  | PK |
+| `name` | varchar(100) |  |  |  |
+| `category` | varchar(100) |  |  |  |
+| `created_at` | timestamptz |  | `now()` |  |
+
+### source
+
+#### `source.document`
+
+S3 원본 파일 한 건 (bucket, key, 해시)
+
+| 컬럼 | 타입 | NULL 허용 | 기본값 | 키 |
+|---|---|---|---|---|
+| `source_id` | uuid |  | `gen_random_uuid()` | PK |
+| `bucket` | varchar(100) |  |  | UQ |
+| `object_key` | text |  |  | UQ |
+| `s3_version_id` | text | O |  |  |
+| `content_hash` | varchar(64) |  |  | UQ |
+| `ingested_at` | timestamptz |  | `now()` |  |
+
+- `UNIQUE (bucket, object_key, content_hash)`
+
+#### `source.row`
+
+원본 파일의 경력 한 줄. (row_id, source_revision)으로 원본이 바뀔 때마다 새 판. `row`가 예약어라 SQL에서는 `source."row"`로 씀
+
+| 컬럼 | 타입 | NULL 허용 | 기본값 | 키 |
+|---|---|---|---|---|
+| `row_id` | varchar(20) |  |  | PK |
+| `source_revision` | bigint |  |  | PK |
+| `source_id` | uuid |  |  | FK → source.document(source_id) |
+| `person_id` | varchar(10) |  |  | FK → identity.person(person_id) |
+| `source_locator` | text | O |  |  |
+| `raw_json` | jsonb |  |  |  |
+| `raw_hash` | varchar(64) |  |  |  |
+| `created_at` | timestamptz |  | `now()` |  |
+
+### dictionary
+
+#### `dictionary.catalog`
+
+사전 전체 상태 한 행(catalog_id=1). 사전 버전, 확신도 기준값, 리비전
+
+| 컬럼 | 타입 | NULL 허용 | 기본값 | 키 |
+|---|---|---|---|---|
+| `catalog_id` | integer |  |  | PK |
+| `revision` | bigint |  |  |  |
+| `schema_version` | integer |  | `3` |  |
+| `dictionary_version` | varchar(20) |  | `'0.4.0'` |  |
+| `baseline_cutoff` | date |  | `'2022-12-31'` |  |
+| `auto_confirm_threshold` | numeric(3,2) |  | `0.85` |  |
+| `auto_register_threshold` | numeric(3,2) |  | `0.95` |  |
+| `updated_at` | timestamptz |  | `now()` |  |
+
+#### `dictionary.rule`
+
+별칭 규칙의 ID만 (내용은 rule_version)
+
+| 컬럼 | 타입 | NULL 허용 | 기본값 | 키 |
+|---|---|---|---|---|
+| `rule_id` | uuid |  | `gen_random_uuid()` | PK |
+| `created_at` | timestamptz |  | `now()` |  |
+
+#### `dictionary.rule_version`
+
+별칭 규칙의 판별 내용. alias_key → master ID 하나. status active/blocked/inactive
+
+| 컬럼 | 타입 | NULL 허용 | 기본값 | 키 |
+|---|---|---|---|---|
+| `rule_id` | uuid |  |  | PK FK → dictionary.rule(rule_id) |
+| `revision` | bigint |  |  | PK |
+| `entity_type` | varchar(20) |  |  |  |
+| `alias_key` | text |  |  |  |
+| `scope_key` | text | O |  |  |
+| `conditions` | jsonb | O | `'{}'` |  |
+| `project_id` | varchar(10) | O |  | FK → master.project(project_id) |
+| `client_id` | varchar(10) | O |  | FK → master.client(client_id) |
+| `role_id` | varchar(10) | O |  | FK → master.role(role_id) |
+| `tech_id` | varchar(10) | O |  | FK → master.tech(tech_id) |
+| `origin` | varchar(20) |  |  |  |
+| `evidence_decision_id` | uuid | O |  | FK → work.decision_log(decision_id) |
+| `status` | varchar(20) |  | `'active'` |  |
+| `block_reason` | varchar(30) | O |  |  |
+| `created_at` | timestamptz |  | `now()` |  |
+
+- CHECK `(block_reason IS NULL) OR (block_reason IN ('AMBIGUOUS', 'CONFLICT'))`
+- CHECK `(status = 'blocked') = (block_reason IS NOT NULL)`
+- CHECK `entity_type IN ('client', 'tech', 'role', 'project')`
+- CHECK `origin IN ('baseline', 'user2', 'jev')`
+- CHECK `status IN ('active', 'blocked', 'inactive')`
+
+### work
+
+#### `work.career`
+
+경력 한 줄의 정규화 상태 (기간, 입사 전 여부, 검토 상태)
+
+| 컬럼 | 타입 | NULL 허용 | 기본값 | 키 |
+|---|---|---|---|---|
+| `row_id` | varchar(20) |  |  | PK FK → source.row(row_id,source_revision) |
+| `source_revision` | bigint |  |  | PK FK → source.row(row_id,source_revision) |
+| `pre_hire` | boolean | O |  |  |
+| `performed_project_name` | text | O |  |  |
+| `period_start` | date | O |  |  |
+| `period_end` | date | O |  |  |
+| `duration_months` | integer | O |  |  |
+| `period_end_type` | varchar(20) | O |  |  |
+| `load_phase` | varchar(20) | O |  |  |
+| `review_status` | varchar(20) |  | `'pending'` |  |
+| `pending_branches` | text[] | O | `'{}'[]` |  |
+| `revision` | bigint |  | `1` |  |
+| `evaluated_catalog_revision` | bigint | O |  |  |
+| `updated_at` | timestamptz |  | `now()` |  |
+
+- CHECK `((period_start IS NOT NULL) AND (period_end IS NOT NULL)) OR (duration_months IS NOT NULL)`
+- CHECK `duration_months > 0`
+- CHECK `period_end_type IN ('recorded', 'planned')`
+- CHECK `review_status IN ('auto', 'pending', 'approved', 'held')`
+- CHECK `load_phase IN ('baseline', 'incremental')`
+- FK `FOREIGN KEY (row_id, source_revision) REFERENCES source."row"(row_id, source_revision)`
+
+#### `work.decision_log`
+
+판정 기록 (사전 / Jev / User2). 누가 무엇을 왜 바꿨는지
+
+| 컬럼 | 타입 | NULL 허용 | 기본값 | 키 |
+|---|---|---|---|---|
+| `decision_id` | uuid |  | `gen_random_uuid()` | PK |
+| `item_id` | uuid |  |  | FK → work.norm_item(item_id) |
+| `item_revision` | bigint |  |  |  |
+| `method` | varchar(10) |  |  |  |
+| `task_id` | uuid | O |  | FK → work.review_task(task_id) |
+| `actor_id` | uuid | O |  |  |
+| `before_value` | jsonb | O |  |  |
+| `after_value` | jsonb | O |  |  |
+| `input_fingerprint` | varchar(64) | O |  |  |
+| `rule_id` | uuid | O |  | FK → dictionary.rule_version(rule_id,revision) |
+| `rule_revision` | bigint | O |  | FK → dictionary.rule_version(rule_id,revision) |
+| `catalog_revision` | bigint | O |  |  |
+| `model_info` | jsonb | O |  |  |
+| `reason` | text | O |  |  |
+| `created_at` | timestamptz |  | `now()` |  |
+
+- CHECK `method IN ('dict', 'jev', 'user2')`
+- FK `FOREIGN KEY (rule_id, rule_revision) REFERENCES dictionary.rule_version(rule_id, revision)`
+
+#### `work.norm_item`
+
+경력 한 줄을 갈래(branch)·항목별로 쪼갠 판정 단위. 후보 master ID와 확신도
+
+| 컬럼 | 타입 | NULL 허용 | 기본값 | 키 |
+|---|---|---|---|---|
+| `item_id` | uuid |  | `gen_random_uuid()` | PK |
+| `row_id` | varchar(20) |  |  | FK → work.career(row_id,source_revision) |
+| `source_revision` | bigint |  |  | FK → work.career(row_id,source_revision) |
+| `source_locator` | text | O |  |  |
+| `branch` | varchar(20) |  |  |  |
+| `field_name` | varchar(20) |  |  |  |
+| `display_order` | integer |  | `0` |  |
+| `raw_value` | text |  | `''` |  |
+| `alias_key` | text | O |  |  |
+| `status` | varchar(20) |  | `'pending'` |  |
+| `reason_code` | varchar(30) | O |  |  |
+| `project_id` | varchar(10) | O |  | FK → master.project(project_id) |
+| `client_id` | varchar(10) | O |  | FK → master.client(client_id) |
+| `domain_id` | varchar(10) | O |  | FK → master.domain(domain_id) |
+| `role_id` | varchar(10) | O |  | FK → master.role(role_id) |
+| `tech_id` | varchar(10) | O |  | FK → master.tech(tech_id) |
+| `proposed_by` | varchar(10) | O |  |  |
+| `confidence` | numeric(5,4) | O |  |  |
+| `applied_rule_id` | uuid | O |  | FK → dictionary.rule_version(rule_id,revision) |
+| `applied_rule_revision` | bigint | O |  | FK → dictionary.rule_version(rule_id,revision) |
+| `evaluated_catalog_revision` | bigint | O |  |  |
+| `input_fingerprint` | varchar(64) | O |  |  |
+| `revision` | bigint |  | `1` |  |
+| `updated_at` | timestamptz |  | `now()` |  |
+
+- CHECK `(reason_code IS NULL) OR (reason_code IN ('LOW_PROB', 'UNSURE', 'NOT_LISTED', 'END_LOW', 'LIMIT', 'NEW_CLIENT', 'NO_CANDIDATE', 'CLIENT_BLANK', 'DURATION_ONLY', 'PERIOD_FORMAT', 'HIRE_DATE_UNKNOWN'))`
+- CHECK `branch IN ('client_project', 'tech', 'role', 'period')`
+- CHECK `field_name IN ('client', 'project', 'tech', 'role', 'period')`
+- CHECK `proposed_by IN ('dict', 'jev', 'user2')`
+- CHECK `status IN ('auto', 'pending', 'approved', 'rejected')`
+- FK `FOREIGN KEY (applied_rule_id, applied_rule_revision) REFERENCES dictionary.rule_version(rule_id, revision)`
+- FK `FOREIGN KEY (row_id, source_revision) REFERENCES work.career(row_id, source_revision)`
+
+#### `work.review_task`
+
+User2 검토 카드. 경력 한 줄 × 갈래 하나
+
+| 컬럼 | 타입 | NULL 허용 | 기본값 | 키 |
+|---|---|---|---|---|
+| `task_id` | uuid |  | `gen_random_uuid()` | PK |
+| `row_id` | varchar(20) |  |  | UQ FK → work.career(row_id,source_revision) |
+| `source_revision` | bigint |  |  | UQ FK → work.career(row_id,source_revision) |
+| `branch` | varchar(20) |  |  | UQ |
+| `status` | varchar(20) |  |  |  |
+| `reason_codes` | text[] |  |  |  |
+| `candidates` | jsonb |  | `'[]'` |  |
+| `context` | jsonb | O |  |  |
+| `assignee_id` | uuid | O |  |  |
+| `answer_action` | varchar(20) | O |  |  |
+| `answer_value` | jsonb | O |  |  |
+| `answer_comment` | text | O |  |  |
+| `register_alias` | boolean |  | `false` |  |
+| `answered_by` | uuid | O |  |  |
+| `answered_at` | timestamptz | O |  |  |
+| `opened_career_revision` | bigint |  |  | UQ |
+| `revision` | bigint |  | `1` |  |
+| `lease_expires_at` | timestamptz | O |  |  |
+| `created_at` | timestamptz |  | `now()` |  |
+| `resolved_at` | timestamptz | O |  |  |
+
+- CHECK `(status = 'open') OR (answer_action IS NOT NULL)`
+- CHECK `(status = 'held') = (NOT (answer_action IS DISTINCT FROM 'hold'))`
+- CHECK `answer_action IN ('approve', 'change', 'hold', 'reject', 'request_master')`
+- CHECK `branch IN ('client_project', 'tech', 'role', 'period')`
+- CHECK `status IN ('open', 'answered', 'held')`
+- FK `FOREIGN KEY (row_id, source_revision) REFERENCES work.career(row_id, source_revision)`
+- `UNIQUE (row_id, source_revision, branch, opened_career_revision)`
+
+#### `work.review_task_item`
+
+카드에 묶인 norm_item
+
+| 컬럼 | 타입 | NULL 허용 | 기본값 | 키 |
+|---|---|---|---|---|
+| `task_id` | uuid |  |  | PK FK → work.review_task(task_id) |
+| `item_id` | uuid |  |  | PK FK → work.norm_item(item_id) |
+
+### final
+
+#### `final.approval`
+
+경력 한 줄의 승인 스냅샷
+
+| 컬럼 | 타입 | NULL 허용 | 기본값 | 키 |
+|---|---|---|---|---|
+| `approval_id` | uuid |  | `gen_random_uuid()` | UQ PK |
+| `row_id` | varchar(20) |  |  | UQ FK → work.career(row_id,source_revision) |
+| `source_revision` | bigint |  |  | FK → work.career(row_id,source_revision) |
+| `approved_by` | uuid | O |  |  |
+| `career_revision` | bigint |  |  |  |
+| `catalog_revision` | bigint | O |  |  |
+| `approved_snapshot` | jsonb |  |  |  |
+| `snapshot_hash` | varchar(64) |  |  |  |
+| `approved_at` | timestamptz |  | `now()` |  |
+
+- FK `FOREIGN KEY (row_id, source_revision) REFERENCES work.career(row_id, source_revision)`
+- `UNIQUE (approval_id, row_id)`
+
+#### `final.participation`
+
+확정된 참여 (사람 × 프로젝트). Neo4j로 나가는 단위
+
+| 컬럼 | 타입 | NULL 허용 | 기본값 | 키 |
+|---|---|---|---|---|
+| `participation_id` | varchar(20) |  |  | PK |
+| `person_id` | varchar(10) |  |  | FK → identity.person(person_id) |
+| `pre_hire` | boolean |  | `false` |  |
+| `project_id` | varchar(10) | O |  | FK → master.project(project_id) |
+| `program_id` | varchar(10) | O |  | FK → master.program(program_id) |
+| `client_id` | varchar(10) |  |  | FK → master.client(client_id) |
+| `domain_id` | varchar(10) |  |  | FK → master.domain(domain_id) |
+| `period_start` | date | O |  |  |
+| `period_end` | date | O |  |  |
+| `duration_months` | integer | O |  |  |
+| `period_end_type` | varchar(20) |  |  |  |
+| `publish_revision` | bigint |  | `1` |  |
+| `published_at` | timestamptz | O |  |  |
+
+- CHECK `pre_hire OR (project_id IS NOT NULL)`
+- CHECK `((period_start IS NOT NULL) AND (period_end IS NOT NULL)) OR (duration_months IS NOT NULL)`
+- CHECK `duration_months > 0`
+- CHECK `period_end_type IN ('recorded', 'planned')`
+
+#### `final.participation_segment`
+
+참여를 이루는 경력 줄(세그먼트)
+
+| 컬럼 | 타입 | NULL 허용 | 기본값 | 키 |
+|---|---|---|---|---|
+| `row_id` | varchar(20) |  |  | PK FK → final.approval(approval_id,row_id) |
+| `approval_id` | uuid |  |  | UQ FK → final.approval(approval_id,row_id) |
+| `participation_id` | varchar(20) |  |  | UQ FK → final.participation(participation_id) |
+| `segment_no` | integer |  |  | UQ |
+| `performed_project_name` | text | O |  |  |
+| `period_start` | date | O |  |  |
+| `period_end` | date | O |  |  |
+| `duration_months` | integer | O |  |  |
+| `period_end_type` | varchar(20) |  |  |  |
+
+- CHECK `period_end_type IN ('recorded', 'planned')`
+- CHECK `segment_no >= 1`
+- FK `FOREIGN KEY (approval_id, row_id) REFERENCES final.approval(approval_id, row_id)`
+- FK `FOREIGN KEY (participation_id) REFERENCES final.participation(participation_id) ON UPDATE CASCADE ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED`
+- `UNIQUE (participation_id, segment_no) DEFERRABLE INITIALLY DEFERRED`
+
+#### `final.person_tech`
+
+사람의 기술 숙련도 (상/중/하)
+
+| 컬럼 | 타입 | NULL 허용 | 기본값 | 키 |
+|---|---|---|---|---|
+| `person_id` | varchar(10) |  |  | PK FK → identity.person(person_id) |
+| `tech_id` | varchar(10) |  |  | PK FK → master.tech(tech_id) |
+| `proficiency` | varchar(2) |  |  |  |
+| `project_count` | integer |  | `0` |  |
+| `declared` | boolean |  | `false` |  |
+| `publish_revision` | bigint |  | `1` |  |
+
+- CHECK `proficiency IN ('상', '중', '하')`
+
+#### `final.segment_role`
+
+세그먼트의 역할
+
+| 컬럼 | 타입 | NULL 허용 | 기본값 | 키 |
+|---|---|---|---|---|
+| `row_id` | varchar(20) |  |  | PK FK → final.participation_segment(row_id) |
+| `role_id` | varchar(10) |  |  | PK FK → master.role(role_id) |
+
+- FK `FOREIGN KEY (row_id) REFERENCES final.participation_segment(row_id) ON DELETE CASCADE`
+
+#### `final.segment_tech`
+
+세그먼트의 기술
+
+| 컬럼 | 타입 | NULL 허용 | 기본값 | 키 |
+|---|---|---|---|---|
+| `row_id` | varchar(20) |  |  | PK FK → final.participation_segment(row_id) |
+| `tech_id` | varchar(10) |  |  | PK FK → master.tech(tech_id) |
+
+- FK `FOREIGN KEY (row_id) REFERENCES final.participation_segment(row_id) ON DELETE CASCADE`
+
+### ops
+
+#### `ops.outbox`
+
+Neo4j 반영 이벤트 큐 (participation, person_tech)
+
+| 컬럼 | 타입 | NULL 허용 | 기본값 | 키 |
+|---|---|---|---|---|
+| `event_id` | uuid |  | `gen_random_uuid()` | PK |
+| `aggregate` | varchar(20) |  |  | UQ |
+| `aggregate_id` | varchar(20) |  |  | UQ |
+| `person_id` | varchar(10) |  |  | FK → identity.person(person_id) |
+| `publish_revision` | bigint |  |  | UQ |
+| `event_type` | varchar(10) |  |  | UQ |
+| `payload_schema_version` | integer |  | `1` |  |
+| `payload` | jsonb |  |  |  |
+| `payload_hash` | varchar(64) |  |  |  |
+| `status` | varchar(20) |  | `'pending'` |  |
+| `attempt_count` | integer |  | `0` |  |
+| `next_retry_at` | timestamptz | O |  |  |
+| `locked_by` | varchar(100) | O |  |  |
+| `lease_token` | uuid | O |  |  |
+| `lease_expires_at` | timestamptz | O |  |  |
+| `last_error` | text | O |  |  |
+| `created_at` | timestamptz |  | `now()` |  |
+| `sent_at` | timestamptz | O |  |  |
+
+- CHECK `aggregate IN ('participation', 'person_tech')`
+- CHECK `event_type IN ('UPSERT', 'DELETE')`
+- CHECK `status IN ('pending', 'sending', 'sent', 'failed')`
+- `UNIQUE (aggregate, aggregate_id, publish_revision, event_type)`
+
+#### `ops.refresh_job`
+
+사전·마스터·원본이 바뀌었을 때 재판정 작업
+
+| 컬럼 | 타입 | NULL 허용 | 기본값 | 키 |
+|---|---|---|---|---|
+| `job_id` | uuid |  | `gen_random_uuid()` | PK |
+| `trigger_type` | varchar(30) |  |  |  |
+| `rule_id` | uuid | O |  | FK → dictionary.rule(rule_id) |
+| `change_id` | uuid | O |  | FK → master.change_log(change_id) |
+| `status` | varchar(20) |  |  |  |
+| `attempt_count` | integer |  | `0` |  |
+| `lease_expires_at` | timestamptz | O |  |  |
+| `created_at` | timestamptz |  | `now()` |  |
+
+- CHECK `trigger_type IN ('RULE_CHANGE', 'MASTER_CHANGE', 'SOURCE_CHANGE')`
+
+#### `ops.refresh_target`
+
+재판정 작업 대상 경력 줄
+
+| 컬럼 | 타입 | NULL 허용 | 기본값 | 키 |
+|---|---|---|---|---|
+| `job_id` | uuid |  |  | PK FK → ops.refresh_job(job_id) |
+| `row_id` | varchar(20) |  |  | PK FK → work.career(row_id,source_revision) |
+| `expected_source_revision` | bigint |  |  | FK → work.career(row_id,source_revision) |
+| `expected_career_revision` | bigint | O |  |  |
+| `expected_catalog_revision` | bigint | O |  |  |
+| `status` | varchar(20) |  |  |  |
+
+- FK `FOREIGN KEY (row_id, expected_source_revision) REFERENCES work.career(row_id, source_revision)`
+### 뷰
+
+- `final.participation_role`: 참여별 역할 (`participation_segment` + `segment_role`, DISTINCT `participation_id, role_id`)
+- `final.participation_tech`: 참여별 기술 (`participation_segment` + `segment_tech`, DISTINCT `participation_id, tech_id`)
+
+## 변경 이력
+
+| 버전 | 이슈 | 내용 |
+|---|---|---|
+| V1 | #1 | `identity.app_user` 로그인 계정 |
+| V2 | #21 | 최신 ERD로 맞춤. 29개 테이블 + 뷰 2개. 빈 DB면 전부 만들고, dev RDS(Flyway 전에 손으로 만든 스키마)는 데이터 그대로 두고 칸만 맞춤 |
+| V3 | #28 | dev와 빈 DB 모양을 같게 맞춤 (아래 "dev와 원본 ERD 차이") |
+| V4 | #47 | `auth.app_user.refresh_version` (막기·비밀번호 초기화 때 +1, 토큰 끊기용) |
+| V5 | #81 (PR #82, 머지 대기) | `search.query_history`에 `title`, `is_pinned`, `result_count` + 목록용 인덱스 |
+
+V2에서 바뀐 것 (dev에 이미 있던 스키마 기준)
+- 로그인 계정을 `identity.app_user` → `auth.app_user`로 옮김. 롤링 배포 동안 예전 파드가 쓰게 `identity.app_user` 호환 뷰를 뒀다가 V3에서 지움 (V3 이후로는 V2 이전 이미지로 롤백 못 함)
+- `master.project.contract_start_date`, `contract_end_date` → `contract_start`, `contract_end`. `revision`, `created_at`, `updated_at` 추가
+- `master.client`에 `abbr`, `domain_id`, `code_note` 추가
+- `dictionary.catalog`에 `schema_version`, `dictionary_version`(기본 `'0.4.0'`), `baseline_cutoff`, 확신도 기준값 2개 추가
+- `dictionary.rule`은 ID만 남기고 내용(`entity_type`, `alias_key`, `scope_key`)은 `rule_version`으로. `rule_version`에 `status`, `block_reason` 추가, `domain_id`, `created_by` 삭제
+- `work.career`에 `load_phase` 추가 (기존 행은 2022-12-31 기준으로 `baseline`/`incremental` 채움)
+- `work.decision_log`에 `task_id` 추가
+- 구버전 `work.review_task`(`item_id` 칸이 있던 것), `ops.refresh_job`/`refresh_target`(`requested_catalog_revision`이 있던 것)은 비어 있을 때만 지우고 새로 만듦. 행이 있으면 마이그레이션이 멈춤
+
+dev와 원본 ERD 차이 (V3에서 맞춘 것)
+- 원본 ERD에만 있던 NOT NULL, CHECK, 기본값을 dev에도 넣음 (`master.project`의 `domain_id`, `contract_start`, `contract_end` NOT NULL 등)
+- dev에만 있던 `master.*.created_at`, 기본값, UNIQUE, CASCADE FK, 조회 인덱스를 빈 DB에도 넣음
+- FK 이름을 PostgreSQL 기본 규칙(`<테이블>_<컬럼>_fkey`)으로 통일
+- `final.participation_segment`의 참여 FK·`(participation_id, segment_no)` UNIQUE는 DEFERRABLE (한 트랜잭션에서 세그먼트 번호를 다시 매기려고), 승인 FK는 `(approval_id, row_id)` 묶음
+- 2026-11-26 dev 덤프 복구본에서 위반 0건 확인하고 넣음
+
+## 직접 확인
+
+로컬은 서버를 한 번 띄우면 Flyway가 다 만들어 둠 (`docs/next-tasks.md` 0절 로컬 준비). 이 레포 루트에서
+
+```bash
+# 테이블 하나의 칸, 제약, 인덱스
+docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\d+ master.project"'
+# 어느 마이그레이션까지 돌았는지
+docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT version, description, success FROM work.flyway_schema_history ORDER BY installed_rank"'
+```
+
+## 바꿀 때
+
+- 테이블·칸·제약 변경은 팀에 먼저 물어보고 정함 (`CLAUDE.md` "먼저 물어볼 것")
+- 새 `V{n}__설명.sql`로만. 이미 머지된 V 파일은 고치지 않음. dev RDS도 손으로 안 바꿈 (Flyway 기록과 어긋나서 다음 배포가 막힘)
+- dev는 Flyway 전에 만들어진 스키마라 빈 DB와 다를 수 있음. PR 전에 dev 덤프 복구본에서 `dev` 프로필로 기동 확인 (`docs/next-tasks.md` 1절이 그 절차)
+- 같은 PR에서 이 문서의 해당 테이블, 관계도, 변경 이력을 고침
