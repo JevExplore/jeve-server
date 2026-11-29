@@ -43,19 +43,27 @@
   )
   ```
 - [ ] dev 덤프 복구본에서 V5 확인
-  - 덤프: 클러스터 안 임시 파드(`postgres:18`, `rds-credentials` 주입, resources 필수)에서. Flyway `schemas` 다섯 개만 받으면 V2가 만든 스키마가 빠져서 외래 키 복구가 깨지니 9개 전부 (`talent_v2`만 뺌)
+  - 덤프는 구조 + Flyway 이력만 받음. 계정 비밀번호 해시, 실명, 원천 프로필, 검색 기록을 로컬로 안 가져오려고. V5는 칸·CHECK·인덱스 추가라 구조만으로 확인됨
+  - 덤프는 클러스터 안 임시 파드(`postgres:18`, `rds-credentials` 주입, resources 필수)에서 돌리고, 파일은 파드 `/tmp`가 아니라 `kubectl exec ... > 로컬 파일`로 바로 받음 (임시 파드가 지워지면 `/tmp`도 사라짐). 접속 대상이 비어 있으면 기본값으로 엉뚱한 곳에 붙으니 `PGHOST`, `PGDATABASE`를 필수로
     ```bash
-    pg_dump -Fc -n auth -n search -n identity -n master -n dictionary \
-      -n source -n work -n final -n ops -f /tmp/jeve-v5.dump
+    # <pod>: 띄운 임시 파드 이름. 스키마 9개 전부 (talent_v2만 뺌. 5개만 받으면 V2가 만든 스키마가 빠져 외래 키 복구가 깨짐)
+    kubectl --context p2-3 -n p2-3 exec <pod> -- sh -ec 'pg_dump --no-password \
+      --host="${PGHOST:?}" --dbname="${PGDATABASE:?}" --schema-only -Fc \
+      -n auth -n search -n identity -n master -n dictionary -n source -n work -n final -n ops' > jeve-v5-schema.dump
+    kubectl --context p2-3 -n p2-3 exec <pod> -- sh -ec 'pg_dump --no-password \
+      --host="${PGHOST:?}" --dbname="${PGDATABASE:?}" --data-only -Fc -t work.flyway_schema_history' > jeve-v5-history.dump
+    pg_restore --file=/dev/null jeve-v5-schema.dump && pg_restore --file=/dev/null jeve-v5-history.dump && echo dump ok
     ```
-  - 복구: 로컬 docker PostgreSQL에 확인용 DB를 따로 만들어서 (`jeve_v5_check`)
-  - 기동: **반드시 로컬 DB를 가리키게** `DB_*`를 로컬 값으로 덮어쓰고 실행. `dev` 프로필은 `DB_URL`을 환경에서 받아서, 덤프 때 쓴 RDS 값이 셸에 남아 있으면 머지 전에 실제 dev RDS에 V5가 돎
+  - 복구: 로컬 docker PostgreSQL에 확인용 DB를 따로 만들어서 (`jeve_v5_check`) 구조 → 이력 순서로
+  - 기동: **명령행 인자로 로컬 DB를 고정**. 환경변수로만 덮으면 셸에 남은 배포용 `SPRING_DATASOURCE_URL`(rds-credentials 키)이 `DB_URL`보다 먼저 쓰여서 머지 전에 실제 dev RDS에 V5가 돌 수 있음. 명령행 인자가 제일 우선
     ```bash
-    env | grep -E '^(DB_|SPRING_DATASOURCE)' | cut -d= -f1   # 값은 안 보고 이름만. RDS 값이 있으면 새 터미널에서
-    # #82 브랜치 체크아웃에서. DB_USERNAME, DB_PASSWORD는 로컬 docker 값 (.env)
-    DB_URL=jdbc:postgresql://127.0.0.1:5432/jeve_v5_check SPRING_PROFILES_ACTIVE=dev ./gradlew bootRun
+    # #82 브랜치 체크아웃에서. DB 계정은 로컬 docker 값(.env). REDIS_PASSWORD=는 비밀번호 없는 로컬 Redis용
+    check_url=jdbc:postgresql://127.0.0.1:5432/jeve_v5_check
+    REDIS_PASSWORD= ./gradlew bootRun --args="--spring.profiles.active=dev \
+      --spring.datasource.url=$check_url --spring.flyway.url=$check_url \
+      --server.address=127.0.0.1"
     ```
-  - 확인: 마이그레이션 → Hibernate validate → `curl localhost:8080/actuator/health` UP. 결과를 #87에 남기고 닫기
+  - 확인: 마이그레이션 → Hibernate validate → `curl localhost:8080/actuator/health` UP. 다 보면 로컬 덤프 파일 지우고 결과를 #87에 남기고 닫기
 
 ## 2. 머지 (하나 머지하고 배포 끝난 걸 본 뒤 다음)
 
@@ -71,11 +79,17 @@ main 머지가 곧 배포.
 원칙은 README '마스터·별칭 사전 저장 원칙' (#90). RDS가 유일한 원본이고 처음 한 번만 JSON에서 넣음.
 
 - [ ] 로컬에서 먼저: `n_data`의 마스터 JSON, 시작 사전 0.4.0을 `master.*`, `dictionary.rule`·`rule_version`(origin `baseline`), `dictionary.catalog`에 넣는 SQL을 만들고 로컬 DB에서 count 확인
-- [ ] dev 적재 전 백업: 화면에 출력하지 말고 파일로, 읽히는지까지 확인 (클러스터 임시 파드에서)
+- [ ] dev 적재 전 백업: 임시 파드 `/tmp`에 두면 파드와 같이 사라지니 로컬 파일로 바로 받고, 목차만 말고 본문까지 끝까지 읽어서 확인
   ```bash
-  pg_dump -n master -n dictionary --data-only -Fc -f /tmp/jeve-master-dictionary-before.dump &&
-    pg_restore --list /tmp/jeve-master-dictionary-before.dump >/dev/null && echo backup ok
+  (
+    umask 077
+    kubectl --context p2-3 -n p2-3 exec <pod> -- sh -ec 'pg_dump --no-password \
+      --host="${PGHOST:?}" --dbname="${PGDATABASE:?}" -n master -n dictionary --data-only -Fc' \
+      > master-dictionary-before.dump &&
+      pg_restore --file=/dev/null master-dictionary-before.dump && echo backup ok
+  )
   ```
+  - 이 파일은 적재가 문제없이 끝난 걸 확인할 때까지 보관, 끝나면 지움
 - [ ] dev 적재: 같은 SQL을 `-v ON_ERROR_STOP=1 -1`로. 테이블 구조 변경(ALTER, CREATE, DROP) 없이 데이터만
 - [ ] count를 로컬 결과와 비교
 - [ ] `GET /api/v1/admin/masters`에서 종류별 개수, `aliasCount`가 나오는지
