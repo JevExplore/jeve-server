@@ -326,7 +326,7 @@ main 머지가 곧 배포. #86, #89, #91, #94는 11/29에 머지·배포 끝남
 
 ## 4. 별칭 사전 API
 
-- [ ] 3절 적재 뒤 시작 사전이 `rule_version`에 들어갔는지 확인하고 `GET /api/v1/admin/dictionary` 만들기 (이슈부터)
+- [ ] `GET /api/v1/admin/dictionary` 조회는 #106에서 만듦 (로컬 테스트 데이터로 확인). 3절 적재 뒤 dev에서 시작 사전이 `rule_version`에 들어갔는지, 이 API로 종류별 개수가 맞는지 확인
   - 참고할 기존 코드: 마스터 조회 `domain/master` (`MasterQueryRepository`의 별칭 수 쿼리가 같은 "규칙별 최신 revision" 방식)
   - 쿼리: `type`(client | tech | role, 없으면 전체), `query`(표기·코드·이름 포함), `page`, `size` — 마스터 조회와 같은 규칙
   - 응답: 다른 API처럼 `ApiResponse`로 감싸고 `result`에 `{version, entries: [{type, code, name, category, aliases: [..]}], total, counts, page, size}`. `version`은 `dictionary.catalog.dictionary_version`, `name`·`category`는 마스터에서

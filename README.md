@@ -96,6 +96,13 @@ curl -X POST localhost:8080/api/v1/admin/users \
 - aliasCount: 고객사·기술·역할만, 현재 활성 별칭 수 (`dictionary.rule_version` 최신 revision 기준)
 - 추가·수정 API는 아직 없음
 
+## 별칭 사전 (ADMIN, 지금은 읽기만, #106)
+
+- `GET /api/v1/admin/dictionary?type=&query=&page=0&size=50`: `{version, entries: [{type, code, name, category, aliases}], total, counts, page, size}`
+- type: `client`, `tech`, `role` (없으면 전체). 정렬은 이 순서 → 코드 순. 활성 별칭이 있는 코드만 나옴 (별칭 0개인 마스터는 위 마스터 조회의 `aliasCount`)
+- aliases: 규칙마다 최신 revision이 `active`인 것만. 사전은 정규화한 조회 키(`alias_key`, 소문자)만 저장해서 원래 표기가 아니라 키로 옴
+- query: 코드·이름·별칭에 대소문자 없이 포함. version: `dictionary.catalog.dictionary_version` (행이 없으면 null)
+
 ## 마스터·별칭 사전 저장 원칙
 
 - 원본은 RDS 하나로 함: 마스터는 `master.*`, 별칭 사전은 `dictionary.*`. S3는 원본 프로필만 두는 게 목표
