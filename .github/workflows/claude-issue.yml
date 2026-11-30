@@ -11,6 +11,8 @@ permissions:
 
 jobs:
   claude-response:
+    # claude-review 라벨일 때만 돎. 조건 없이 라벨이 붙을 때마다(라벨 2개면 2번) 러너가 떠서 Actions 시간이 줄었음
+    if: github.event.label.name == 'claude-review'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository

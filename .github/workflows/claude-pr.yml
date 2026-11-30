@@ -13,6 +13,8 @@ permissions:
 
 jobs:
   claude-response:
+    # @claude를 부른 리뷰·리뷰 댓글에서만 돎. 조건 없이 리뷰 제출(approve 포함)·리뷰 댓글마다 러너가 떴음
+    if: contains(github.event.review.body, '@claude') || contains(github.event.comment.body, '@claude')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
