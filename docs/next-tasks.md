@@ -17,7 +17,7 @@
 ## 0. 준비
 
 - [ ] 처음 접속하는 사람은 서버 담당자에게 `p2-3` 역할 프로필(`~/.aws/config`, `source_profile = p2-3-key`)과 kubeconfig `p2-3` 컨텍스트 설정을 먼저 받음. 이미 있으면 `grep -A3 'profile p2-3' ~/.aws/config`로 `source_profile`이 `p2-3-key`인지 확인
-- [ ] AWS 자격 증명 갱신. 교육장에서 그날 받은 키(액세스 키, 시크릿, 세션 토큰. 매일 바뀜)를 넣음. 값은 터미널에서 직접 입력하고 어디에도 붙여 넣지 않음
+- [ ] AWS 자격 증명. `[p2-3-key]`는 IAM 사용자의 장기 액세스 키(액세스 키 ID가 `AKIA`로 시작, 세션 토큰 없음)라 매일 바꾸지 않음. 아래 `get-caller-identity`가 실패하면 에러로 원인을 가름. `InvalidClientTokenId`: 먼저 `grep -c aws_session_token ~/.aws/credentials`로 예전 임시 키의 토큰 줄이 남았는지 봄 (`aws configure`는 이 줄을 안 지워서, 장기 키를 넣어도 남은 토큰 때문에 같은 에러가 남. 장기 키면 `[p2-3-key]`의 그 줄을 편집기로 지움). 토큰 줄이 없으면 액세스 키 ID를 잘못 넣었거나 키가 비활성·삭제된 것이라 담당자에게 확인하고 새 키를 받음. `SignatureDoesNotMatch`: 시크릿을 잘못 넣은 것이라 다시 입력. 값은 터미널에서 직접 입력하고 어디에도 붙여 넣지 않음
   ```bash
   # aws configure는 시크릿 키를 입력하는 대로 화면에 보여서, 입력하는 동안 터미널 에코를 끔
   (
@@ -26,7 +26,8 @@
     stty -echo || exit 1
     aws configure --profile p2-3-key        # 액세스 키, 시크릿 입력 (입력이 안 보이는 게 정상)
   )
-  # 세션 토큰은 명령 인자로 넘기면 셸 기록에 남아서, ~/.aws/credentials의 [p2-3-key]에 편집기로 aws_session_token = ... 한 줄을 넣음
+  # 받은 키가 ASIA로 시작하는 임시 키면 세션 토큰도 같이 받아야 함. 명령 인자로 넘기면 셸 기록에 남아서,
+  # ~/.aws/credentials의 [p2-3-key]에 편집기로 aws_session_token = ... 한 줄을 넣음 (AKIA 장기 키면 이 줄 없음)
   # 셸에 AWS_ACCESS_KEY_ID 같은 환경변수가 남아 있으면 그게 우선이라, 프로필을 명시하고 나온 ARN이 담당자가 알려 준 p2-3 역할인지 봄
   aws --profile p2-3 sts get-caller-identity --query Arn --output text
   ```
