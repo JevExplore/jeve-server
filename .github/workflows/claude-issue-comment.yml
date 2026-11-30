@@ -11,6 +11,8 @@ permissions:
 
 jobs:
   claude-response:
+    # @claude를 부른 댓글에서만 돎. 조건 없이 모든 댓글(봇 포함)마다 돌아서 Actions 무료 시간이 빨리 줄었음
+    if: contains(github.event.comment.body, '@claude')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
