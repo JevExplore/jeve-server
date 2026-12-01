@@ -28,7 +28,7 @@ public class SearchGraphService {
                 request.resultPeople(), request.excludedOrEmpty(), userId));
     }
 
-    public Map<String, Object> personProjects(String userId, String personId, String sessionId, String businessCode) {
-        return CamelCaseKeys.convertMap(searchAgentClient.personProjects(personId, sessionId, businessCode, userId));
+    public Map<String, Object> personProjects(String userId, String personId, String sessionId, String programCode) {
+        return CamelCaseKeys.convertMap(searchAgentClient.personProjects(personId, sessionId, programCode, userId));
     }
 }

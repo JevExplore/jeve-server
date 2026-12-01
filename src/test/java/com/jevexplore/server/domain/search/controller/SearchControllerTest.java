@@ -469,25 +469,25 @@ class SearchControllerTest {
     void 인물_이력은_있는_쿼리만_넘긴다() throws Exception {
         agent.respond(200, """
                 {"person_id": "V0067", "clients": [], "skills": [], "reason": null,
-                 "business_projects": [], "history": [{"code": "P0768", "source_name": "22년 KEPLA 1차"}]}
+                 "program_projects": [], "history": [{"code": "P0768", "source_name": "22년 KEPLA 1차"}]}
                 """);
 
-        mockMvc.perform(get("/api/v1/people/V0067").param("sessionId", "s-1").param("businessCode", "B0012")
+        mockMvc.perform(get("/api/v1/people/V0067").param("sessionId", "s-1").param("programCode", "B0012")
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result.businessProjects").isArray())
+                .andExpect(jsonPath("$.result.programProjects").isArray())
                 .andExpect(jsonPath("$.result.history[0].sourceName").value("22년 KEPLA 1차"));
         assertThat(agent.lastPath()).isEqualTo("/graph/people/V0067/projects");
-        assertThat(agent.lastQuery()).contains("session_id=s-1").contains("business_code=B0012");
+        assertThat(agent.lastQuery()).contains("session_id=s-1").contains("program_code=B0012");
 
         mockMvc.perform(get("/api/v1/people/V0067").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk());
-        assertThat(agent.lastQuery()).doesNotContain("session_id").doesNotContain("business_code");
+        assertThat(agent.lastQuery()).doesNotContain("session_id").doesNotContain("program_code");
 
         // 명세 7절처럼 빈 값으로 보내도 안 보낸 것과 같음
-        mockMvc.perform(get("/api/v1/people/V0067?sessionId=&businessCode=").header("Authorization", "Bearer " + token))
+        mockMvc.perform(get("/api/v1/people/V0067?sessionId=&programCode=").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk());
-        assertThat(agent.lastQuery()).doesNotContain("session_id").doesNotContain("business_code");
+        assertThat(agent.lastQuery()).doesNotContain("session_id").doesNotContain("program_code");
     }
 
     // ---- 질문 기록 (#81) ----

@@ -63,9 +63,9 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
   "total": 8,
   "rows": [{"person_id": "V0067", "name": "김민수"}],
   "context": {
-    "business": {"code": "B0012", "name": "KEPLA"},
+    "program": {"code": "B0012", "name": "KEPLA"},
     "client": {"code": "C0002", "name": "SK하이닉스"},
-    "criteria": "business",
+    "criteria": "program",
     "period": {"from": "2022-01", "to": "2026-06"}
   },
   "people": [ ... ],
@@ -91,9 +91,9 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 
 | 칸 | 타입 | 설명 |
 |---|---|---|
-| `business` | `{code, name}` \| null | 질문에 나온 사업 |
-| `client` | `{code, name}` \| null | 질문에 나온 고객사 |
-| `criteria` | `"collab"` \| `"contract"` \| `"business"` \| null | 같이 한 기준: 실제 같은 프로젝트 / 같은 계약 / 같은 사업 **[확인 필요]** |
+| `program` | `{code, name}` \| null | 질문에 나온 사업 (`master.program`) |
+| `client` | `{code, name}` \| null | 질문에 나온 고객사 (`master.client`) |
+| `criteria` | `"collab"` \| `"program"` \| null | 같이 한 기준: 실제 같은 프로젝트 / 같은 사업 (`master.program`) |
 | `period` | `{from, to}` \| null | `YYYY-MM`. 질문에 기간이 없으면 null |
 
 #### 2-1. `shape`별 `rows`
@@ -137,7 +137,7 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 | 칸 | 설명 |
 |---|---|
 | `years` | 경력 연수 (입사 전 포함). 연차 구분(주니어, 미들, 시니어)은 화면이 이 값으로 계산 **[확인 필요: 기준 연수]** |
-| `roles` | `context.business`가 있으면 그 사업에서 맡은 역할, 없으면 결과 근거 프로젝트에서 맡은 역할. 역할 master 이름 |
+| `roles` | `context.program`이 있으면 그 사업에서 맡은 역할, 없으면 결과 근거 프로젝트에서 맡은 역할. 역할 master 이름 |
 | `phases` | 그 사업에서 참여한 단계. 사업이 없거나 단계가 없으면 빈 배열 |
 | `skills` | 숙련 순 상위 5개. 기술 master 이름 |
 | `project_count` | 전체 참여 프로젝트 수 |
@@ -147,21 +147,21 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 
 #### 2-3. `evidence` 근거 서브그래프
 
-결과 인물마다 조건에 맞은 경로. 처음 그리는 그래프와 강조에 씀.
+결과 인물마다 조건에 맞은 경로. 처음 그리는 그래프와 강조에 씀 (12/01 ERD 및 `jeve-graphdb` `cypher_conversion/evidence.py` 기준).
 
 ```json
 {
   "nodes": [
     {"id": "V0067", "kind": "person", "name": "김민수", "code": null, "caption": null},
     {"id": "P0768", "kind": "project", "name": "KEPLA 1차", "code": "P0768", "caption": "2022-01 ~ 2022-12"},
-    {"id": "B0012", "kind": "business", "name": "KEPLA", "code": "B0012", "caption": null},
+    {"id": "B0012", "kind": "program", "name": "KEPLA", "code": "B0012", "caption": null},
     {"id": "C0002", "kind": "client", "name": "SK하이닉스", "code": "C0002", "caption": null},
     {"id": "S0112", "kind": "skill", "name": "WebLogic", "code": "S0112", "caption": null}
   ],
   "edges": [
-    {"id": "V0067-PARTICIPATED-P0768", "type": "PARTICIPATED", "source": "V0067", "target": "P0768", "role": "PM"},
-    {"id": "P0768-PHASE_OF-B0012", "type": "PHASE_OF", "source": "P0768", "target": "B0012", "role": null},
-    {"id": "B0012-ORDERED_BY-C0002", "type": "ORDERED_BY", "source": "B0012", "target": "C0002", "role": null},
+    {"id": "V0067-PARTICIPATED_IN-P0768", "type": "PARTICIPATED_IN", "source": "V0067", "target": "P0768", "role": "PM"},
+    {"id": "P0768-IN_PROGRAM-B0012", "type": "IN_PROGRAM", "source": "P0768", "target": "B0012", "role": null},
+    {"id": "P0768-FOR_CLIENT-C0002", "type": "FOR_CLIENT", "source": "P0768", "target": "C0002", "role": null},
     {"id": "V0067-HAS_SKILL-S0112", "type": "HAS_SKILL", "source": "V0067", "target": "S0112", "role": null}
   ]
 }
@@ -169,11 +169,10 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 
 | 칸 | 설명 |
 |---|---|
-| 노드 `kind` | `person`, `project`, `business`, `client`, `skill` |
+| 노드 `kind` | `person`, `project`, `program` (`master.program`), `client`, `domain`, `skill` |
 | 노드 `caption` | 카드 둘째 줄. 프로젝트는 기간 `YYYY-MM ~ YYYY-MM`, 나머지는 null 가능 |
-| 노드 `contract_id` | 프로젝트만. 같은 계약으로 묶이는 프로젝트끼리 같은 값, 모르면 null. `criteria: "contract"`로 찾았을 때 어느 계약이 맞았는지 화면에서 구분하는 데 씀 **[확인 필요: 계약 식별자를 그래프에 두는지]** |
-| 관계 `type` | `PARTICIPATED`(사람→프로젝트), `PHASE_OF`(프로젝트→사업), `ORDERED_BY`(사업→고객사), `HAS_SKILL`(사람→기술) |
-| 관계 `role` | `PARTICIPATED`만. 그 프로젝트 역할 |
+| 관계 `type` | `PARTICIPATED_IN`(사람→프로젝트), `PRE_HIRE_SERVED`(사람→고객사, 입사 전 이력), `IN_PROGRAM`(프로젝트→사업), `FOR_CLIENT`(프로젝트→고객사), `IN_DOMAIN`(프로젝트→도메인), `HAS_SKILL`(사람→기술), `WORKED_WITH`(사람↔사람) |
+| 관계 `role` | `PARTICIPATED_IN`·`PRE_HIRE_SERVED`만. 그 참여의 역할 |
 | 관계 `id` | `{source}-{type}-{target}`. 같은 두 노드 사이 같은 관계는 하나로 합침 |
 
 - 질문 조건에 쓰인 노드, 관계만. 사람 하나에 경로가 여러 개면 전부
@@ -191,7 +190,7 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 
 ```json
 {"status": "ready", "session_id": "s-1", "...": "...",
- "cypher": "MATCH (p:Person)-[:PARTICIPATED]->(:Project {program: $program}) RETURN p", "cypher_params": {"program": "B0012"}}
+ "cypher": "MATCH (p:Person)-[:PARTICIPATED_IN]->(:Project)-[:IN_PROGRAM]->(:Program {id: $program}) RETURN p", "cypher_params": {"program": "B0012"}}
 ```
 
 ### `end`
@@ -260,7 +259,7 @@ jeve-graphdb#68에서 되묻기 제거 예정(PR #72, 머지 전). 서버는 #11
 
 인물 상세 모달의 프로젝트 이력.
 
-- 쿼리: `user_id`, `session_id`(선택. 이 사람이 나온 검색 결과 세션), `business_code`(선택. 주면 그 사업 프로젝트를 따로 묶어 줌)
+- 쿼리: `user_id`, `session_id`(선택. 이 사람이 나온 검색 결과 세션), `program_code`(선택. 주면 그 사업 프로젝트를 따로 묶어 줌)
 - `session_id`를 주면 세션 주인이 `user_id`인지 확인. 아니거나 없는 세션이면 404 `SESSION_NOT_FOUND`
 - 응답
 
@@ -270,7 +269,7 @@ jeve-graphdb#68에서 되묻기 제거 예정(PR #72, 머지 전). 서버는 #11
   "clients": [{"code": "C0002", "name": "SK하이닉스"}],
   "skills": ["프로젝트 계획 수립", "프로젝트 관리 및 통제"],
   "reason": "KEPLA 1·2·3차 PM",
-  "business_projects": [ {프로젝트} ],
+  "program_projects": [ {프로젝트} ],
   "history": [ {프로젝트} ]
 }
 ```
@@ -287,7 +286,7 @@ jeve-graphdb#68에서 되묻기 제거 예정(PR #72, 머지 전). 서버는 #11
 | `clients` | 참여한 고객사 (최근 순, 중복 없음) |
 | `skills` | 숙련 순 |
 | `reason` | (화면 미사용, jeve-client#98에서 제거) 그 세션 검색에서 이 사람이 결과에 든 까닭 한 줄. `session_id`가 없거나 그 결과에 이 사람이 없으면 null |
-| `business_projects` | `business_code` 사업의 프로젝트 (최근 순). 없으면 빈 배열 |
+| `program_projects` | `program_code` 사업의 프로젝트 (최근 순). 없으면 빈 배열 |
 | `history` | 전체 프로젝트 이력 (최근 순). 입사 전 이력 포함 |
 | `phase` | 사업 안 단계. 없으면 null |
 | `period` | 기간을 모르는 이력은 null (예: "0년 6개월"만 적힌 이력) |
@@ -315,4 +314,4 @@ jeve-graphdb#68에서 되묻기 제거 예정(PR #72, 머지 전). 서버는 #11
 - 바꾼 이름이 겹치는 표(`project_count_2025`, `project_count2025` → 둘 다 `projectCount2025`)는 그 응답만 `columns`, `rows` 맨 위 키를 원래 이름으로 둠. 바꾸면 두 칸이 한 키로 합쳐져 값 하나가 사라져서. 화면은 늘 `columns` 이름으로 `rows`를 찾으면 됨 (#98)
 - `total`이 `null`이면 응답에서 칸이 빠짐. 화면은 `table`, `value`에서 `total`이 없으면 "500건 이상"으로 봄 (위 2절 `total`)
 - 인물 요약, 상세에 RDB 인사 정보를 붙임, 사람 노드 `code`(사번)를 Spring이 채움: RDB(`identity.person`)에 사번, 팀, 등급 칸이 아직 없어서 안 함
-- Spring API 경로 (#53에서 만듦, 에이전트 응답을 키만 바꿔서 넘김): `POST /api/v1/search/questions`, `GET /api/v1/graph/nodes/{id}/neighbors`, `POST /api/v1/graph/query`, `GET /api/v1/people/{personId}?sessionId=&businessCode=`, `GET /api/v1/search/histories/{historyId}/result`(8절, #81). people의 두 쿼리는 선택이고 Spring이 내부 API의 `session_id`, `business_code`로 그대로 넘김
+- Spring API 경로 (#53에서 만듦, 에이전트 응답을 키만 바꿔서 넘김): `POST /api/v1/search/questions`, `GET /api/v1/graph/nodes/{id}/neighbors`, `POST /api/v1/graph/query`, `GET /api/v1/people/{personId}?sessionId=&programCode=`, `GET /api/v1/search/histories/{historyId}/result`(8절, #81). people의 두 쿼리는 선택이고 Spring이 내부 API의 `session_id`, `program_code`로 그대로 넘김
