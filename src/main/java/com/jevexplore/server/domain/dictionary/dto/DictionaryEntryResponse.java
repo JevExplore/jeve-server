@@ -15,8 +15,8 @@ public record DictionaryEntryResponse(
         String name,
         @Schema(description = "분류. 고객사 = 도메인, 기술 = 분류, 역할 = 그룹. 없으면 빈 문자열", example = "Backend Framework")
         String category,
-        @Schema(description = "활성 별칭의 조회 키(alias_key), 글자 코드 순. 사전은 원래 표기가 아니라 정규화한 키"
-                + "(앞뒤 공백 제거, 공백 하나로, 소문자)만 저장해서 소문자로 옴", example = "[\"spring boot\", \"springboot\"]")
+        @Schema(description = "활성 별칭, 글자 코드 순. 원래 표기(alias_text)를 주고, 원래 표기가 없는 규칙은 "
+                + "정규화한 조회 키(alias_key: 앞뒤 공백 제거, 공백 하나로, 소문자)로 줌", example = "[\"SK Telecom\", \"SKT\"]")
         List<String> aliases
 ) {
 }

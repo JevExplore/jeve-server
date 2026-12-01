@@ -116,8 +116,8 @@ curl -X POST localhost:8080/api/v1/admin/users \
 
 - `GET /api/v1/admin/dictionary?type=&query=&page=0&size=50`: `{version, entries: [{type, code, name, category, aliases}], total, counts, page, size}`
 - type: `client`, `tech`, `role` (없으면 전체). 정렬은 이 순서 → 코드 순. 활성 별칭이 있는 코드만 나옴 (별칭 0개인 마스터는 위 마스터 조회의 `aliasCount`)
-- aliases: 규칙마다 최신 revision이 `active`인 것만. 사전은 정규화한 조회 키(`alias_key`, 소문자)만 저장해서 원래 표기가 아니라 키로 옴
-- query: 코드·이름·별칭에 대소문자 없이 포함. version: `dictionary.catalog.dictionary_version` (행이 없으면 null)
+- aliases: 규칙마다 최신 revision이 `active`인 것만. 원래 표기(`alias_text`, V6)를 주고, 원래 표기가 없는 규칙은 정규화한 조회 키(`alias_key`, 소문자)로 줌. 매칭은 `alias_key`로만 함
+- query: 코드·이름·별칭(원래 표기와 조회 키 둘 다)에 대소문자 없이 포함. version: `dictionary.catalog.dictionary_version` (행이 없으면 null)
 
 ## 마스터·별칭 사전 저장 원칙
 

@@ -22,7 +22,8 @@ public class DictionaryQueryRepository {
 
     /**
      * 활성 별칭이 하나라도 있는 (종류, 코드)만 나옴. 별칭이 없는 마스터는 마스터 조회(aliasCount 0)에서 봄.
-     * 검색은 코드·이름·별칭 칸마다 대소문자 없이 포함 (strpos라 %, _도 글자 그대로)
+     * 별칭은 원래 표기(alias_text, V6)를 보여 주고 비어 있으면 조회 키(alias_key)로.
+     * 검색은 코드·이름·별칭(표기와 키 둘 다) 칸마다 대소문자 없이 포함 (strpos라 %, _도 글자 그대로)
      */
     private static final String ENTRIES = """
             WITH latest AS (
@@ -30,16 +31,18 @@ public class DictionaryQueryRepository {
                 SELECT v.entity_type AS type,
                        CASE v.entity_type WHEN 'client' THEN v.client_id WHEN 'tech' THEN v.tech_id
                                           WHEN 'role' THEN v.role_id END AS code,
-                       v.alias_key, v.status
+                       v.alias_key, COALESCE(NULLIF(v.alias_text, ''), v.alias_key) AS alias_shown, v.status
                   FROM dictionary.rule_version v
                  WHERE v.entity_type IN ('client', 'tech', 'role')
                    AND NOT EXISTS (SELECT 1 FROM dictionary.rule_version newer
                                     WHERE newer.rule_id = v.rule_id AND newer.revision > v.revision)
             ), grouped AS (
-                -- 코드는 종류 안에서만 고유라 종류까지 같이 묶음. 같은 키 규칙이 둘이어도 별칭은 하나로.
-                -- 별칭 순서는 DB 정렬 규칙(공백을 무시하는 로캘 등)에 안 흔들리게 글자 코드 순
+                -- 코드는 종류 안에서만 고유라 종류까지 같이 묶음. 같은 표기 규칙이 둘이어도 별칭은 하나로.
+                -- 별칭 순서는 DB 정렬 규칙(공백을 무시하는 로캘 등)에 안 흔들리게 글자 코드 순.
+                -- keys는 검색용 (표기와 키의 공백이 달라도 키로 찾게)
                 SELECT type, code,
-                       array_agg(DISTINCT alias_key COLLATE "C" ORDER BY alias_key COLLATE "C") AS aliases
+                       array_agg(DISTINCT alias_shown COLLATE "C" ORDER BY alias_shown COLLATE "C") AS aliases,
+                       array_agg(alias_key) AS alias_keys
                   FROM latest
                  WHERE status = 'active' AND code IS NOT NULL
                  GROUP BY type, code
@@ -50,7 +53,7 @@ public class DictionaryQueryRepository {
                        CASE g.type WHEN 'client' THEN c.display_name WHEN 'tech' THEN t.name ELSE r.name END AS name,
                        COALESCE(CASE g.type WHEN 'client' THEN d.name WHEN 'tech' THEN t.category
                                             ELSE r.role_group END, '') AS category,
-                       g.aliases
+                       g.aliases, g.alias_keys
                   FROM grouped g
                   LEFT JOIN master.client c ON g.type = 'client' AND c.client_id = g.code
                   LEFT JOIN master.domain d ON d.domain_id = c.domain_id
@@ -59,7 +62,7 @@ public class DictionaryQueryRepository {
             ), matched AS (
                 SELECT * FROM entries
                  WHERE CAST(:query AS text) IS NULL
-                    OR EXISTS (SELECT 1 FROM unnest(aliases || ARRAY[code, name]::text[]) AS field(value)
+                    OR EXISTS (SELECT 1 FROM unnest(aliases || alias_keys || ARRAY[code, name]::text[]) AS field(value)
                                 WHERE strpos(lower(field.value), lower(CAST(:query AS text))) > 0)
             )
             """;

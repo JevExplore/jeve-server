@@ -31,7 +31,7 @@ public class DictionaryQueryController {
             description = "마스터 코드별로 활성 별칭을 묶어 줌 (규칙마다 최신 revision이 active인 것만, 활성 별칭이 있는 코드만). "
                     + "종류(type)·검색어(query)로 거르고 페이지로 나눔. 정렬은 종류 순서(client, tech, role) → 코드 순. "
                     + "counts는 검색어에 맞는 종류별 개수(탭 숫자)로 type과 상관없이 전 종류. "
-                    + "검색은 코드·이름·별칭에 대소문자 없이 포함. 별칭은 정규화한 조회 키(소문자)로 옴. "
+                    + "검색은 코드·이름·별칭에 대소문자 없이 포함. 별칭은 원래 표기, 원래 표기가 없으면 정규화한 조회 키(소문자)로 옴. "
                     + "type이 틀리거나 page·size가 범위를 벗어나면 400 COMMON400")
     @GetMapping
     public ApiResponse<DictionaryListResponse> list(

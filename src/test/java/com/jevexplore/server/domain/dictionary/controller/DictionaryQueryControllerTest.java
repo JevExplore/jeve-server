@@ -153,6 +153,29 @@ class DictionaryQueryControllerTest {
     }
 
     @Test
+    void 원래_표기가_있으면_표기로_주고_없거나_비면_조회_키로_준다() throws Exception {
+        // V6 alias_text. SZQ2: 표기 있음 1개, 빈 표기 1개(키로), 표기 없음 1개(setUp의 'zq사전 cloud')
+        UUID shown = alias("tech", "zq  cloud native", "SZQ2", "active", null);
+        jdbc.update("UPDATE dictionary.rule_version SET alias_text = 'ZQ  Cloud Native' WHERE rule_id = ?", shown);
+        UUID blank = alias("tech", "zqc", "SZQ2", "active", null);
+        jdbc.update("UPDATE dictionary.rule_version SET alias_text = '' WHERE rule_id = ?", blank);
+        list("?type=tech&query=" + KEY)
+                .andExpect(jsonPath("$.result.entries[1].code").value("SZQ2"))
+                .andExpect(jsonPath("$.result.entries[1].aliases", contains("ZQ  Cloud Native", "zqc", "zq사전 cloud")));
+    }
+
+    @Test
+    void 원래_표기로도_조회_키로도_찾는다() throws Exception {
+        UUID shown = alias("tech", "zq native", "SZQ2", "active", null);
+        jdbc.update("UPDATE dictionary.rule_version SET alias_text = 'ZQ-Native!' WHERE rule_id = ?", shown);
+        // 표기로만 있는 글자, 키로만 있는 글자
+        list("?query=zq-native!").andExpect(jsonPath("$.result.entries[0].code").value("SZQ2"));
+        list("?query=zq native")
+                .andExpect(jsonPath("$.result.total").value(1))
+                .andExpect(jsonPath("$.result.entries[0].aliases", contains("ZQ-Native!", "zq사전 cloud")));
+    }
+
+    @Test
     void 페이지로_나누고_아주_큰_페이지는_빈_배열() throws Exception {
         list("?query=" + KEY + "&size=2&page=1")
                 .andExpect(jsonPath("$.result.total").value(4))
