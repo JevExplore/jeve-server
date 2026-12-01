@@ -28,6 +28,19 @@ class SearchSessionHistoryRepositoryTest {
     }
 
     @Test
+    void 세션_ID가_비었으면_Redis를_안_보고_empty() {
+        // Redis가 끊겨 있어도 예외가 아니라 empty (새 질문으로 처리돼서 기록이 남음)
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        when(redis.opsForValue()).thenThrow(new RedisConnectionFailureException("down"));
+        SearchSessionHistoryRepository repository = new SearchSessionHistoryRepository(redis, Duration.ofHours(1));
+        UUID userId = UUID.randomUUID();
+
+        org.assertj.core.api.Assertions.assertThat(repository.find("", userId)).isEmpty();
+        org.assertj.core.api.Assertions.assertThat(repository.find("   ", userId)).isEmpty();
+        org.assertj.core.api.Assertions.assertThat(repository.find(null, userId)).isEmpty();
+    }
+
+    @Test
     void TTL이_0이나_음수면_시작할_때_막는다() {
         StringRedisTemplate redis = mock(StringRedisTemplate.class);
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> new SearchSessionHistoryRepository(redis, Duration.ZERO))

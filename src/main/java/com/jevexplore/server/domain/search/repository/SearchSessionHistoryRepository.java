@@ -55,10 +55,11 @@ public class SearchSessionHistoryRepository {
 
     /**
      * 그 세션이 이 사람 것일 때만 기록 ID. 모르는 세션, 남의 세션, 값이 깨졌으면 empty.
-     * Redis 조회 자체가 실패하면 DataAccessException (empty와 구분해야 해서)
+     * Redis 조회 자체가 실패하면 DataAccessException (empty와 구분해야 해서).
+     * 세션 ID가 비었으면(공백만 포함) Redis를 안 봄: 새 질문인데 Redis가 끊겨 있으면 예외로 기록이 빠지지 않게
      */
     public Optional<HistoryLink> find(String sessionId, UUID userId) {
-        if (sessionId == null) {
+        if (sessionId == null || sessionId.isBlank()) {
             return Optional.empty();
         }
         String value = redisTemplate.opsForValue().get(KEY + sessionId);
