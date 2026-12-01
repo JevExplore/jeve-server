@@ -12,7 +12,7 @@
 
 지금 상태
 - 머지·배포 끝남: 내 정보, 마스터 조회, 고객사 필터, Swagger 정리, 마스터·사전 원칙 문서, 이 문서
-- 머지 대기: #82 질문 기록 (1절 확인 뒤), #95 access token 버전 확인 켜기 (#82 다음)
+- 머지 대기: #82 질문 기록 (1절 확인 뒤), #107 별칭 사전 조회 + V6 (#82 다음), #95 access token 버전 확인 켜기 (#82 다음)
 
 ## 0. 준비
 
@@ -136,7 +136,7 @@ kubectl --context p2-3 -n p2-3 run "$candidate" --image=postgres:18 --restart=Ne
     kubectl --context p2-3 -n p2-3 apply --dry-run=server -f k8s/search-history-redis.yaml
   )
   ```
-- [ ] dev 덤프 복구본에서 V5 확인
+- [ ] dev 덤프 복구본에서 V5 확인 (#107의 V6도 같은 복구본으로: #107 브랜치 체크아웃에서 같은 기동을 한 번 더 하면 V6만 돎. 기본값 없는 NULL 칸 추가라 테이블을 다시 쓰지 않아서 바로 끝나야 정상)
   - 덤프는 구조 + Flyway 이력만 받음. 계정 비밀번호 해시, 실명, 원천 프로필, 검색 기록을 로컬로 안 가져오려고. V5는 칸·CHECK·인덱스 추가라 구조만으로 확인됨
   - 덤프는 클러스터 안 임시 파드(`postgres:18`, `rds-credentials` 주입, resources 필수)에서 돌리고 (레포에서 보이는 `rds-credentials` 키는 `SPRING_DATASOURCE_URL`, `PGUSER`, `PGPASSWORD`뿐. `PGHOST`, `PGDATABASE`가 Secret에 없으면 임시 파드 `env`에 직접 넣음. 값은 `SPRING_DATASOURCE_URL`에서 보고 이 문서엔 안 적음), 파일은 파드 `/tmp`가 아니라 `kubectl exec ... > 로컬 파일`로 바로 받음 (임시 파드가 지워지면 `/tmp`도 사라짐). 접속 대상이 비어 있으면 기본값으로 엉뚱한 곳에 붙으니 `PGHOST`, `PGDATABASE`를 필수로
     ```bash
@@ -226,6 +226,7 @@ main 머지가 곧 배포. #86, #89, #91, #94는 11/29에 머지·배포 끝남
    - `jeve-search-history-redis` 파드 Running, 새 서버 Pod 두 개 다 `SEARCH_HISTORY_REDIS_HOST=jeve-search-history-redis`
    - 테스트 계정으로 검색 → 응답 `sessionId`를 `previousSessionId`로 이어 묻기 → 두 응답의 `historyId`가 같은지. Redis 주소·비밀번호가 틀려도 검색 결과는 나와서 이렇게 해야 드러남
    - 서버 로그에 세션 연결 저장·조회 실패 경고 없는지
+- [ ] #107 별칭 사전 조회 + V6 (`dictionary.rule_version.alias_text`). **꼭 #82 다음.** V6 번호가 V5 뒤라서, #107이 먼저 들어가면 dev에 V6가 먼저 돌고 나중에 온 V5가 Flyway 검증에 걸려 서버가 안 뜸. #107 브랜치에 #82를 merge해 둬서, #82가 머지되기 전엔 #107 diff에 #82 변경도 같이 보임. 배포 뒤 `flyway_schema_history`에 6이 `success = true`, `GET /api/v1/admin/dictionary`가 200 (적재 전이면 `entries` 빈 배열, `version` null)
 
 ## 3. 마스터·별칭 사전 RDS 적재
 
@@ -243,7 +244,7 @@ main 머지가 곧 배포. #86, #89, #91, #94는 11/29에 머지·배포 끝남
     | `n_master/project.json` | `master.project` | `id` → `project_id`, `name`, `client_id`, `domain_id`, `program_id`, 계약 기간 → `contract_start`, `contract_end`. V2 기준 `domain_id`, `contract_start`, `contract_end`는 필수, `program_id`는 비워도 됨 (dev는 V3로 맞춘 뒤라 `\d master.project`로 실제 NULL 허용 확인). 필수값 빠진 행은 적재 전에 확인 |
     | `n_master/tech.json` | `master.tech` | `id` → `tech_id`, `name`, `category` |
     | `n_master/role.json` | `master.role` | `id` → `role_id`, `name`, `role_group`, `full_name`, `ko_name` |
-    | `dictionary/{client,tech,role}.json` 항목 | `dictionary.rule` + `rule_version` | 항목(`id`)의 `aliases` 표기 하나마다 규칙 하나. `rule_version`: `revision` 1, `entity_type` = 파일 종류, `alias_key` = 표기(jev `lookup_key`와 같은 정규화를 쓸지 확인), 종류에 맞는 `client_id`/`tech_id`/`role_id` 하나만, `origin` `baseline`, `status` `active` |
+    | `dictionary/{client,tech,role}.json` 항목 | `dictionary.rule` + `rule_version` | 항목(`id`)의 `aliases` 표기 하나마다 규칙 하나. `rule_version`: `revision` 1, `entity_type` = 파일 종류, `alias_key` = 표기(jev `lookup_key`와 같은 정규화를 쓸지 확인), `alias_text` = 파일에 적힌 원래 표기 그대로(V6, 관리자 화면 표시용), 종류에 맞는 `client_id`/`tech_id`/`role_id` 하나만, `origin` `baseline`, `status` `active` |
     | `dictionary/*.json`의 `context_required` | ? | 문맥이 있어야 정하는 표기. jev는 확정에 안 씀. 정해질 때까지는 `status`를 `active`로 넣지 않음 (`aliasCount`와 별칭 사전 API가 `status = 'active'`만 세서, active로 넣으면 확정 별칭처럼 보임). `inactive`로 두고 `conditions`에 표시할지 jev 담당자와 정함 |
     | 사전 버전, 기준값 | `dictionary.catalog` | 행 하나. `catalog_id`(기본값 없는 기본 키, 1로), `revision` 1, `dictionary_version`(seed.sql을 만들 때 확인한 원본 버전을 SQL에 직접 고정: `INSERT INTO dictionary.catalog (catalog_id, revision, dictionary_version) VALUES (1, 1, '<확인한 버전>');`. 실행 때 넘기는 `-v dictionary_version=...`은 대조에만 씀. 둘 다 같은 인자로 쓰면 잘못 입력해도 그대로 저장되고 검사도 통과함), 확신도 기준값(기본값 0.85, 0.95를 그대로 쓸지 확인) |
   - 마스터 파일 이름이 위와 다르거나(`n_master`에 어떤 파일이 있는지) 칸이 없으면 이 표부터 고치고 진행
