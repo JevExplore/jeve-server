@@ -1,4 +1,4 @@
--- JevE RDS ERD (Flyway V1~V6, 2026-12-01). dbdiagram.io: Import → PostgreSQL
+-- JevE RDS ERD (Flyway V1~V6, 2026-12-01). dbdiagram.io: Import → PostgreSQL 전용 (에디터에 붙이면 DBML 문법 오류. 에디터용은 docs/erd.dbml)
 -- CHECK 제약은 COMMENT로 옮김. 뷰 2개(final.participation_role, participation_tech)와 인덱스는 없음. talent_v2 제외
 -- 원본은 src/main/resources/db/migration. 스키마를 바꾸면 이 파일도 같이 고침 (docs/erd.md "바꿀 때")
 
