@@ -136,6 +136,45 @@ public class NormalizationApiClient {
                 .body(MAP)));
     }
 
+    /** GET /dashboard/summary (jeve-jev #38) */
+    public Map<String, Object> dashboardSummary(int top) {
+        return call(() -> restClient.get()
+                .uri("/dashboard/summary?top={top}", Map.of("top", top))
+                .retrieve()
+                .body(MAP));
+    }
+
+    /** GET /changes (jeve-jev #38). before가 비거나 공백뿐이면 안 보냄 */
+    public Map<String, Object> listChanges(int limit, String before) {
+        return requireChanges(call(() -> restClient.get()
+                .uri(uri -> {
+                    Map<String, Object> variables = new HashMap<>();
+                    variables.put("limit", limit);
+                    uri.path("/changes").queryParam("limit", "{limit}");
+                    if (StringUtils.hasText(before)) {
+                        uri.queryParam("before", "{before}");
+                        variables.put("before", before);
+                    }
+                    return uri.build(variables);
+                })
+                .retrieve()
+                .body(MAP)));
+    }
+
+    private static Map<String, Object> requireChanges(Map<String, Object> response) {
+        if (response == null || !(response.get("changes") instanceof List<?> items)) {
+            log.warn("정규화 서버 처리 내역 응답에 changes 배열이 없음");
+            throw new ApiException(ErrorStatus.REVIEW_UPSTREAM_FAILED);
+        }
+        for (Object item : items) {
+            if (!(item instanceof Map<?, ?>)) {
+                log.warn("정규화 서버 처리 내역 응답에 객체가 아닌 항목이 포함됨");
+                throw new ApiException(ErrorStatus.REVIEW_UPSTREAM_FAILED);
+            }
+        }
+        return response;
+    }
+
     /**
      * 카드 모양(card)은 갈래마다 달라서 안 보고, 다음 결정에 꼭 필요한 task_id, decision_revision만 확인.
      * 없으면 화면이 결정 요청을 못 만드니 외부 호출 실패로

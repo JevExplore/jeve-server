@@ -75,6 +75,36 @@ public class ReviewService {
         return withName(decided, Map.of(), Map.of());
     }
 
+    /** 관리자 홈 요약 중계 (#125) */
+    public Map<String, Object> dashboardSummary(int top) {
+        return CamelCaseKeys.convertMap(normalizationApiClient.dashboardSummary(top));
+    }
+
+    /** 관리자 처리 내역 중계 (#125). changes 항목마다 personName·actorName을 한 번에 조회해 붙임 */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> listChanges(int limit, String before) {
+        Map<String, Object> body = CamelCaseKeys.convertMap(normalizationApiClient.listChanges(limit, before));
+        List<Map<String, Object>> changes = (List<Map<String, Object>>) body.get("changes");
+        Set<String> personIds = changes.stream()
+                .map(entry -> entry.get("personId"))
+                .filter(String.class::isInstance)
+                .map(String.class::cast)
+                .collect(Collectors.toSet());
+        Set<UUID> actorIds = changes.stream()
+                .map(entry -> parseUuid(entry.get("actor")))
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<String, String> personNames = findPersonNamesOrEmpty(personIds);
+        Map<UUID, String> actorNames = findActorNamesOrEmpty(actorIds);
+
+        for (Map<String, Object> entry : changes) {
+            entry.put("personName", entry.get("personId") instanceof String id ? personNames.get(id) : null);
+            UUID actorId = parseUuid(entry.get("actor"));
+            entry.put("actorName", actorId != null ? actorNames.get(actorId) : null);
+        }
+        return body;
+    }
+
     /**
      * 카드마다 personName(identity.person.person_name)과 lastDecision.actorName(auth.app_user.display_name).
      * 목록은 각각 한 번에 조회. 없거나 조회 실패면 null

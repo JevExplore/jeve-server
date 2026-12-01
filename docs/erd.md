@@ -5,7 +5,7 @@
 - 구조의 원본은 Flyway SQL이고 이 문서는 읽기용 정리. 둘이 다르면 SQL이 맞음
 - 그림으로 보려면 `docs/erd.dbml`을 dbdiagram.io 에디터에 그대로 붙여 넣음 (아래 "논리 묶음"별로 묶여 보임). 같은 내용의 SQL(`docs/erd-dbdiagram.sql`)은 에디터에 붙이면 문법 오류가 나고 Import → PostgreSQL로만 들어감. 둘 다 칸·PK·UNIQUE·FK는 마이그레이션 결과와 같고, CHECK는 Note로 옮김. 뷰와 인덱스는 없음. `erd.dbml`은 `scripts/erd/build.sh`가 만듦
 - 스키마를 바꾸는 PR은 이 문서도 같이 고침 (아래 "바꿀 때")
-- `talent_v2`는 팀원 실험 스키마라 여기에 없고 마이그레이션도 안 건드림
+- `talent_v2`는 팀원 실험 스키마, `jev_api`는 정규화 서버(`jeve-jev`)가 기동 시 자체 관리하는 작업 큐·검토 카드용 런타임 스키마라 Flyway 마이그레이션에서 건드리지 않음
 
 ## 지금 누가 어떤 테이블을 쓰나
 
@@ -13,12 +13,13 @@
 |---|---|---|
 | `auth` | `app_user` | server. 로그인, 계정 관리 (JPA `AppUser`) |
 | `search` | `query_history` | server. 질문 기록 (#82, JDBC `QuestionHistoryRepository`) |
-| `master` | 6개 | server는 읽기만 (마스터 조회, 고객사 필터). 정해진 원본 적재는 `docs/next-tasks.md` 3절 |
-| `dictionary` | `rule_version`, `catalog` | server는 읽기만 (마스터 조회의 별칭 수 `aliasCount`, 별칭 사전 조회 #107). 적재는 3절 |
-| `identity` | `person` | server는 읽기만 (검토 카드의 `personName`) |
-| `source`, `work`, `final`, `ops` | 나머지 | 지금 읽고 쓰는 서비스 없음 (dev에는 V2 전에 넣은 데이터가 있을 수 있음). 정규화 서버(jeve-jev `Feat/3-fastApiServer`)는 지금 자기 SQLite 파일(`app/db.py`, `JEVE_API_DB`)에 작업·검토·참여·outbox를 저장하고, 마스터·사전은 S3 `n_data` 파일을 읽음 |
+| `master` | 6개 | server·jev 모두 읽기 (마스터 조회, 고객사 필터, 정규화 마스터 로드). 정해진 원본 적재는 `docs/next-tasks.md` 3절 |
+| `dictionary` | `rule_version`, `catalog` | server는 읽기(별칭 수·사전 조회 #107), jev는 읽기·쓰기(별칭 등록·`catalog.revision` +1) |
+| `identity` | `person` | server는 읽기(`personName`), jev는 upsert(기존 실명·입사일 보존) |
+| `source`, `work`, `final`, `ops` | 나머지 | jev(`main`, #48)가 공용 RDS에 직접 동기화 (`JEVE_SYNC_FINAL_RDS` 스위치로 초기 `final.*` 보호) |
+| `jev_api` (Flyway 밖) | 8개 | jev 전용 작업 큐·검토 카드·호환용 outbox 런타임 스키마 (`app/db.py`가 자체 관리) |
 
-- 목표는 정규화 서버도 이 RDS 테이블을 쓰는 것. 마스터·사전은 RDS가 유일한 원본 (README "마스터·별칭 사전 저장 원칙", `docs/next-tasks.md` 3절)
+- 마스터·사전은 RDS가 유일한 원본 (README "마스터·별칭 사전 저장 원칙", `docs/next-tasks.md` 3절)
 - 사람을 가리키는 칸 중 `work.review_task.assignee_id`, `answered_by`, `work.decision_log.actor_id`, `final.approval.approved_by`, `master.change_log.requested_by`, `changed_by`는 `auth.app_user.user_id` 값을 넣지만 FK는 없음. 계정을 지우지 않고 `is_active=false`로 막는 이유
 
 ## 흐름
