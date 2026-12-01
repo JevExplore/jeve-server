@@ -195,7 +195,7 @@ Table work.career [headercolor: #E67E22] {
   performed_project_name text
   period_start date
   period_end date
-  duration_months integer
+  duration_months integer [note: '개월 수. 날짜가 있으면 트리거가 계산(다 채운 개월 + 15일 이상 남으면 올림, 최소 1, 참여 중이면 오늘까지). 날짜 없으면 원천의 N개월']
   period_end_type varchar(20) [note: 'recorded | planned']
   load_phase varchar(20) [note: 'baseline | incremental']
   review_status varchar(20) [not null, default: 'pending', note: 'auto | pending | approved | held']
@@ -343,7 +343,7 @@ Table final.participation [headercolor: #8E44AD] {
   domain_id varchar(10) [not null]
   period_start date
   period_end date
-  duration_months integer
+  duration_months integer [note: '개월 수. 날짜가 있으면 트리거가 계산(다 채운 개월 + 15일 이상 남으면 올림, 최소 1, 참여 중이면 오늘까지). 날짜 없으면 원천의 N개월']
   period_end_type varchar(20) [not null, note: 'recorded | planned']
   publish_revision bigint [not null, default: 1]
   published_at timestamptz
@@ -358,7 +358,7 @@ Table final.participation_segment [headercolor: #8E44AD] {
   performed_project_name text
   period_start date
   period_end date
-  duration_months integer
+  duration_months integer [note: '개월 수. 날짜가 있으면 트리거가 계산(다 채운 개월 + 15일 이상 남으면 올림, 최소 1, 참여 중이면 오늘까지). 날짜 없으면 원천의 N개월']
   period_end_type varchar(20) [not null, note: 'recorded | planned']
   indexes {
     (participation_id, segment_no) [unique]

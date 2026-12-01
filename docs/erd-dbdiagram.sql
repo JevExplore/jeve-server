@@ -1,4 +1,4 @@
--- JevE RDS ERD (Flyway V1~V7, 2026-12-01). dbdiagram.io: Import → PostgreSQL 전용 (에디터에 붙이면 DBML 문법 오류. 에디터용은 docs/erd.dbml)
+-- JevE RDS ERD (Flyway V1~V8, 2026-12-01). dbdiagram.io: Import → PostgreSQL 전용 (에디터에 붙이면 DBML 문법 오류. 에디터용은 docs/erd.dbml)
 -- CHECK 제약은 COMMENT로 옮김. 뷰 2개(final.participation_role, participation_tech)와 인덱스는 없음. talent_v2 제외
 -- 원본은 src/main/resources/db/migration. 스키마를 바꾸면 이 파일도 같이 고침 (docs/erd.md "바꿀 때")
 
@@ -468,6 +468,9 @@ COMMENT ON COLUMN dictionary.rule_version.origin IS 'baseline | user2 | jev';
 COMMENT ON COLUMN dictionary.rule_version.status IS 'active | blocked | inactive';
 COMMENT ON TABLE work.career IS '경력 한 줄의 정규화 상태 (기간, 입사 전 여부, 검토 상태) / 규칙: ((period_start IS NOT NULL) AND (period_end IS NOT NULL)) OR (duration_months IS NOT NULL); duration_months > 0';
 COMMENT ON COLUMN work.career.period_end_type IS 'recorded | planned';
+COMMENT ON COLUMN work.career.duration_months IS '개월 수. 날짜가 있으면 트리거가 계산(다 채운 개월 + 15일 이상 남으면 올림, 최소 1, 참여 중이면 오늘까지). 날짜 없으면 원천의 N개월';
+COMMENT ON COLUMN final.participation.duration_months IS '개월 수. 날짜가 있으면 트리거가 계산(다 채운 개월 + 15일 이상 남으면 올림, 최소 1, 참여 중이면 오늘까지). 날짜 없으면 원천의 N개월';
+COMMENT ON COLUMN final.participation_segment.duration_months IS '개월 수. 날짜가 있으면 트리거가 계산(다 채운 개월 + 15일 이상 남으면 올림, 최소 1, 참여 중이면 오늘까지). 날짜 없으면 원천의 N개월';
 COMMENT ON COLUMN work.career.review_status IS 'auto | pending | approved | held';
 COMMENT ON COLUMN work.career.load_phase IS 'baseline | incremental';
 COMMENT ON TABLE work.decision_log IS '판정 기록 (사전 / Jev / User2). 누가 무엇을 왜 바꿨는지';
