@@ -22,7 +22,7 @@ public class DictionaryQueryRepository {
 
     /**
      * 활성 별칭이 하나라도 있는 (종류, 코드)만 나옴. 별칭이 없는 마스터는 마스터 조회(aliasCount 0)에서 봄.
-     * 별칭은 원래 표기(alias_text, V6)를 보여 주고 비어 있으면 조회 키(alias_key)로.
+     * 별칭은 원래 표기(alias_text, V6)를 보여 주고 비어 있거나 공백뿐이면 조회 키(alias_key)로.
      * 검색은 코드·이름·별칭(표기와 키 둘 다) 칸마다 대소문자 없이 포함 (strpos라 %, _도 글자 그대로)
      */
     private static final String ENTRIES = """
@@ -31,7 +31,7 @@ public class DictionaryQueryRepository {
                 SELECT v.entity_type AS type,
                        CASE v.entity_type WHEN 'client' THEN v.client_id WHEN 'tech' THEN v.tech_id
                                           WHEN 'role' THEN v.role_id END AS code,
-                       v.alias_key, COALESCE(NULLIF(v.alias_text, ''), v.alias_key) AS alias_shown, v.status
+                       v.alias_key, COALESCE(NULLIF(btrim(v.alias_text), ''), v.alias_key) AS alias_shown, v.status
                   FROM dictionary.rule_version v
                  WHERE v.entity_type IN ('client', 'tech', 'role')
                    AND NOT EXISTS (SELECT 1 FROM dictionary.rule_version newer

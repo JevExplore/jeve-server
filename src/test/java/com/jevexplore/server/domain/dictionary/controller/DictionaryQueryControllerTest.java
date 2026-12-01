@@ -153,15 +153,18 @@ class DictionaryQueryControllerTest {
     }
 
     @Test
-    void 원래_표기가_있으면_표기로_주고_없거나_비면_조회_키로_준다() throws Exception {
+    void 원래_표기가_있으면_표기로_주고_없거나_비거나_공백뿐이면_조회_키로_준다() throws Exception {
         // V6 alias_text. SZQ2: 표기 있음 1개, 빈 표기 1개(키로), 표기 없음 1개(setUp의 'zq사전 cloud')
         UUID shown = alias("tech", "zq  cloud native", "SZQ2", "active", null);
         jdbc.update("UPDATE dictionary.rule_version SET alias_text = 'ZQ  Cloud Native' WHERE rule_id = ?", shown);
         UUID blank = alias("tech", "zqc", "SZQ2", "active", null);
         jdbc.update("UPDATE dictionary.rule_version SET alias_text = '' WHERE rule_id = ?", blank);
+        // 공백뿐인 표기도 빈 것으로 봄 (화면에 빈칸 별칭이 안 나오게)
+        UUID spaces = alias("tech", "zqs", "SZQ2", "active", null);
+        jdbc.update("UPDATE dictionary.rule_version SET alias_text = '   ' WHERE rule_id = ?", spaces);
         list("?type=tech&query=" + KEY)
                 .andExpect(jsonPath("$.result.entries[1].code").value("SZQ2"))
-                .andExpect(jsonPath("$.result.entries[1].aliases", contains("ZQ  Cloud Native", "zqc", "zq사전 cloud")));
+                .andExpect(jsonPath("$.result.entries[1].aliases", contains("ZQ  Cloud Native", "zqc", "zqs", "zq사전 cloud")));
     }
 
     @Test
