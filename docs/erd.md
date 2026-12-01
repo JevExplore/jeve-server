@@ -1,8 +1,9 @@
 # ERD (RDS PostgreSQL)
 
-2026-11-29 기준. `src/main/resources/db/migration`의 V1~V4(main)와 V5(#82, 머지 대기)를 빈 DB에 차례로 돌린 결과를 그대로 옮김. 테이블 29개, 뷰 2개.
+2026-12-01 기준. `src/main/resources/db/migration`의 V1~V4(main), V5(#82, 머지 대기), V6(#107, #82 다음 머지)를 빈 DB에 차례로 돌린 결과를 그대로 옮김. 테이블 29개, 뷰 2개.
 
 - 구조의 원본은 Flyway SQL이고 이 문서는 읽기용 정리. 둘이 다르면 SQL이 맞음
+- 그림으로 보려면 `docs/erd.dbml`을 dbdiagram.io 에디터에 그대로 붙여 넣음 (아래 "논리 묶음"별로 묶여 보임). 같은 내용의 SQL(`docs/erd-dbdiagram.sql`)은 에디터에 붙이면 문법 오류가 나고 Import → PostgreSQL로만 들어감. 둘 다 칸·PK·UNIQUE·FK는 마이그레이션 결과와 같고, CHECK는 Note로 옮김. 뷰와 인덱스는 없음. `erd.dbml`은 `scripts/erd/build.sh`가 만듦
 - 스키마를 바꾸는 PR은 이 문서도 같이 고침 (아래 "바꿀 때")
 - `talent_v2`는 팀원 실험 스키마라 여기에 없고 마이그레이션도 안 건드림
 
@@ -13,7 +14,7 @@
 | `auth` | `app_user` | server. 로그인, 계정 관리 (JPA `AppUser`) |
 | `search` | `query_history` | server. 질문 기록 (#82, JDBC `QuestionHistoryRepository`) |
 | `master` | 6개 | server는 읽기만 (마스터 조회, 고객사 필터). 정해진 원본 적재는 `docs/next-tasks.md` 3절 |
-| `dictionary` | `rule_version` | server는 읽기만 (마스터 조회의 별칭 수 `aliasCount`). 적재는 3절 |
+| `dictionary` | `rule_version`, `catalog` | server는 읽기만 (마스터 조회의 별칭 수 `aliasCount`, 별칭 사전 조회 #107). 적재는 3절 |
 | `identity` | `person` | server는 읽기만 (검토 카드의 `personName`) |
 | `source`, `work`, `final`, `ops` | 나머지 | 지금 읽고 쓰는 서비스 없음 (dev에는 V2 전에 넣은 데이터가 있을 수 있음). 정규화 서버(jeve-jev `Feat/3-fastApiServer`)는 지금 자기 SQLite 파일(`app/db.py`, `JEVE_API_DB`)에 작업·검토·참여·outbox를 저장하고, 마스터·사전은 S3 `n_data` 파일을 읽음 |
 
@@ -30,6 +31,24 @@ S3 원본 → source.document / source.row (원본 한 줄, 판 번호 source_re
         → ops.outbox → Neo4j
 사전·마스터·원본이 바뀌면 ops.refresh_job / refresh_target 으로 다시 판정
 ```
+
+## 논리 묶음
+
+한 DB 안에서 스키마로 나눔. `docs/erd.dbml`의 `TableGroup`이 이 묶음이라 dbdiagram에서 묶음별로 보임. 스키마 이름과 묶음이 다른 곳은 `ops.refresh_*`(작업 쪽)뿐
+
+| 묶음 | 테이블 | 다른 묶음과 |
+|---|---|---|
+| ① 로그인 (`login`) | `auth.app_user`, `search.query_history` | FK 없음. 다른 묶음의 사람 칸은 user_id 값만 가짐 (위) |
+| ② 원천, 정규화 전 (`raw_source`) | `identity.person`, `source.*` | 다른 묶음이 참조만 함 |
+| ③ 기준 데이터 (`reference`) | `master.*`, `dictionary.*` | ④·⑤가 참조. 거꾸로 ④를 가리키는 FK 2개 (아래) |
+| ④ 정규화 작업 (`normalize_work`) | `work.*`, `ops.refresh_job`, `ops.refresh_target` | ②(어느 원천 줄), ③(어느 마스터·규칙) |
+| ⑤ 확정, 정규화 후 (`final_result`) | `final.*` | ④(승인한 판), ③, ② |
+| ⑥ 내보내기 (`export`) | `ops.outbox` | ②(`person_id`) |
+
+- 흐름은 ② → ④ → ⑤ → ⑥ 한 방향, ③은 옆에서 참조됨
+- 물리 분리는 안 함: outbox는 확정 결과와 같은 트랜잭션에 써야 결과만 저장되고 이벤트가 빠지는 일이 없음. 로그인은 이미 FK가 없어서 DB를 나눠도 지금 얻는 게 적음. 여러 서비스가 RDS에 쓰기 시작하면(jev가 SQLite에서 옮길 때) 묶음별 DB 계정·권한을 나누는 걸 검토
+- 거꾸로 가는 FK를 남긴 이유 (2026-12-01 결정): `dictionary.rule_version.evidence_decision_id` → `work.decision_log`(이 별칭이 생긴 근거 판정), `master.change_log.task_id` → `work.review_task`(변경 요청이 나온 검토 카드), `ops.outbox.person_id` → `identity.person`. server와 jev가 같이 쓰게 될 DB라 앱마다 검사하는 것보다 DB가 막는 게 확실함. 셋 다 NULL 허용이거나 참조 대상이 먼저 생겨서 넣는 순서가 막히지 않음 (시드 사전은 근거 판정 없이 NULL)
+- 대신 사전을 지우고 다시 넣을 때는 `work.decision_log`가 가리키는 `rule_version`, `rule_version`이 가리키는 판정이 남아 있는지 먼저 봄 (FK가 지우기를 막음)
 
 ## 관계도
 
@@ -341,6 +360,7 @@ S3 원본 파일 한 건 (bucket, key, 해시)
 | `revision` | bigint |  |  | PK |
 | `entity_type` | varchar(20) |  |  |  |
 | `alias_key` | text |  |  |  |
+| `alias_text` | text | O |  |  |
 | `scope_key` | text | O |  |  |
 | `conditions` | jsonb | O | `'{}'` |  |
 | `project_id` | varchar(10) | O |  | FK → master.project(project_id) |
@@ -679,6 +699,7 @@ Neo4j 반영 이벤트 큐 (participation, person_tech)
 | V3 | #28 | dev와 빈 DB 모양을 같게 맞춤 (아래 "dev와 원본 ERD 차이") |
 | V4 | #47 | `auth.app_user.refresh_version` (막기·비밀번호 초기화 때 +1, 토큰 끊기용) |
 | V5 | #81 (PR #82, 머지 대기) | `search.query_history`에 `title`, `is_pinned`, `result_count` + 목록용 인덱스 |
+| V6 | #106 (PR #107, #82 다음에 머지) | `dictionary.rule_version.alias_text` (별칭 원래 표기) |
 
 V2에서 바뀐 것 (dev에 이미 있던 스키마 기준)
 - 로그인 계정을 `identity.app_user` → `auth.app_user`로 옮김. 롤링 배포 동안 예전 파드가 쓰게 `identity.app_user` 호환 뷰를 뒀다가 V3에서 지움 (V3 이후로는 V2 이전 이미지로 롤백 못 함)
@@ -697,6 +718,33 @@ dev와 원본 ERD 차이 (V3에서 맞춘 것)
 - `final.participation_segment`의 참여 FK·`(participation_id, segment_no)` UNIQUE는 DEFERRABLE (한 트랜잭션에서 세그먼트 번호를 다시 매기려고), 승인 FK는 `(approval_id, row_id)` 묶음
 - 2026-11-26 dev 덤프 복구본에서 위반 0건 확인하고 넣음
 
+### 초안에서 더한 칸과 이유
+
+초안 = Flyway 전에 dev에 손으로 만든 스키마(V2 이전). 그 뒤 마이그레이션으로 더한 칸마다 왜 필요했는지. 근거는 마이그레이션 SQL 주석, jeve-jev README·DESIGN, 그 칸을 쓰는 코드. 근거 문서를 못 찾은 칸은 "확인 필요"로 둠
+
+| 버전 | 칸 | 왜 더했나 |
+|---|---|---|
+| V2 | `master.client.abbr` | 고객사 약칭(SKT 등). 원천 이력에 약칭으로 적힌 줄이 많아서 jev가 고객사를 찾을 때 이름·표시 이름과 같이 봄 (jev `normalizer/master.py` 색인, Jev 질문에 "약칭 …"으로 넣음) |
+| V2 | `master.client.domain_id` | 고객사가 속한 산업 분야. 원본 `n_master/client.json`에 있는 칸이고, 확정 참여(`final.participation.domain_id`, NOT NULL)가 고객사의 분야를 물려받음 |
+| V2 | `master.client.code_note` | 코드 메모 칸. 왜 넣었는지 적힌 문서를 못 찾음 (확인 필요: 원본 파일에 대응 칸이 있는지, 누가 쓰는지) |
+| V2 | `master.project.revision` | 프로젝트 내용(특히 계약 기간)이 바뀔 때마다 +1. jev가 참여 기간을 품는 프로젝트만 후보로 고르기 때문에, 계약 기간이 바뀌면 그 프로젝트로 판정한 줄을 다시 봐야 함 (`ops.refresh_job`의 `MASTER_CHANGE`) |
+| V2 | `master.project.created_at`, `updated_at` | 언제 들어오고 바뀌었는지. 다른 마스터는 초안부터 `created_at`이 있었음 |
+| V2 | `dictionary.catalog.schema_version` | 사전 파일 형식 버전(기본 3). 형식이 바뀌면 읽는 쪽이 구분하려고 (추정, 확인 필요) |
+| V2 | `dictionary.catalog.dictionary_version` | 사전 내용 버전(0.3.1, 0.4.0 …). 어느 사전으로 판정했는지 남기고, 관리자 사전 화면에 표시함 (별칭 사전 조회 `version`) |
+| V2 | `dictionary.catalog.baseline_cutoff` | 초기 구축 기준일(2022-12-31). 이날까지의 과거 이력으로 초기 사전을 만들고 그 뒤는 운영으로 봄 (jev README "과거 이력으로 초기 사전을 먼저 만들고"). `work.career.load_phase`를 나누는 기준 |
+| V2 | `dictionary.catalog.auto_confirm_threshold` | 자동 확정 기준 확률(0.85). Jev 확률이 이 이상이면 사람 확인 없이 확정 (jev README 팀 기준) |
+| V2 | `dictionary.catalog.auto_register_threshold` | 사전 자동 등록 기준 확률(0.95). Jev가 이 이상으로 고른 표기는 사전에 등록 (jev README "Jev 자동 등록") |
+| V2 | `dictionary.rule_version.status` | 초안은 규칙이 있으면 늘 유효했음. 별칭을 지우지 않고 끄거나(inactive) 막아(blocked) 이력을 남기려고. 끈 것도 revision으로 남아서 언제 왜 바뀌었는지 볼 수 있음 |
+| V2 | `dictionary.rule_version.block_reason` | 막은 이유. `AMBIGUOUS`(한 표기가 여러 대상에 맞음), `CONFLICT`(이미 있는 규칙과 충돌). `blocked`일 때만 값이 있음 (CHECK) |
+| V2 | `dictionary.rule_version.alias_key`, `scope_key` | 초안은 `dictionary.rule`에 있었음. 표기·범위도 revision마다 바뀔 수 있어서 규칙 ID만 `rule`에 남기고 내용은 `rule_version`으로 옮김 |
+| V2 | `work.career.load_phase` | 그 줄이 초기 구축분(`baseline`)인지 운영 중 들어온 것(`incremental`)인지. 기존 행은 `baseline_cutoff`(2022-12-31)로 채움 |
+| V2 | `work.decision_log.task_id` | 그 판정이 어느 검토 카드에서 나왔는지. User2 판정을 카드와 이어 보려고 |
+| V4 | `auth.app_user.refresh_version` | 관리자가 계정을 막거나 비밀번호를 초기화하면 +1. 재발급 때 토큰의 버전과 다르면 거절해서, Redis 폐기가 실패해도 예전 토큰이 안 통함 (#47) |
+| V5 | `search.query_history.title` | 질문 기록 이름 바꾸기 (client 사이드바). NULL이면 화면은 `question_text`를 보여 줌 (#81) |
+| V5 | `search.query_history.is_pinned` | 기록 고정 (#81) |
+| V5 | `search.query_history.result_count` | 결과 인원 수. 최근 검색 목록에 표시. 모르면 NULL, 0 이상 (CHECK) (#81) |
+| V6 | `dictionary.rule_version.alias_text` | 별칭 원래 표기(`SK Telecom`, `SKT`). `alias_key`는 정규화한 키(소문자·공백 정리)라 원래 표기가 사전 파일과 검토 답(jev `register_alias`의 `text`)에만 있고 DB에서는 사라졌음. 관리자 사전 화면이 원래 표기를 보여 주려고 더함. 매칭은 그대로 `alias_key`로만 함. NULL 허용, 비면 화면은 `alias_key`를 보여 줌. 시드 적재와 사전 편집 API가 쓰기 전에 넣어야 원래 표기가 처음부터 남아서 이때 더함 (#106) |
+
 ## 직접 확인
 
 로컬은 서버를 한 번 띄우면 Flyway가 다 만들어 둠 (`docs/next-tasks.md` 0절 로컬 준비). 이 레포 루트에서
@@ -713,4 +761,5 @@ docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -
 - 테이블·칸·제약 변경은 팀에 먼저 물어보고 정함 (`CLAUDE.md` "먼저 물어볼 것")
 - 새 `V{n}__설명.sql`로만. 이미 머지된 V 파일은 고치지 않음. dev RDS도 손으로 안 바꿈 (Flyway 기록과 어긋나서 다음 배포가 막힘)
 - dev는 Flyway 전에 만들어진 스키마라 빈 DB와 다를 수 있음. PR 전에 dev 덤프 복구본에서 `dev` 프로필로 기동 확인 (`docs/next-tasks.md` 1절이 그 절차)
-- 같은 PR에서 이 문서의 해당 테이블, 관계도, 변경 이력을 고침
+- 같은 PR에서 이 문서의 해당 테이블, 관계도, 변경 이력, "초안에서 더한 칸과 이유", `docs/erd-dbdiagram.sql`을 고침
+- 그다음 레포 루트에서 `docker compose up -d --wait && scripts/erd/build.sh`. 로컬 docker에 임시 DB를 만들어 마이그레이션을 다 돌리고 `docs/erd.dbml`을 다시 만든 뒤, `docs/erd-dbdiagram.sql`이 그 결과와 다르면 diff를 보이고 멈춤. 새 테이블이면 `scripts/erd/to_dbml.py`의 `GROUPS`(논리 묶음)에 넣어야 함 (빠지면 멈춤)

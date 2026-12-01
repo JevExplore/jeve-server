@@ -178,7 +178,7 @@ JPA/Neo4j 트랜잭션 매니저 분리(Neo4j repository를 처음 만들 때), 
 ## 레포 정보 (협업)
 
 - 남은 작업, 머지·적재 순서, 클러스터 작업 명령은 `docs/next-tasks.md`. 이어받으면 먼저 읽는다
-- 테이블 구조, 관계, 마이그레이션 변경 이력은 `docs/erd.md`. 스키마를 바꾸는 PR은 이 문서도 같이 고친다
+- 테이블 구조, 관계, 마이그레이션 변경 이력은 `docs/erd.md`. 스키마를 바꾸는 PR은 이 문서와 `docs/erd-dbdiagram.sql`을 같이 고치고 `scripts/erd/build.sh`로 `docs/erd.dbml`을 다시 만든다 (SQL 파일이 마이그레이션 결과와 다르면 스크립트가 멈춤)
 
 - 커밋 전 검사: `./gradlew build` (테스트가 로컬 PostgreSQL, Neo4j, Redis에 붙으니 `docker compose up -d --wait` 먼저). macOS에서 `JAVA_HOME`이 깨져 있으면 `export JAVA_HOME=$(/usr/libexec/java_home -v 21)`
 - `git status`에 `.idea/`, `*.iml`, `HELP.md`, `build/`가 섞여 있으면 빼고 커밋한다. 개인 계정 정보가 들어가고 팀원끼리 계속 충돌한다
