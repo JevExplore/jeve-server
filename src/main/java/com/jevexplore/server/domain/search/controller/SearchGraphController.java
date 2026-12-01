@@ -56,8 +56,8 @@ public class SearchGraphController {
     }
 
     @Operation(summary = "인물 프로젝트 이력",
-            description = "인물 상세 모달. sessionId를 주면 그 검색에서 결과에 든 까닭(reason)까지, businessCode를 주면 "
-                    + "그 사업 프로젝트를 따로 묶음. 실패: 400 COMMON400, 404 SEARCH4042(없는 사람), "
+            description = "인물 상세 모달. businessCode를 주면 그 사업 프로젝트를 따로 묶음(businessProjects). "
+                    + "sessionId는 선택이며 주면 세션 소유자를 확인함. 실패: 400 COMMON400, 404 SEARCH4042(없는 사람), "
                     + "404 SEARCH4041(없거나 남의 세션), 502 SEARCH5021")
     @GetMapping("/people/{personId}")
     public ApiResponse<Map<String, Object>> personProjects(

@@ -8,14 +8,14 @@
 - `main` 머지가 곧 dev 배포 (`.github/workflows/deploy.yml`, self-hosted 러너). 배포 역할 `gha-p2-3`은 Secret을 못 만듦
 - 작업 규칙(이슈 → 브랜치 → PR, 커밋 형식, 하지 말 것)은 `CLAUDE.md`. DB 테이블 구조와 누가 어떤 테이블을 쓰는지는 `docs/erd.md`
 - 비밀번호, 토큰은 화면이나 셸 기록, 문서, 이슈에 남기지 않는다. kubectl 명령은 전부 `--context p2-3`을 붙인다 (현재 컨텍스트가 다른 클러스터여도 엉뚱한 곳에 안 만들게). `skala-admin-sa@class-2` 컨텍스트는 쓰지 않음
-- `talent_v2` 스키마는 팀원 실험용이라 건드리지 않음
+- `talent_v2`는 RDS → Neo4j 적재 테스트용 사본. 손으로 고치지 않고 `scripts/talent_v2/refresh.sql`로만 다시 복사. 예전 구조 `talent_v2_bak_20261201`
 
 지금 상태
-- 머지·배포 끝남: 내 정보, 마스터 조회, 고객사 필터, Swagger 정리, 마스터·사전 원칙 문서, 이 문서. 12/01에 #82 질문 기록(V5), #107 별칭 사전 조회(V6), #111 dev 칼럼 타입을 ERD에 맞춤(V7), #95 access token 버전 확인 켜기
-- dev RDS: Flyway V7까지 성공. 구조(칸·타입·NULL·기본값·PK·UNIQUE·FK)가 `docs/erd.md`(빈 DB V1~V7)와 같음 (12/01 덤프 비교)
-- dev 파드: server 2, client 2, 검색 기록 Redis(`jeve-search-history-redis`), 로그인 Redis, Neo4j(`jev-neo4j`, 테스트용 `jev-neo4j-test`). server 두 개 다 `ACCESS_VERSION_CHECK_ENABLED=true`, `SEARCH_HISTORY_REDIS_HOST=jeve-search-history-redis`. jeve-jev·jeve-agent 파드는 없음 (agent 배포 실패 중, jev는 아직 배포 안 함)
-- 적재 테스트 사본 `talent_v2`: 12/01 정식 ERD 모양으로 다시 만듦 (테이블 16개 + 뷰 2개, 정식 스키마에서 복사). 예전 구조는 `talent_v2_bak_20261201`. 바뀐 테이블 이름은 graphdb 담당자에게 전달함
-- 남은 것: #114 개월 수 채우기(V8) 머지 → 배포 뒤 `talent_v2` 다시 복사 (`scripts/talent_v2/refresh.sql`, ERD가 바뀔 때마다 같은 방법), 5절 access token 끊김 확인 → #76 닫기, 3절 적재(dev는 이미 차 있음, 3절 앞 참고), 4절 사전 편집 API, #92
+- 머지·배포 끝남: 내 정보, 마스터 조회, 고객사 필터, Swagger 정리, 마스터·사전 원칙 문서, 이 문서. 12/01에 #82 질문 기록(V5), #107 별칭 사전 조회(V6), #111 dev 칼럼 타입을 ERD에 맞춤(V7), #95 access token 버전 확인 켜기, #115 기간 개월 수 채우기(V8), #116 검토 카드 보낸 사람 이름(#108), #118 검색 되묻기 제거(#117)
+- dev RDS: Flyway V8까지 성공. 구조(칸·타입·NULL·기본값·PK·UNIQUE·FK)가 `docs/erd.md`(빈 DB V1~V8)와 같음. 기간 개월 수 빈 줄 0
+- dev 파드: server 2, client 2, 검색 기록 Redis(`jeve-search-history-redis`), 로그인 Redis, Neo4j(`jev-neo4j`, 테스트용 `jev-neo4j-test`). server 두 개 다 `ACCESS_VERSION_CHECK_ENABLED=true`, `SEARCH_HISTORY_REDIS_HOST=jeve-search-history-redis`. jeve-jev·검색 에이전트 파드는 없음 (검색 에이전트 본체는 `jeve-graphdb` #55 진행 중, jev는 아직 배포 안 함)
+- 적재 테스트 사본 `talent_v2`: 12/01 V8 기준으로 정식 스키마에서 복사 (`scripts/talent_v2/refresh.sql`, 테이블 16개 + 뷰 2개). 예전 구조는 `talent_v2_bak_20261201`
+- 남은 것: 3절 `alias_text` 채우기·원본 대조(dev는 이미 차 있음, 3절 앞 참고), 검색 에이전트 배포(`jeve-graphdb#55`, 반드시 `jeve-graphdb#72` 머지 뒤) 및 주소 맞추기, 그래프 3개 API(`/graph/nodes/{id}/neighbors`, `/graph/query`, `/people/{personId}`)는 `jeve-graphdb` 에이전트 측 경로 구현 대기, #92 질문 기록 DB 커넥션 대기, 4절 사전 편집 API(jev RDS 전환 일정 확인 뒤), #109 검토 목록 전체 건수(jev 연동)
 
 ## 0. 준비
 
@@ -366,8 +366,8 @@ main 머지가 곧 배포. #86, #89, #91, #94는 11/29에 머지·배포 끝남
   ```
 - [x] PR #95 머지 (`ACCESS_VERSION_CHECK_ENABLED` `"false"` → `"true"`). 배포 확인은 2절 방법 그대로 (`pr=95`)
 - [x] 롤아웃이 끝난 뒤 새 서버 Pod 두 개 다 `ACCESS_VERSION_CHECK_ENABLED=true`를 받았는지 (롤링 중엔 예전 Pod가 섞여서 결과가 왔다 갔다 함)
-- [ ] 테스트 계정으로 막 로그인한 토큰으로 `GET /api/v1/me` 200 확인 → 관리자 토큰으로 `PUT /api/v1/admin/users/{userId}/password` `{password}`로 그 계정 비밀번호 초기화 → 같은 토큰으로 401 AUTH4003 → 새 비밀번호로 로그인한 토큰으로 다시 200 (만료된 토큰으로 401이 나는 걸 착각하지 않게)
-- [ ] 확인되면 #76 닫기
+- [x] 테스트 계정으로 막 로그인한 토큰으로 `GET /api/v1/me` 200 확인 → 관리자 토큰으로 `PUT /api/v1/admin/users/{userId}/password` `{password}`로 그 계정 비밀번호 초기화 → 같은 토큰으로 401 AUTH4003 → 새 비밀번호로 로그인한 토큰으로 다시 200 (12/01 확인 완료)
+- [x] 확인되면 #76 닫기 (12/01 닫음)
 
 ## 6. 그 밖에
 

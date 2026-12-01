@@ -2,6 +2,7 @@ package com.jevexplore.server.domain.search.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.jevexplore.server.global.support.CamelCaseKeys;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.util.HashSet;
 import java.util.List;
@@ -20,21 +21,46 @@ import java.util.UUID;
  * historyId: 이 질문이 남은 질문 기록 (ready일 때). 결과 화면 주소에 씀 (이어 묻기는 sessionId로).
  * end면 기록 안 남아서 없음. 기록 저장이 실패했을 때도 없으니 프론트는 없을 때도 결과를 보여 줘야 함
  */
+@Schema(description = "자연어 검색 응답. status(ready | end)에 따라 해당하는 칸만 내려감")
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record SearchResponse(
+        @Schema(description = "응답 상태. ready(검색 결과) 또는 end(검색 불가 안내)", allowableValues = {"ready", "end"}, example = "ready")
         String status,
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                description = "검색 세션 ID (ready일 때). 이어 묻기 시 previousSessionId로 보냄", example = "s-1")
         String sessionId,
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                description = "질문 해석·조건 안내 문구 (ready일 때)")
         List<String> notes,
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                description = "검색할 수 없는 이유 안내 문구 (end일 때)", example = "'몽고'에 맞는 항목이 목록에 없어서 검색할 수 없어요.")
         String guide,
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                description = "결과 모양 메타 ({type: find | top_n | count | aggregate | group_count | table | value, ...})")
         Map<String, Object> shape,
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                description = "결과 전체 수 (rows가 잘렸어도 전체). find·top_n은 사람 수, group_count는 그룹 수, count·aggregate는 1. "
+                        + "Text2Cypher(table, value)가 전체 수를 못 세면 칸이 빠짐 (그때는 500건 이상)", example = "3")
         Long total,
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                description = "결과 행 배열 (shape.type마다 키 구조가 다름, 키는 camelCase)")
         List<Map<String, Object>> rows,
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                description = "Text2Cypher(table, value) 결과의 컬럼 순서 (rows 키와 같은 규칙)")
         List<String> columns,
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                description = "검색 조건 맥락 (사업·고객사·필터 초기값 등)")
         Map<String, Object> context,
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                description = "결과 인물 요약 목록 (find, top_n 결과에서만)")
         List<Map<String, Object>> people,
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                description = "근거 서브그래프 ({nodes, edges})")
         Map<String, Object> evidence,
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                description = "추천 후속 질문 목록")
         List<String> followUps,
-        @io.swagger.v3.oas.annotations.media.Schema(requiredMode = io.swagger.v3.oas.annotations.media.Schema.RequiredMode.NOT_REQUIRED,
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
                 description = "질문 기록 ID (결과 화면 주소용). end이거나 기록 저장이 실패했을 때는 없음. "
                         + "없어도 검색 결과는 그대로 보여 주고 주소만 기록 없이 둠")
         UUID historyId

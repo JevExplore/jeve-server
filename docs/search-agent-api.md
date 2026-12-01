@@ -2,7 +2,7 @@
 
 Spring(jeve-server)이 부르는 검색 에이전트(graphdb 쪽 FastAPI) API. 화면(jeve-client)은 에이전트를 직접 부르지 않고 7절의 Spring API만 부름.
 
-- 기존 질문 API(#23)에 칸을 늘림 (되묻기 `/search/answers`·`status: "ask"`는 jeve-graphdb#68에서 제거됨). **[추가]** 표시가 새로 요청하는 것
+- 기존 질문 API(#23)에 칸을 늘림 (되묻기 `/search/answers`·`status: "ask"`는 jeve-graphdb#68에서 제거 예정(PR #72), 서버는 #118에서 먼저 제거). **[추가]** 표시가 새로 요청하는 것
 - 값이 정해지지 않은 건 **[확인 필요]**로 표시. 에이전트 쪽에서 다르게 하려면 이 문서를 고쳐서 PR로 알려 주세요
 - 기준 화면: Figma User1 / Main (관계 그래프, 결과 인물, 인물 상세 모달 96:31). client 타입은 `jeve-client/src/features/graph/types.ts`
 
@@ -200,7 +200,7 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 
 ## 3. (제거됨) `POST /search/answers`
 
-jeve-graphdb#68에서 되묻기가 제거되어 삭제됨 (`status`는 `ready`, `end` 두 가지만 사용).
+jeve-graphdb#68에서 되묻기 제거 예정(PR #72, 머지 전). 서버는 #118에서 먼저 제거했으며, 검색 에이전트 배포(jeve-graphdb#55)는 #72 머지 뒤에 진행 (`status`는 `ready`, `end` 두 가지만 사용).
 
 ## 4. 노드 이웃 `GET /graph/nodes/{id}/neighbors` **[추가]**
 
@@ -286,7 +286,7 @@ jeve-graphdb#68에서 되묻기가 제거되어 삭제됨 (`status`는 `ready`, 
 |---|---|
 | `clients` | 참여한 고객사 (최근 순, 중복 없음) |
 | `skills` | 숙련 순 |
-| `reason` | 그 세션 검색에서 이 사람이 결과에 든 까닭 한 줄. 같은 사람도 검색마다 다르니 `session_id`로 정함. `session_id`가 없거나 그 결과에 이 사람이 없으면 null |
+| `reason` | (화면 미사용, jeve-client#98에서 제거) 그 세션 검색에서 이 사람이 결과에 든 까닭 한 줄. `session_id`가 없거나 그 결과에 이 사람이 없으면 null |
 | `business_projects` | `business_code` 사업의 프로젝트 (최근 순). 없으면 빈 배열 |
 | `history` | 전체 프로젝트 이력 (최근 순). 입사 전 이력 포함 |
 | `phase` | 사업 안 단계. 없으면 null |
