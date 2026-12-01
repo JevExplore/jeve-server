@@ -36,7 +36,6 @@ public enum ErrorStatus {
 
     // 검색. 검색 에이전트 오류 키를 바꾼 것 (SearchAgentClient)
     SEARCH_INVALID_PREVIOUS(HttpStatus.BAD_REQUEST, "SEARCH4001", "이어서 검색할 수 없습니다. 새 검색으로 다시 보내 주세요."),
-    SEARCH_INVALID_ANSWER(HttpStatus.BAD_REQUEST, "SEARCH4002", "답 번호가 올바르지 않습니다."),
     SEARCH_SESSION_NOT_FOUND(HttpStatus.NOT_FOUND, "SEARCH4041", "검색이 없거나 끝났습니다. 처음부터 다시 검색해 주세요."),
     SEARCH_NOT_FOUND(HttpStatus.NOT_FOUND, "SEARCH4042", "그래프에 없는 노드나 사람입니다."),
     SEARCH_HISTORY_NOT_FOUND(HttpStatus.NOT_FOUND, "SEARCH4043", "질문 기록을 찾을 수 없습니다."),

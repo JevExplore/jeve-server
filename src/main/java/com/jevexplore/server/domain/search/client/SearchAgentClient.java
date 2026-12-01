@@ -67,10 +67,6 @@ public class SearchAgentClient {
         return post("/search/questions", new QuestionRequest(question, previousSessionId, userId));
     }
 
-    public AgentSearchResponse sendAnswers(String sessionId, Map<String, List<Integer>> answers, String userId) {
-        return post("/search/answers", new AnswerRequest(sessionId, answers, userId));
-    }
-
     /**
      * 저장된 쿼리로 결과 다시 만들기 (명세 8절 [요청]). questions는 새 세션이 이어 묻기 맥락을 갖게 처음 질문부터 순서대로.
      * 응답은 질문 보내기의 ready와 같은 모양에 새 session_id
@@ -177,7 +173,6 @@ public class SearchAgentClient {
         }
         return switch (errorKey) {
             case "INVALID_PREVIOUS" -> ErrorStatus.SEARCH_INVALID_PREVIOUS;
-            case "INVALID_ANSWER" -> ErrorStatus.SEARCH_INVALID_ANSWER;
             case "SESSION_NOT_FOUND" -> ErrorStatus.SEARCH_SESSION_NOT_FOUND;
             case "NOT_FOUND" -> ErrorStatus.SEARCH_NOT_FOUND;
             case "UPSTREAM_FAILED" -> ErrorStatus.SEARCH_UPSTREAM_FAILED;
@@ -208,12 +203,6 @@ public class SearchAgentClient {
     private record QuestionRequest(
             String question,
             @JsonProperty("previous_session_id") String previousSessionId,
-            @JsonProperty("user_id") String userId) {
-    }
-
-    private record AnswerRequest(
-            @JsonProperty("session_id") String sessionId,
-            Map<String, List<Integer>> answers,
             @JsonProperty("user_id") String userId) {
     }
 

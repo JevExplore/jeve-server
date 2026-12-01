@@ -2,7 +2,6 @@ package com.jevexplore.server.domain.search.service;
 
 import com.jevexplore.server.domain.search.client.SearchAgentClient;
 import com.jevexplore.server.domain.search.dto.AgentSearchResponse;
-import com.jevexplore.server.domain.search.dto.SearchAnswerRequest;
 import com.jevexplore.server.domain.search.dto.SearchQuestionRequest;
 import com.jevexplore.server.domain.search.dto.SearchResponse;
 import com.jevexplore.server.domain.search.repository.HistoryLink;
@@ -22,7 +21,7 @@ import java.util.UUID;
 
 /**
  * userId를 같이 넘겨서 에이전트가 세션 주인을 확인함 (남의 sessionId로 이어서 검색 못 하게).
- * 질문이 받아들여지면(ready, ask) 질문 기록을 남김 (#81). end(검색할 수 없는 질문)는 안 남김.
+ * 질문이 받아들여지면(ready) 질문 기록을 남김 (#81). end(검색할 수 없는 질문)는 안 남김.
  * 어느 기록에 붙일지는 서버가 에이전트 sessionId로 정함 (SearchSessionHistoryRepository)
  */
 @Slf4j
@@ -31,7 +30,6 @@ import java.util.UUID;
 public class SearchService {
 
     private static final String READY = "ready";
-    private static final String ASK = "ask";
 
     private final SearchAgentClient searchAgentClient;
     private final QuestionHistoryService questionHistoryService;
@@ -51,7 +49,7 @@ public class SearchService {
         }
         AgentSearchResponse agent = searchAgentClient.sendQuestion(request.question(), request.previousSessionId(), userId);
         SearchResponse response = SearchResponse.from(agent);
-        if (!READY.equals(response.status()) && !ASK.equals(response.status())) {
+        if (!READY.equals(response.status())) {
             return response;
         }
         if (linkUnknown) {
@@ -67,7 +65,7 @@ public class SearchService {
         Optional<HistoryLink> recorded;
         try {
             recorded = questionHistoryService.recordQuestion(user, previous.orElse(null), request.question(),
-                    READY.equals(response.status()), resultCount(response), resultQuery(agent));
+                    resultCount(response), resultQuery(agent));
         } catch (DataAccessException e) {
             log.warn("질문 기록 저장 실패: {}", e.getClass().getSimpleName());
             // 이 단계가 기록에 없으니 이 세션에서 더 이어 물어도 그 기록에 안 붙게 (붙이면 중간 질문이 빠진 채 쌓임)
@@ -81,50 +79,6 @@ public class SearchService {
         }
         remember(response, user, recorded.get());
         return response.withHistoryId(recorded.get().historyId());
-    }
-
-    public SearchResponse sendAnswers(String userId, SearchAnswerRequest request) {
-        UUID user = UUID.fromString(userId);
-        Optional<HistoryLink> link = Optional.empty();
-        boolean linkUnknown = false;
-        try {
-            link = sessionHistory.find(request.sessionId(), user);
-        } catch (DataAccessException e) {
-            log.warn("되묻기 질문 기록 연결 조회 실패: {}", e.getClass().getSimpleName());
-            linkUnknown = true;
-        }
-        AgentSearchResponse agent = searchAgentClient.sendAnswers(request.sessionId(), request.answers(), userId);
-        SearchResponse response = SearchResponse.from(agent);
-        if (!READY.equals(response.status()) && !ASK.equals(response.status())) {
-            return response;
-        }
-        if (linkUnknown) {
-            // 또 실패하면 어느 기록인지 모르니 기록 없이 결과만 (아래 isEmpty 경로)
-            link = findAgain(request.sessionId(), user).orElse(Optional.empty());
-        }
-        if (link.isEmpty()) {
-            return response;
-        }
-        // ready면 결과 인원·쿼리를 남김 (인원을 모르는 모양이면 null로 덮어서 앞 단계 인원이 안 남게).
-        // 지운 기록이거나 단계가 안 맞으면(다른 탭이 먼저 이어 물음) ID를 안 붙이고 이후도 안 붙게.
-        // 기록 처리가 실패해도 에이전트는 이미 답을 처리했으니 결과는 그대로 줌 (같은 답을 다시 보내면 SEARCH4041일 수 있음)
-        HistoryLink current = link.get();
-        boolean applied;
-        try {
-            applied = READY.equals(response.status())
-                    ? questionHistoryService.recordResult(user, current, resultCount(response), resultQuery(agent))
-                    : questionHistoryService.isCurrent(user, current);
-        } catch (DataAccessException e) {
-            log.warn("되묻기 질문 기록 처리 실패: {}", e.getClass().getSimpleName());
-            remember(response, user, current.detached());
-            return response;
-        }
-        if (!applied) {
-            remember(response, user, current.detached());
-            return response;
-        }
-        remember(response, user, current);
-        return response.withHistoryId(current.historyId());
     }
 
     /**
@@ -163,7 +117,7 @@ public class SearchService {
         }
     }
 
-    /** 새로 받은 sessionId로 다음 이어 묻기·답이 같은 기록 그 단계를 찾게 */
+    /** 새로 받은 sessionId로 다음 이어 묻기가 같은 기록 그 단계를 찾게 */
     private void remember(SearchResponse response, UUID userId, HistoryLink link) {
         if (response.sessionId() != null) {
             sessionHistory.save(response.sessionId(), userId, link);

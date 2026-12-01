@@ -13,7 +13,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * 검색 에이전트 sessionId → 질문 기록 ID (Redis). 이어 묻기·되묻기 답이 어느 기록에 붙을지 서버가 정함.
+ * 검색 에이전트 sessionId → 질문 기록 ID (Redis). 이어 묻기가 어느 기록에 붙을지 서버가 정함.
  * 프론트가 보낸 기록 ID를 믿으면 같은 사람의 다른 검색 기록에 섞일 수 있어서 (#81). DB 칸을 늘리지 않으려고 Redis에 둠
  * - 키 search:session-history:{sessionId}, 값 {userId}:{historyId}:{step}. 값에 userId를 넣어서 남의 세션이면 못 찾음.
  *   step은 그 세션이 시작된 기록 단계 (HistoryLink)
