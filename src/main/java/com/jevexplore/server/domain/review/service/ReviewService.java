@@ -4,6 +4,7 @@ import com.jevexplore.server.domain.review.client.NormalizationApiClient;
 import com.jevexplore.server.domain.review.dto.ReviewDecisionRequest;
 import com.jevexplore.server.domain.review.dto.ReviewListResponse;
 import com.jevexplore.server.domain.review.dto.ReviewOpenRequest;
+import com.jevexplore.server.domain.review.repository.ActorNameRepository;
 import com.jevexplore.server.domain.review.repository.PersonNameRepository;
 import com.jevexplore.server.global.support.CamelCaseKeys;
 import lombok.RequiredArgsConstructor;
@@ -11,10 +12,13 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
@@ -28,9 +32,10 @@ public class ReviewService {
 
     private final NormalizationApiClient normalizationApiClient;
     private final PersonNameRepository personNameRepository;
+    private final ActorNameRepository actorNameRepository;
 
     public ReviewListResponse list(String personId, String status, int limit, int offset) {
-        return new ReviewListResponse(withPersonNames(
+        return new ReviewListResponse(withNames(
                 CamelCaseKeys.convertList(normalizationApiClient.listReviews(personId, status, limit, offset))));
     }
 
@@ -39,7 +44,7 @@ public class ReviewService {
         body.put("row_id", request.rowId());
         body.put("source_revision", request.sourceRevision());
         body.put("branch", request.branch());
-        return withPersonName(CamelCaseKeys.convertMap(normalizationApiClient.openReview(body)));
+        return withNames(CamelCaseKeys.convertMap(normalizationApiClient.openReview(body)));
     }
 
     /** actor는 로그인한 ADMIN의 userId. 화면이 보낸 값은 안 씀 */
@@ -66,32 +71,39 @@ public class ReviewService {
         Map<String, Object> decided = CamelCaseKeys.convertMap(normalizationApiClient.decide(taskId, body));
         log.info("검토 결정 actor={} taskId={} action={}", actorId, taskId, request.action());
         // 결정은 이미 저장된 뒤라 이름 조회(DB 커넥션 대기 포함)로 응답을 늦추지 않음. 늦어서 화면이 끊고 다시 보내면 409.
-        // 화면은 결정 응답의 카드를 안 씀(목록을 다시 받음). 모양만 목록·열기와 같게 personName은 null
-        return withName(decided, Map.of());
+        // 화면은 결정 응답의 카드를 안 씀(목록을 다시 받음). 모양만 목록·열기와 같게 personName·actorName은 null
+        return withName(decided, Map.of(), Map.of());
     }
 
     /**
-     * 카드마다 personName (identity.person.person_name). 정규화 서버는 person_id만 줘서 화면 '사람' 칸에 쓰려고 붙임.
-     * 목록은 한 번에 조회. 없는 사람이면 null
+     * 카드마다 personName(identity.person.person_name)과 lastDecision.actorName(auth.app_user.display_name).
+     * 목록은 각각 한 번에 조회. 없거나 조회 실패면 null
      */
-    private List<Map<String, Object>> withPersonNames(List<Map<String, Object>> reviews) {
+    private List<Map<String, Object>> withNames(List<Map<String, Object>> reviews) {
         Set<String> personIds = reviews.stream()
                 .map(review -> review.get("personId"))
                 .filter(String.class::isInstance)
                 .map(String.class::cast)
                 .collect(Collectors.toSet());
-        Map<String, String> names = findNamesOrEmpty(personIds);
-        return reviews.stream().map(review -> withName(review, names)).toList();
+        Set<UUID> actorIds = reviews.stream()
+                .map(ReviewService::extractActorId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<String, String> personNames = findPersonNamesOrEmpty(personIds);
+        Map<UUID, String> actorNames = findActorNamesOrEmpty(actorIds);
+        return reviews.stream().map(review -> withName(review, personNames, actorNames)).toList();
     }
 
-    private Map<String, Object> withPersonName(Map<String, Object> review) {
+    private Map<String, Object> withNames(Map<String, Object> review) {
         Object personId = review.get("personId");
-        Map<String, String> names = personId instanceof String id ? findNamesOrEmpty(List.of(id)) : Map.of();
-        return withName(review, names);
+        Map<String, String> personNames = personId instanceof String id ? findPersonNamesOrEmpty(List.of(id)) : Map.of();
+        UUID actorId = extractActorId(review);
+        Map<UUID, String> actorNames = actorId != null ? findActorNamesOrEmpty(List.of(actorId)) : Map.of();
+        return withName(review, personNames, actorNames);
     }
 
     /** 이름은 보조 정보라 조회가 실패해도 카드는 그대로 주고 personName만 null. 메시지에 SQL이 들어가서 종류만 남김 */
-    private Map<String, String> findNamesOrEmpty(java.util.Collection<String> personIds) {
+    private Map<String, String> findPersonNamesOrEmpty(Collection<String> personIds) {
         try {
             return personNameRepository.findNames(personIds);
         } catch (DataAccessException e) {
@@ -100,11 +112,54 @@ public class ReviewService {
         }
     }
 
-    private static Map<String, Object> withName(Map<String, Object> review, Map<String, String> names) {
+    /** 보낸 사람 이름도 보조 정보라 조회가 실패해도 카드는 그대로 주고 actorName만 null */
+    private Map<UUID, String> findActorNamesOrEmpty(Collection<UUID> actorIds) {
+        if (actorIds.isEmpty()) {
+            return Map.of();
+        }
+        try {
+            return actorNameRepository.findNames(actorIds);
+        } catch (DataAccessException e) {
+            log.warn("검토 카드 결정자 이름 조회 실패: {}", e.getClass().getSimpleName());
+            return Map.of();
+        }
+    }
+
+    private static Map<String, Object> withName(Map<String, Object> review,
+                                                Map<String, String> personNames,
+                                                Map<UUID, String> actorNames) {
         Map<String, Object> named = new LinkedHashMap<>(review);
         // 조회할 때처럼 문자열 personId만. 숫자 123과 "123"이 같은 이름을 받지 않게
-        named.put("personName", review.get("personId") instanceof String id ? names.get(id) : null);
+        named.put("personName", review.get("personId") instanceof String id ? personNames.get(id) : null);
+        Object lastDecision = review.get("lastDecision");
+        if (lastDecision instanceof Map<?, ?> decisionMap) {
+            Map<String, Object> namedDecision = new LinkedHashMap<>();
+            decisionMap.forEach((k, v) -> namedDecision.put(String.valueOf(k), v));
+            UUID actorId = parseUuid(decisionMap.get("actor"));
+            namedDecision.put("actorName", actorId != null ? actorNames.get(actorId) : null);
+            named.put("lastDecision", namedDecision);
+        }
         return named;
+    }
+
+    private static UUID extractActorId(Map<String, Object> review) {
+        Object lastDecision = review.get("lastDecision");
+        if (!(lastDecision instanceof Map<?, ?> decisionMap)) {
+            return null;
+        }
+        return parseUuid(decisionMap.get("actor"));
+    }
+
+    /** actor가 UUID가 아닌 값(예: system)이면 예외 없이 null */
+    private static UUID parseUuid(Object value) {
+        if (!(value instanceof String text) || text.isBlank()) {
+            return null;
+        }
+        try {
+            return UUID.fromString(text);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     private static void putIfPresent(Map<String, Object> body, String key, Object value) {

@@ -77,6 +77,9 @@ class ReviewControllerTest {
     @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
     private com.jevexplore.server.domain.review.repository.PersonNameRepository personNameRepository;
 
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+    private com.jevexplore.server.domain.review.repository.ActorNameRepository actorNameRepository;
+
     private AppUser admin;
     private String adminToken;
     private String userToken;
@@ -159,12 +162,70 @@ class ReviewControllerTest {
 
     @Test
     void 결정_응답은_이름을_조회하지_않는다() throws Exception {
-        org.mockito.Mockito.clearInvocations(personNameRepository);
-        server.respond(200, CARD);
+        org.mockito.Mockito.clearInvocations(personNameRepository, actorNameRepository);
+        server.respond(200, cardWithDecision(admin.getUserId().toString()));
 
-        decide("{\"action\": \"approve\", \"decisionRevision\": 3}").andExpect(status().isOk());
+        decide("{\"action\": \"approve\", \"decisionRevision\": 3}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.personName").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.result.lastDecision.actorName").value(org.hamcrest.Matchers.nullValue()));
         org.mockito.Mockito.verify(personNameRepository, org.mockito.Mockito.never())
                 .findNames(org.mockito.ArgumentMatchers.any());
+        org.mockito.Mockito.verify(actorNameRepository, org.mockito.Mockito.never())
+                .findNames(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void 마지막_결정에_보낸_사람_이름을_한_번에_붙이고_막힌_계정도_보인다() throws Exception {
+        AppUser inactiveAdmin = AppUser.create("review-test-inactive", "unused", "비활성 관리자", UserRole.ADMIN);
+        inactiveAdmin.deactivate();
+        inactiveAdmin = appUserRepository.saveAndFlush(inactiveAdmin);
+        UUID missingActorId = UUID.randomUUID();
+
+        String cards = "["
+                + cardWithDecision(admin.getUserId().toString()) + ","
+                + cardWithDecision(inactiveAdmin.getUserId().toString()) + ","
+                + cardWithDecision(missingActorId.toString()) + ","
+                + cardWithDecision("system") + ","
+                + CARD
+                + "]";
+        org.mockito.Mockito.clearInvocations(actorNameRepository);
+        server.respond(200, cards);
+
+        mockMvc.perform(get("/api/v1/admin/reviews").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.reviews[0].lastDecision.actorName").value("검토 테스트"))
+                .andExpect(jsonPath("$.result.reviews[1].lastDecision.actorName").value("비활성 관리자"))
+                .andExpect(jsonPath("$.result.reviews[2].lastDecision.actorName").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.result.reviews[3].lastDecision.actorName").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.result.reviews[4].lastDecision").doesNotExist());
+
+        // 목록 여러 장이어도 auth.app_user 조회는 한 번만
+        org.mockito.Mockito.verify(actorNameRepository, org.mockito.Mockito.times(1))
+                .findNames(org.mockito.ArgumentMatchers.any());
+
+        // 카드 열기 응답에도 actorName
+        server.respond(200, cardWithDecision(inactiveAdmin.getUserId().toString()));
+        open().andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.lastDecision.actorName").value("비활성 관리자"));
+    }
+
+    @Test
+    void 보낸_사람_이름_조회가_실패해도_카드는_주고_actorName만_null() throws Exception {
+        org.mockito.Mockito.doThrow(new org.springframework.dao.DataAccessResourceFailureException("db down"))
+                .when(actorNameRepository).findNames(org.mockito.ArgumentMatchers.any());
+        server.respond(200, cardWithDecision(admin.getUserId().toString()));
+
+        open().andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.taskId").value(7))
+                .andExpect(jsonPath("$.result.lastDecision.actor").value(admin.getUserId().toString()))
+                .andExpect(jsonPath("$.result.lastDecision.actorName").value(org.hamcrest.Matchers.nullValue()));
+        org.mockito.Mockito.reset(actorNameRepository);
+    }
+
+    private static String cardWithDecision(String actor) {
+        return CARD.replace("\"last_decision\": null",
+                "\"last_decision\": {\"actor\": \"" + actor + "\", \"note\": \"확인 요청\"}");
     }
 
     @Test
