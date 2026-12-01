@@ -156,7 +156,7 @@ public class ReviewService {
             return null;
         }
         try {
-            return UUID.fromString(text);
+            return UUID.fromString(text.strip());
         } catch (IllegalArgumentException e) {
             return null;
         }

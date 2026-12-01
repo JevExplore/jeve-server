@@ -25,6 +25,7 @@ public class ActorNameRepository {
      */
     public ActorNameRepository(DataSource dataSource,
                                @Value("${app.review.person-name-query-timeout-seconds}") int timeoutSeconds) {
+        // 0이면 JDBC 제한이 풀리고 음수는 의미가 없어서 시작할 때 막음
         if (timeoutSeconds < 1) {
             throw new IllegalArgumentException("app.review.person-name-query-timeout-seconds는 1 이상이어야 합니다");
         }
