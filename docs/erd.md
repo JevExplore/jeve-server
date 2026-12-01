@@ -3,7 +3,7 @@
 2026-12-01 기준. `src/main/resources/db/migration`의 V1~V4(main), V5(#82, 머지 대기), V6(#107, #82 다음 머지)를 빈 DB에 차례로 돌린 결과를 그대로 옮김. 테이블 29개, 뷰 2개.
 
 - 구조의 원본은 Flyway SQL이고 이 문서는 읽기용 정리. 둘이 다르면 SQL이 맞음
-- 그림으로 보려면 `docs/erd.dbml`을 dbdiagram.io 에디터에 그대로 붙여 넣음 (아래 "논리 묶음"별로 묶여 보임). 같은 내용의 SQL(`docs/erd-dbdiagram.sql`)은 에디터에 붙이면 문법 오류가 나고 Import → PostgreSQL로만 들어감. 둘 다 칸·PK·UNIQUE·FK는 마이그레이션 결과와 같고, CHECK는 Note로 옮김. 뷰와 인덱스는 없음
+- 그림으로 보려면 `docs/erd.dbml`을 dbdiagram.io 에디터에 그대로 붙여 넣음 (아래 "논리 묶음"별로 묶여 보임). 같은 내용의 SQL(`docs/erd-dbdiagram.sql`)은 에디터에 붙이면 문법 오류가 나고 Import → PostgreSQL로만 들어감. 둘 다 칸·PK·UNIQUE·FK는 마이그레이션 결과와 같고, CHECK는 Note로 옮김. 뷰와 인덱스는 없음. `erd.dbml`은 `scripts/erd/build.sh`가 만듦
 - 스키마를 바꾸는 PR은 이 문서도 같이 고침 (아래 "바꿀 때")
 - `talent_v2`는 팀원 실험 스키마라 여기에 없고 마이그레이션도 안 건드림
 
@@ -761,4 +761,5 @@ docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -
 - 테이블·칸·제약 변경은 팀에 먼저 물어보고 정함 (`CLAUDE.md` "먼저 물어볼 것")
 - 새 `V{n}__설명.sql`로만. 이미 머지된 V 파일은 고치지 않음. dev RDS도 손으로 안 바꿈 (Flyway 기록과 어긋나서 다음 배포가 막힘)
 - dev는 Flyway 전에 만들어진 스키마라 빈 DB와 다를 수 있음. PR 전에 dev 덤프 복구본에서 `dev` 프로필로 기동 확인 (`docs/next-tasks.md` 1절이 그 절차)
-- 같은 PR에서 이 문서의 해당 테이블, 관계도, 변경 이력, "초안에서 더한 칸과 이유", `docs/erd.dbml`, `docs/erd-dbdiagram.sql`을 고침
+- 같은 PR에서 이 문서의 해당 테이블, 관계도, 변경 이력, "초안에서 더한 칸과 이유", `docs/erd-dbdiagram.sql`을 고침
+- 그다음 레포 루트에서 `docker compose up -d --wait && scripts/erd/build.sh`. 로컬 docker에 임시 DB를 만들어 마이그레이션을 다 돌리고 `docs/erd.dbml`을 다시 만든 뒤, `docs/erd-dbdiagram.sql`이 그 결과와 다르면 diff를 보이고 멈춤. 새 테이블이면 `scripts/erd/to_dbml.py`의 `GROUPS`(논리 묶음)에 넣어야 함 (빠지면 멈춤)

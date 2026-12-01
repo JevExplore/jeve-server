@@ -1,7 +1,6 @@
-// JevE RDS ERD (Flyway V1~V6, 2026-12-01). dbdiagram.io 에디터에 그대로 붙여 넣는 DBML
+// JevE RDS ERD. dbdiagram.io 에디터에 그대로 붙여 넣는 DBML. 이 파일은 scripts/erd/build.sh가 만듦 (손으로 고치지 않음)
 // 원본은 src/main/resources/db/migration. CHECK 제약은 Note로 옮김. 뷰 2개(final.participation_role, participation_tech)와 인덱스는 없음. talent_v2 제외
-// 스키마를 바꾸면 docs/erd-dbdiagram.sql과 이 파일을 같이 고침 (docs/erd.md "바꿀 때")
-
+// 색: 로그인 파랑, 원천 회색, 기준 초록, 정규화 작업 주황, 확정 보라, 내보내기 빨강
 
 Table auth.app_user [headercolor: #2E86DE] {
   user_id uuid [pk, default: `gen_random_uuid()`]
@@ -424,26 +423,44 @@ Table ops.outbox [headercolor: #C0392B] {
 }
 
 // 관계
-Ref: ops.refresh_job.change_id > master.change_log.change_id
-Ref: ops.refresh_job.rule_id > dictionary.rule.rule_id
-Ref: ops.refresh_target.job_id > ops.refresh_job.job_id
-Ref: ops.refresh_target.(row_id, expected_source_revision) > work.career.(row_id, source_revision)
-Ref: search.query_history.user_id > auth.app_user.user_id
-Ref: master.project.client_id > master.client.client_id
-Ref: master.project.domain_id > master.domain.domain_id
-Ref: master.project.program_id > master.program.program_id
-Ref: master.client.domain_id > master.domain.domain_id
-Ref: master.program.client_id > master.client.client_id
-Ref: source.row.person_id > identity.person.person_id
-Ref: source.row.source_id > source.document.source_id
-Ref: master.change_log.task_id > work.review_task.task_id
-Ref: work.career.(row_id, source_revision) > source.row.(row_id, source_revision)
 Ref: dictionary.rule_version.client_id > master.client.client_id
 Ref: dictionary.rule_version.evidence_decision_id > work.decision_log.decision_id
 Ref: dictionary.rule_version.project_id > master.project.project_id
 Ref: dictionary.rule_version.role_id > master.role.role_id
 Ref: dictionary.rule_version.rule_id > dictionary.rule.rule_id
 Ref: dictionary.rule_version.tech_id > master.tech.tech_id
+Ref: final.approval.(row_id, source_revision) > work.career.(row_id, source_revision)
+Ref: final.participation.client_id > master.client.client_id
+Ref: final.participation.domain_id > master.domain.domain_id
+Ref: final.participation.person_id > identity.person.person_id
+Ref: final.participation.program_id > master.program.program_id
+Ref: final.participation.project_id > master.project.project_id
+Ref: final.participation_segment.(approval_id, row_id) > final.approval.(approval_id, row_id)
+Ref: final.participation_segment.participation_id > final.participation.participation_id
+Ref: final.person_tech.person_id > identity.person.person_id
+Ref: final.person_tech.tech_id > master.tech.tech_id
+Ref: final.segment_role.role_id > master.role.role_id
+Ref: final.segment_role.row_id > final.participation_segment.row_id
+Ref: final.segment_tech.row_id > final.participation_segment.row_id
+Ref: final.segment_tech.tech_id > master.tech.tech_id
+Ref: master.change_log.task_id > work.review_task.task_id
+Ref: master.client.domain_id > master.domain.domain_id
+Ref: master.program.client_id > master.client.client_id
+Ref: master.project.client_id > master.client.client_id
+Ref: master.project.domain_id > master.domain.domain_id
+Ref: master.project.program_id > master.program.program_id
+Ref: ops.outbox.person_id > identity.person.person_id
+Ref: ops.refresh_job.change_id > master.change_log.change_id
+Ref: ops.refresh_job.rule_id > dictionary.rule.rule_id
+Ref: ops.refresh_target.job_id > ops.refresh_job.job_id
+Ref: ops.refresh_target.(row_id, expected_source_revision) > work.career.(row_id, source_revision)
+Ref: search.query_history.user_id > auth.app_user.user_id
+Ref: source.row.person_id > identity.person.person_id
+Ref: source.row.source_id > source.document.source_id
+Ref: work.career.(row_id, source_revision) > source.row.(row_id, source_revision)
+Ref: work.decision_log.item_id > work.norm_item.item_id
+Ref: work.decision_log.(rule_id, rule_revision) > dictionary.rule_version.(rule_id, revision)
+Ref: work.decision_log.task_id > work.review_task.task_id
 Ref: work.norm_item.(applied_rule_id, applied_rule_revision) > dictionary.rule_version.(rule_id, revision)
 Ref: work.norm_item.client_id > master.client.client_id
 Ref: work.norm_item.domain_id > master.domain.domain_id
@@ -454,26 +471,8 @@ Ref: work.norm_item.tech_id > master.tech.tech_id
 Ref: work.review_task.(row_id, source_revision) > work.career.(row_id, source_revision)
 Ref: work.review_task_item.item_id > work.norm_item.item_id
 Ref: work.review_task_item.task_id > work.review_task.task_id
-Ref: final.segment_role.role_id > master.role.role_id
-Ref: final.segment_role.row_id > final.participation_segment.row_id
-Ref: work.decision_log.item_id > work.norm_item.item_id
-Ref: work.decision_log.(rule_id, rule_revision) > dictionary.rule_version.(rule_id, revision)
-Ref: work.decision_log.task_id > work.review_task.task_id
-Ref: final.approval.(row_id, source_revision) > work.career.(row_id, source_revision)
-Ref: final.participation.client_id > master.client.client_id
-Ref: final.participation.domain_id > master.domain.domain_id
-Ref: final.participation.person_id > identity.person.person_id
-Ref: final.participation.program_id > master.program.program_id
-Ref: final.participation.project_id > master.project.project_id
-Ref: final.participation_segment.(approval_id, row_id) > final.approval.(approval_id, row_id)
-Ref: final.participation_segment.participation_id > final.participation.participation_id
-Ref: final.segment_tech.row_id > final.participation_segment.row_id
-Ref: final.segment_tech.tech_id > master.tech.tech_id
-Ref: final.person_tech.person_id > identity.person.person_id
-Ref: final.person_tech.tech_id > master.tech.tech_id
-Ref: ops.outbox.person_id > identity.person.person_id
 
-// 논리 묶음. 색: 로그인 파랑, 원천 회색, 기준 초록, 정규화 작업 주황, 확정 보라, 내보내기 빨강
+// 논리 묶음 (docs/erd.md "논리 묶음")
 // ① 로그인: 다른 묶음과 FK 없음
 TableGroup login [color: #2E86DE] {
   auth.app_user

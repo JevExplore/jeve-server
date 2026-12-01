@@ -3,7 +3,7 @@
 엔티티 정규화 Agent와 관계형 인재 지식 그래프 백엔드
 
 > 남은 작업과 순서는 [`docs/next-tasks.md`](docs/next-tasks.md). 처음 이어받으면 거기부터
-> DB 테이블 구조와 변경 이력은 [`docs/erd.md`](docs/erd.md)
+> DB 테이블 구조와 변경 이력은 [`docs/erd.md`](docs/erd.md). 그림은 [`docs/erd.dbml`](docs/erd.dbml)을 dbdiagram.io에 붙여 넣음
 
 ## Stack
 Java 21, Spring Boot 4.1, PostgreSQL 18, Neo4j 5, Redis 7, Flyway

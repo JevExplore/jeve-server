@@ -334,6 +334,7 @@ main 머지가 곧 배포. #86, #89, #91, #94는 11/29에 머지·배포 끝남
   - 묶는 기준: 규칙별 최신 revision 중 `status = 'active'`만, `(type, code)`별로 표기 묶음 (코드는 종류 안에서만 고유라 코드만으로 묶으면 섞일 수 있음)
   - 맞출 화면: jeve-client `src/mocks/dictionary.ts`의 `MOCK_DICTIONARY`(`DictionaryEntry`: `{type, code, name, category, aliases}`), `MOCK_DICTIONARY_VERSION`
   - 검토 대기 별칭(`src/mocks/dictionary-pending.ts`)은 이 표에 없을 수 있어서 범위 밖
+- [ ] 사전 편집 API (#106 남은 항목, 설계 먼저): 화면에서 별칭 추가·끄기. 지우지 않고 새 revision을 쌓음. 추가할 때 입력한 그대로 `alias_text`(V6)에, 정규화한 키를 `alias_key`에 (키 정규화는 jev `lookup_key`와 같은 규칙으로 맞춤). 사전이 바뀌면 다시 판정해야 해서 `ops.refresh_job`(`RULE_CHANGE`)을 누가 만들지 jev와 정함
 - [ ] 관리자 홈 요약, 처리 내역은 jeve-jev 이슈 #38 답 오면 (jev가 줄 수 있는 응답을 물어 둔 상태)
 
 ## 5. access token 버전 확인 켜기 (#78 → #76)
