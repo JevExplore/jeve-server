@@ -14,6 +14,8 @@ import javax.sql.DataSource;
  * 질문 기록 저장은 실패해도 검색 결과를 그대로 돌려주는 부가 기능이다.
  * 공용 Hikari 풀을 같이 쓰면 풀이 꽉 찼을 때 커넥션 대기(dev 10초)만큼 검색 응답이 늦어지므로,
  * 기록 전용 풀(기본 최대 2, 최소 유지 0, 대기 1.5초)로 분리해 짧게 끊는다.
+ * 현재는 QuestionHistoryRepository의 질문 기록 API 전체(저장·목록·수정·삭제·다시 열기)가 이 풀을 공유하며,
+ * 조회 트래픽이 커지면 저장(create/appendFollowup)만 전용 풀로 분리할 수 있다.
  *
  * javax.sql.DataSource 빈을 직접 등록하지 않고 {@link SearchHistoryDataSourceHolder}로 감싸
  * Spring Boot의 기본 DataSource·JPA·Flyway 자동 설정에 개입하지 않는다.
