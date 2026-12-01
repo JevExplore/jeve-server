@@ -23,6 +23,8 @@
   ```bash
   # 한 번만. 기본 파일을 백업하고, 토큰 파일을 앞에 둬서 같은 이름(p2-3)은 토큰 파일 것이 남게 합침 (토큰은 화면에 안 나옴)
   (
+    # 이 터미널에 export KUBECONFIG=~/.kube/p2-3.yaml이 남아 있으면 아래 delete/use-context가 토큰 파일을 고쳐서 먼저 비움
+    unset KUBECONFIG
     set -e; cd ~/.kube
     chmod 600 p2-3.yaml
     [ -f config ] && cp -p config "config.bak-$(date +%Y%m%d)"
