@@ -26,27 +26,39 @@ import java.util.UUID;
 public record SearchResponse(
         @Schema(description = "응답 상태. ready(검색 결과) 또는 end(검색 불가 안내)", allowableValues = {"ready", "end"}, example = "ready")
         String status,
-        @Schema(description = "검색 세션 ID (ready일 때). 이어 묻기 시 previousSessionId로 보냄", example = "s-1", nullable = true)
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                description = "검색 세션 ID (ready일 때). 이어 묻기 시 previousSessionId로 보냄", example = "s-1")
         String sessionId,
-        @Schema(description = "질문 해석·조건 안내 문구 (ready일 때)", nullable = true)
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                description = "질문 해석·조건 안내 문구 (ready일 때)")
         List<String> notes,
-        @Schema(description = "검색할 수 없는 이유 안내 문구 (end일 때)", example = "'몽고'에 맞는 항목이 목록에 없어서 검색할 수 없어요.", nullable = true)
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                description = "검색할 수 없는 이유 안내 문구 (end일 때)", example = "'몽고'에 맞는 항목이 목록에 없어서 검색할 수 없어요.")
         String guide,
-        @Schema(description = "결과 모양 메타 ({type: find | top_n | count | aggregate | group_count | table | value, ...})", nullable = true)
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                description = "결과 모양 메타 ({type: find | top_n | count | aggregate | group_count | table | value, ...})")
         Map<String, Object> shape,
-        @Schema(description = "결과 행 수. Text2Cypher 전체 수 계산 제한을 넘기면 응답에서 빠짐", example = "3", nullable = true)
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                description = "결과 전체 수 (rows가 잘렸어도 전체). find·top_n은 사람 수, group_count는 그룹 수, count·aggregate는 1. "
+                        + "Text2Cypher(table, value)가 전체 수를 못 세면 칸이 빠짐 (그때는 500건 이상)", example = "3")
         Long total,
-        @Schema(description = "결과 행 배열 (shape.type마다 키 구조가 다름, 키는 camelCase)", nullable = true)
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                description = "결과 행 배열 (shape.type마다 키 구조가 다름, 키는 camelCase)")
         List<Map<String, Object>> rows,
-        @Schema(description = "Text2Cypher(table, value) 결과의 컬럼 순서 (rows 키와 같은 규칙)", nullable = true)
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                description = "Text2Cypher(table, value) 결과의 컬럼 순서 (rows 키와 같은 규칙)")
         List<String> columns,
-        @Schema(description = "검색 조건 맥락 (사업·고객사·필터 초기값 등)", nullable = true)
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                description = "검색 조건 맥락 (사업·고객사·필터 초기값 등)")
         Map<String, Object> context,
-        @Schema(description = "결과 인물 요약 목록", nullable = true)
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                description = "결과 인물 요약 목록 (find, top_n 결과에서만)")
         List<Map<String, Object>> people,
-        @Schema(description = "근거 서브그래프 ({nodes, edges})", nullable = true)
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                description = "근거 서브그래프 ({nodes, edges})")
         Map<String, Object> evidence,
-        @Schema(description = "추천 후속 질문 목록", nullable = true)
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                description = "추천 후속 질문 목록")
         List<String> followUps,
         @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
                 description = "질문 기록 ID (결과 화면 주소용). end이거나 기록 저장이 실패했을 때는 없음. "
