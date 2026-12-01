@@ -299,26 +299,25 @@ class SearchControllerTest {
         agent.respond(200, """
                 {"status": "ready", "session_id": "s-1", "notes": [], "shape": {"type": "find"}, "total": 1,
                  "rows": [{"person_id": "V0067", "name": "김민수"}],
-                 "context": {"business": {"code": "B0012", "name": "KEPLA"}, "client": null,
-                             "criteria": "business", "period": {"from": "2022-01", "to": "2026-06"}},
+                 "context": {"program": {"code": "B0012", "name": "KEPLA"}, "client": null,
+                             "criteria": "program", "period": {"from": "2022-01", "to": "2026-06"}},
                  "people": [{"person_id": "V0067", "name": "김민수", "project_count": 30, "colleague_count": 75,
                              "roles": ["PM"], "phases": ["1차"], "skills": ["Java"], "years": 31}],
                  "evidence": {"nodes": [{"id": "P0768", "kind": "project", "name": "KEPLA 1차", "code": "P0768",
-                                         "caption": "2022-01 ~ 2022-12", "contract_id": null}],
-                              "edges": [{"id": "V0067-PARTICIPATED-P0768", "type": "PARTICIPATED",
+                                         "caption": "2022-01 ~ 2022-12"}],
+                              "edges": [{"id": "V0067-PARTICIPATED_IN-P0768", "type": "PARTICIPATED_IN",
                                          "source": "V0067", "target": "P0768", "role": "PM"}]},
                  "follow_ups": ["이 중 PL을 맡은 사람"]}
                 """);
 
         askQuestion("{\"question\": \"KEPLA 같이 한 사람\"}")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result.context.business.code").value("B0012"))
+                .andExpect(jsonPath("$.result.context.program.code").value("B0012"))
                 .andExpect(jsonPath("$.result.context.client").value(nullValue()))
                 .andExpect(jsonPath("$.result.people[0].personId").value("V0067"))
                 .andExpect(jsonPath("$.result.people[0].projectCount").value(30))
                 .andExpect(jsonPath("$.result.people[0].project_count").doesNotExist())
-                .andExpect(jsonPath("$.result.evidence.nodes[0].contractId").value(nullValue()))
-                .andExpect(jsonPath("$.result.evidence.edges[0].type").value("PARTICIPATED"))
+                .andExpect(jsonPath("$.result.evidence.edges[0].type").value("PARTICIPATED_IN"))
                 .andExpect(jsonPath("$.result.followUps[0]").value("이 중 PL을 맡은 사람"));
     }
 

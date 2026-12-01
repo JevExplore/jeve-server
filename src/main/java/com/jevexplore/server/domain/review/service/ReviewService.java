@@ -75,6 +75,51 @@ public class ReviewService {
         return withName(decided, Map.of(), Map.of());
     }
 
+    /** 관리자 홈 요약 중계 (#125) */
+    public Map<String, Object> dashboardSummary(int top) {
+        return CamelCaseKeys.convertMap(normalizationApiClient.dashboardSummary(top));
+    }
+
+    /** 관리자 처리 내역 중계 (#125). changes 항목마다 personName·actorName을 한 번에 조회해 붙임 */
+    public Map<String, Object> listChanges(int limit, String before) {
+        Map<String, Object> body = CamelCaseKeys.convertMap(normalizationApiClient.listChanges(limit, before));
+        Object rawChanges = body.get("changes");
+        if (!(rawChanges instanceof List<?> items)) {
+            return body;
+        }
+        List<Map<String, Object>> changes = items.stream()
+                .filter(Map.class::isInstance)
+                .map(item -> {
+                    Map<String, Object> map = new LinkedHashMap<>();
+                    ((Map<?, ?>) item).forEach((k, v) -> map.put(String.valueOf(k), v));
+                    return map;
+                })
+                .toList();
+        Set<String> personIds = changes.stream()
+                .map(entry -> entry.get("personId"))
+                .filter(String.class::isInstance)
+                .map(String.class::cast)
+                .collect(Collectors.toSet());
+        Set<UUID> actorIds = changes.stream()
+                .map(entry -> parseUuid(entry.get("actor")))
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<String, String> personNames = findPersonNamesOrEmpty(personIds);
+        Map<UUID, String> actorNames = findActorNamesOrEmpty(actorIds);
+
+        List<Map<String, Object>> enriched = changes.stream().map(entry -> {
+            Map<String, Object> named = new LinkedHashMap<>(entry);
+            named.put("personName", entry.get("personId") instanceof String id ? personNames.get(id) : null);
+            UUID actorId = parseUuid(entry.get("actor"));
+            named.put("actorName", actorId != null ? actorNames.get(actorId) : null);
+            return named;
+        }).toList();
+
+        Map<String, Object> result = new LinkedHashMap<>(body);
+        result.put("changes", enriched);
+        return result;
+    }
+
     /**
      * 카드마다 personName(identity.person.person_name)과 lastDecision.actorName(auth.app_user.display_name).
      * 목록은 각각 한 번에 조회. 없거나 조회 실패면 null

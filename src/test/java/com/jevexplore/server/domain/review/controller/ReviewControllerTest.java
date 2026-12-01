@@ -394,6 +394,86 @@ class ReviewControllerTest {
         assertThat(server.lastPath).isNull();
     }
 
+    // ---- 관리자 홈 요약·처리 내역 중계 (#125) ----
+
+    @Test
+    void 관리자_홈_요약은_ADMIN만_호출하고_camelCase로_중계한다() throws Exception {
+        mockMvc.perform(get("/api/v1/admin/dashboard/summary").header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isForbidden());
+        assertThat(server.lastPath).isNull();
+
+        server.respond(200, """
+                {"timezone": "Asia/Seoul",
+                 "rows": {"total": 20, "in_progress": 1, "auto": 10, "reviewed": 5, "pending": 4},
+                 "pending_by_branch": {"client_project": 1, "tech": 2, "role": 1},
+                 "confidence_bands": {"high": 1, "medium": 2, "low": 1},
+                 "oldest_waiting_days": 3,
+                 "daily_approvals": [{"date": "2026-12-01", "approved": 2}],
+                 "repeated_notations": [{"branch": "role", "text": "영문 약칭 확인", "count": 4}]}
+                """);
+
+        mockMvc.perform(get("/api/v1/admin/dashboard/summary?top=5")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.rows.inProgress").value(1))
+                .andExpect(jsonPath("$.result.pendingByBranch.clientProject").value(1))
+                .andExpect(jsonPath("$.result.oldestWaitingDays").value(3))
+                .andExpect(jsonPath("$.result.repeatedNotations[0].text").value("영문 약칭 확인"));
+        assertThat(server.lastPath).isEqualTo("/dashboard/summary");
+        assertThat(server.lastQuery).isEqualTo("top=5");
+
+        // 범위 밖 top=0은 400
+        mockMvc.perform(get("/api/v1/admin/dashboard/summary?top=0")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void 처리_내역은_personName과_actorName을_보강하고_커서를_전달한다() throws Exception {
+        appUserRepository.flush();
+        String knownId = "TC" + UUID.randomUUID().toString().substring(0, 7);
+        jdbcTemplate.update("""
+                INSERT INTO identity.person (person_id, person_name, start_year, ax_start_year)
+                VALUES (?, '이력 대상자', DATE '2015-01-01', DATE '2020-01-01')
+                """, knownId);
+
+        server.respond(200, """
+                {"changes": [
+                   {"id": "review:1", "at": "2026-12-01T08:00:00+00:00", "branch": "role",
+                    "source": "review", "action": "approve", "target": "개발 담당",
+                    "results": [{"id": "R0003", "name": "개발자"}],
+                    "actor": "%s", "row_id": "V9999-001", "person_id": "%s", "note": null,
+                    "cursor": "2026-12-01T08:00:00+00:00|review:1"},
+                   {"id": "dictionary:abc", "at": "2026-12-01T07:00:00+00:00", "branch": "tech",
+                    "source": "dictionary", "action": "alias_add", "target": "오라클",
+                    "results": [{"id": "S0070", "name": "Oracle"}],
+                    "actor": "jev", "row_id": null, "person_id": null, "note": null,
+                    "cursor": "2026-12-01T07:00:00+00:00|dictionary:abc"}
+                 ],
+                 "next_before": "2026-12-01T07:00:00+00:00|dictionary:abc"}
+                """.formatted(admin.getUserId(), knownId));
+
+        mockMvc.perform(get("/api/v1/admin/changes")
+                        .param("limit", "20")
+                        .param("before", "2026-12-01T09:00:00+00:00|review:9")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.changes[0].personName").value("이력 대상자"))
+                .andExpect(jsonPath("$.result.changes[0].actorName").value("검토 테스트"))
+                .andExpect(jsonPath("$.result.changes[1].personName").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.result.changes[1].actorName").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.result.nextBefore").value("2026-12-01T07:00:00+00:00|dictionary:abc"));
+
+        assertThat(server.lastPath).isEqualTo("/changes");
+        assertThat(server.lastQuery).contains("limit=20").contains("before=");
+
+        // 업스트림 503 → 502 REVIEW5021
+        server.respond(503, "");
+        mockMvc.perform(get("/api/v1/admin/changes").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.code").value("REVIEW5021"));
+    }
+
     private ResultActions open() throws Exception {
         return mockMvc.perform(post("/api/v1/admin/reviews")
                 .header("Authorization", "Bearer " + adminToken)
