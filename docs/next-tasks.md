@@ -12,30 +12,20 @@
 
 지금 상태
 - 머지·배포 끝남: 내 정보, 마스터 조회, 고객사 필터, Swagger 정리, 마스터·사전 원칙 문서, 이 문서
-- 머지 대기: #82 질문 기록 (1절 확인 뒤), #107 별칭 사전 조회 + V6 (#82 다음), #95 access token 버전 확인 켜기 (#82 다음)
+- 머지 대기: #82 질문 기록 (V5), #107 별칭 사전 조회 + V6 (#82 다음), #111 dev 칼럼 타입을 ERD에 맞춤 V7 (#107 다음), #95 access token 버전 확인 켜기 (#82 다음)
 
 ## 0. 준비
 
-- [ ] 처음 접속하는 사람은 서버 담당자에게 `p2-3` 역할 프로필(`~/.aws/config`, `source_profile = p2-3-key`)과 kubeconfig `p2-3` 컨텍스트 설정을 먼저 받음. 이미 있으면 `grep -A3 'profile p2-3' ~/.aws/config`로 `source_profile`이 `p2-3-key`인지 확인
-- [ ] AWS 자격 증명. `[p2-3-key]`는 IAM 사용자의 장기 액세스 키(액세스 키 ID가 `AKIA`로 시작, 세션 토큰 없음)라 매일 바꾸지 않음. 아래 `get-caller-identity`가 실패하면 에러로 원인을 가름. `InvalidClientTokenId`: 먼저 `grep -c aws_session_token ~/.aws/credentials`로 예전 임시 키의 토큰 줄이 남았는지 봄 (`aws configure`는 이 줄을 안 지워서, 장기 키를 넣어도 남은 토큰 때문에 같은 에러가 남. 장기 키면 `[p2-3-key]`의 그 줄을 편집기로 지움). 토큰 줄이 없으면 액세스 키 ID를 잘못 넣었거나 키가 비활성·삭제된 것이라 담당자에게 확인하고 새 키를 받음. `SignatureDoesNotMatch`: 시크릿을 잘못 넣은 것이라 다시 입력. 값은 터미널에서 직접 입력하고 어디에도 붙여 넣지 않음
+- [ ] 클러스터 접속은 **토큰 kubeconfig** (2026-12-01부터. AWS 키·`aws eks get-token`은 안 씀). 서버 담당자에게 kubeconfig 파일을 받아 `~/.kube/p2-3.yaml`에 둠. 파일 안에 ServiceAccount 토큰이 들어 있어서 레포·채팅·이슈에 올리지 않고 권한은 본인만 (`chmod 600`)
   ```bash
-  # aws configure는 시크릿 키를 입력하는 대로 화면에 보여서, 입력하는 동안 터미널 에코를 끔
-  (
-    tty_state=$(stty -g) || exit 1
-    trap 'stty "$tty_state"' EXIT
-    stty -echo || exit 1
-    aws configure --profile p2-3-key        # 액세스 키, 시크릿 입력 (입력이 안 보이는 게 정상)
-  )
-  # 받은 키가 ASIA로 시작하는 임시 키면 세션 토큰도 같이 받아야 함. 명령 인자로 넘기면 셸 기록에 남아서,
-  # ~/.aws/credentials의 [p2-3-key]에 편집기로 aws_session_token = ... 한 줄을 넣음 (AKIA 장기 키면 이 줄 없음)
-  # 셸에 AWS_ACCESS_KEY_ID 같은 환경변수가 남아 있으면 그게 우선이라, 프로필을 명시하고 나온 ARN이 담당자가 알려 준 p2-3 역할인지 봄
-  aws --profile p2-3 sts get-caller-identity --query Arn --output text
+  chmod 600 ~/.kube/p2-3.yaml
+  export KUBECONFIG=~/.kube/p2-3.yaml          # 이 셸에서만. 새 터미널마다 다시 (아래 명령은 전부 --context p2-3 -n p2-3)
+  kubectl --context p2-3 -n p2-3 auth whoami     # system:serviceaccount:p2-3:team-kubectl 이면 맞음
+  kubectl --context p2-3 -n p2-3 get pods
   ```
-- [ ] `kubectl --context p2-3 -n p2-3 get pods`가 되는지 (`~/.kube/config`의 `p2-3` 컨텍스트가 위 프로필을 씀). 셸에 남은 AWS 키가 먼저 쓰여서 다른 주체로 통과할 수 있으니 비우고 주체를 봄
-  ```bash
-  unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_SECURITY_TOKEN
-  kubectl --context p2-3 -n p2-3 auth whoami   # 담당자가 알려 준 주체(p2-3 역할)인지
-  ```
+  - `KUBECONFIG`를 안 바꾸면 `~/.kube/config`의 예전 `p2-3` 컨텍스트(AWS 키 방식)를 써서 `InvalidClientTokenId`로 실패함. 그 파일의 다른 컨텍스트(`skala-admin-sa@class-2` 등)는 이 프로젝트에서 쓰지 않음
+  - 이 계정으로 되는 것 (2026-12-01 확인): 파드 만들기·`exec`·지우기(임시 DB 파드), Secret 만들기, Deployment 수정, ConfigMap·Secret 키 이름 보기. 배포는 여전히 GitHub Actions(`deploy.yml`, OIDC 역할)로 하고 손으로 `kubectl apply`하지 않음
+  - 토큰이 만료·폐기되면 `Unauthorized`가 남. 그때는 담당자에게 새 파일을 받음
 - [ ] 로컬 준비 (이 레포 루트에서). 새로 받은 환경이면 `.env`가 없고, 표는 서버가 뜰 때 Flyway가 만들어서 한 번 띄워야 함
   ```bash
   cp -n .env.example .env          # 이미 있으면 안 덮음. 값은 로컬 docker용 그대로
@@ -193,10 +183,15 @@ kubectl --context p2-3 -n p2-3 run "$candidate" --image=postgres:18 --restart=Ne
     ```bash
     # #82 브랜치 체크아웃에서. DB 계정은 로컬 docker 값(.env). REDIS_PASSWORD=는 비밀번호 없는 로컬 Redis용
     check_url=jdbc:postgresql://127.0.0.1:5432/jeve_v5_check
-    env -i HOME="$HOME" PATH="$PATH" JAVA_HOME="${JAVA_HOME:-}" REDIS_PASSWORD= \
-      ./gradlew --no-daemon bootRun --args="--spring.profiles.active=dev \
-      --spring.datasource.url=$check_url --spring.flyway.url=$check_url \
-      --server.address=127.0.0.1"
+    # dev 프로필은 .env를 안 읽고, spring.flyway.url을 주면 Flyway가 계정도 따로 받아서 둘 다 .env 값으로 넘김 (값은 화면에 안 나옴)
+    JAVA_HOME="${JAVA_HOME:-}" bash -c '
+      set -a; . ./.env; set +a
+      exec env -i HOME="$HOME" PATH="$PATH" JAVA_HOME="$JAVA_HOME" REDIS_PASSWORD= \
+        DB_USERNAME="$DB_USERNAME" DB_PASSWORD="$DB_PASSWORD" SPRING_FLYWAY_USER="$DB_USERNAME" SPRING_FLYWAY_PASSWORD="$DB_PASSWORD" \
+        REDIS_HOST="${REDIS_HOST:-localhost}" REDIS_PORT="${REDIS_PORT:-6379}" \
+        NEO4J_URI="${NEO4J_URI:-bolt://localhost:7687}" NEO4J_USERNAME="${NEO4J_USERNAME:-neo4j}" NEO4J_PASSWORD="${NEO4J_PASSWORD:-}" \
+        ./gradlew --no-daemon bootRun --args="--spring.profiles.active=dev \
+        --spring.datasource.url=$1 --spring.flyway.url=$1 --server.address=127.0.0.1"' sh "$check_url"
     ```
   - 확인: 로그에서 V5 걸린 시간 → Hibernate validate → `curl localhost:8080/actuator/health` UP → 위 psql에서 `flyway_schema_history` 쿼리가 `success = true` 1행. 확인 끝나면 서버는 Ctrl+C로 끔. 다 보면 로컬 덤프 파일 지우고 결과를 #87에 남기고 닫기
   - #87에 남길 것: 넣은 행 수, V5 걸린 시간, 기동부터 health UP까지 시간. 배포 제한(startupProbe 300초, rollout 300초)에 가까우면 dev에 오래 열린 트랜잭션·잠금이 없는지 보고 머지 (V5의 ALTER TABLE 잠금은 트랜잭션 끝까지 유지)
@@ -226,7 +221,8 @@ main 머지가 곧 배포. #86, #89, #91, #94는 11/29에 머지·배포 끝남
    - `jeve-search-history-redis` 파드 Running, 새 서버 Pod 두 개 다 `SEARCH_HISTORY_REDIS_HOST=jeve-search-history-redis`
    - 테스트 계정으로 검색 → 응답 `sessionId`를 `previousSessionId`로 이어 묻기 → 두 응답의 `historyId`가 같은지. Redis 주소·비밀번호가 틀려도 검색 결과는 나와서 이렇게 해야 드러남
    - 서버 로그에 세션 연결 저장·조회 실패 경고 없는지
-- [ ] #107 별칭 사전 조회 + V6 (`dictionary.rule_version.alias_text`). **꼭 #82 다음.** V6 번호가 V5 뒤라서, #107이 먼저 들어가면 dev에 V6가 먼저 돌고 나중에 온 V5가 Flyway 검증에 걸려 서버가 안 뜸. #107 브랜치에 #82를 merge해 둬서, #82가 머지되기 전엔 #107 diff에 #82 변경도 같이 보임. 배포 뒤 `flyway_schema_history`에 6이 `success = true`, `GET /api/v1/admin/dictionary`가 200 (적재 전이면 `entries` 빈 배열, `version` null)
+- [ ] #107 별칭 사전 조회 + V6 (`dictionary.rule_version.alias_text`). **꼭 #82 다음.** V6 번호가 V5 뒤라서, #107이 먼저 들어가면 dev에 V6가 먼저 돌고 나중에 온 V5가 Flyway 검증에 걸려 서버가 안 뜸. #107 브랜치에 #82를 merge해 둬서, #82가 머지되기 전엔 #107 diff에 #82 변경도 같이 보임. 배포 뒤 `flyway_schema_history`에 6이 `success = true`, `GET /api/v1/admin/dictionary`가 200 (dev는 사전 781개가 이미 들어 있어서 `entries`가 나오고, `alias_text`가 비어 있어 별칭은 소문자 키로 보임)
+- [ ] #111 dev 칼럼 타입을 ERD에 맞춤 (V7). **#107 다음.** 배포 뒤 `flyway_schema_history` 7 success, 서버 Pod 두 개 Running, dev 구조를 다시 덤프해서 빈 DB V1~V7 결과와 `scripts/erd/compare.sql`로 비교 (같아야 함)
 
 ## 3. 마스터·별칭 사전 RDS 적재
 

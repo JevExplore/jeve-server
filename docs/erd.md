@@ -1,6 +1,6 @@
 # ERD (RDS PostgreSQL)
 
-2026-12-01 기준. `src/main/resources/db/migration`의 V1~V4(main), V5(#82, 머지 대기), V6(#107, #82 다음 머지)를 빈 DB에 차례로 돌린 결과를 그대로 옮김. 테이블 29개, 뷰 2개.
+2026-12-01 기준. `src/main/resources/db/migration`의 V1~V4(main), V5(#82), V6(#107), V7(#111)을 빈 DB에 차례로 돌린 결과를 그대로 옮김 (머지 순서 #82 → #107 → #111). dev RDS도 V7 뒤로 이 구조와 같음 (아래 "dev와 원본 ERD 차이"). 테이블 29개, 뷰 2개.
 
 - 구조의 원본은 Flyway SQL이고 이 문서는 읽기용 정리. 둘이 다르면 SQL이 맞음
 - 그림으로 보려면 `docs/erd.dbml`을 dbdiagram.io 에디터에 그대로 붙여 넣음 (아래 "논리 묶음"별로 묶여 보임). 같은 내용의 SQL(`docs/erd-dbdiagram.sql`)은 에디터에 붙이면 문법 오류가 나고 Import → PostgreSQL로만 들어감. 둘 다 칸·PK·UNIQUE·FK는 마이그레이션 결과와 같고, CHECK는 Note로 옮김. 뷰와 인덱스는 없음. `erd.dbml`은 `scripts/erd/build.sh`가 만듦
@@ -700,6 +700,7 @@ Neo4j 반영 이벤트 큐 (participation, person_tech)
 | V4 | #47 | `auth.app_user.refresh_version` (막기·비밀번호 초기화 때 +1, 토큰 끊기용) |
 | V5 | #81 (PR #82, 머지 대기) | `search.query_history`에 `title`, `is_pinned`, `result_count` + 목록용 인덱스 |
 | V6 | #106 (PR #107, #82 다음에 머지) | `dictionary.rule_version.alias_text` (별칭 원래 표기) |
+| V7 | #110 (PR #111, #107 다음에 머지) | dev 칼럼 타입 55개를 ERD에 맞춤. 빈 DB에서는 아무것도 안 함. 뷰 2개는 지웠다 같은 정의로 다시 만듦 |
 
 V2에서 바뀐 것 (dev에 이미 있던 스키마 기준)
 - 로그인 계정을 `identity.app_user` → `auth.app_user`로 옮김. 롤링 배포 동안 예전 파드가 쓰게 `identity.app_user` 호환 뷰를 뒀다가 V3에서 지움 (V3 이후로는 V2 이전 이미지로 롤백 못 함)
@@ -717,6 +718,8 @@ dev와 원본 ERD 차이 (V3에서 맞춘 것)
 - FK 이름을 PostgreSQL 기본 규칙(`<테이블>_<컬럼>_fkey`)으로 통일
 - `final.participation_segment`의 참여 FK·`(participation_id, segment_no)` UNIQUE는 DEFERRABLE (한 트랜잭션에서 세그먼트 번호를 다시 매기려고), 승인 FK는 `(approval_id, row_id)` 묶음
 - 2026-11-26 dev 덤프 복구본에서 위반 0건 확인하고 넣음
+- **V3에서 칼럼 타입은 안 맞췄음** (2026-12-01 dev 구조 덤프와 빈 DB를 비교해서 찾음). dev는 ID 칸이 `varchar(50)`/`varchar(100)`(ERD `varchar(10)`/`varchar(20)`), `period_end_type`이 `varchar(10)`(ERD 20), `work.norm_item.confidence`가 `numeric(6,5)`(ERD `numeric(5,4)`) 등 55칸이 달랐음. dev 데이터 최대 길이가 모두 ERD 길이 안이라(넘는 행 0) V7에서 ERD 쪽으로 맞춤
+- V7 뒤 dev와 빈 DB는 칸·타입·NULL·기본값·PK·UNIQUE·FK가 같음 (dev 덤프 복구본에 V5~V7을 돌려 `scripts/erd/compare.sql`로 비교). CHECK는 값 목록 표기만 다름(`ARRAY[...]::text[]`와 `ARRAY[(...)::text]`, 허용 값은 같음). `work.career.load_phase` CHECK는 dev만 `IS NULL OR`가 붙어 있는데 CHECK는 NULL이면 통과라 뜻이 같음
 
 ### 초안에서 더한 칸과 이유
 
