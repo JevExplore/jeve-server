@@ -117,7 +117,7 @@ public class SearchService {
         }
     }
 
-    /** 새로 받은 sessionId로 다음 이어 묻기·답이 같은 기록 그 단계를 찾게 */
+    /** 새로 받은 sessionId로 다음 이어 묻기가 같은 기록 그 단계를 찾게 */
     private void remember(SearchResponse response, UUID userId, HistoryLink link) {
         if (response.sessionId() != null) {
             sessionHistory.save(response.sessionId(), userId, link);
