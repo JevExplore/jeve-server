@@ -2,7 +2,7 @@
 
 Spring(jeve-server)이 부르는 검색 에이전트(graphdb 쪽 FastAPI) API. 화면(jeve-client)은 에이전트를 직접 부르지 않고 7절의 Spring API만 부름.
 
-- 기존 질문, 되묻기 API(#23)는 그대로 두고 칸만 늘림. **[추가]** 표시가 이번에 새로 요청하는 것
+- 기존 질문 API(#23)에 칸을 늘림 (되묻기 `/search/answers`·`status: "ask"`는 jeve-graphdb#68에서 제거됨). **[추가]** 표시가 새로 요청하는 것
 - 값이 정해지지 않은 건 **[확인 필요]**로 표시. 에이전트 쪽에서 다르게 하려면 이 문서를 고쳐서 PR로 알려 주세요
 - 기준 화면: Figma User1 / Main (관계 그래프, 결과 인물, 인물 상세 모달 96:31). client 타입은 `jeve-client/src/features/graph/types.ts`
 
@@ -24,7 +24,6 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 | 키 | HTTP | Spring 코드 | 언제 |
 |---|---|---|---|
 | `INVALID_PREVIOUS` | 400 | SEARCH4001 | `previous_session_id`로 이어서 검색할 수 없음 |
-| `INVALID_ANSWER` | 400 | SEARCH4002 | 되묻기 답 번호가 보기 범위 밖 |
 | `SESSION_NOT_FOUND` | 404 | SEARCH4041 | 없거나 끝났거나 남의 세션 |
 | `NOT_FOUND` **[추가]** | 404 | SEARCH4042 | 그래프에 없는 노드, 사람 |
 | `UPSTREAM_FAILED` | 502 | SEARCH5021 | LLM, Neo4j 호출 실패, 55초 초과 |
@@ -186,8 +185,8 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 질문 기록에서 결과를 다시 열 때 쓰려고 Spring이 `search.query_history.cypher`, `cypher_params`(ERD 칸)에 저장함 (#81). 화면에는 안 내려감.
 
 - `cypher`: 이 `ready` 결과를 만든 마지막 Cypher 문자열. 값은 문자열에 박지 말고 파라미터로
-- `cypher_params`: 그 Cypher의 파라미터 객체. 없으면 `{}`. Spring은 안을 안 보고 그대로 저장했다가 8절로 돌려줌. 되묻기에서 고른 답, 확정한 사업·고객사처럼 다시 열 때 새 세션 맥락을 되살리는 데 필요한 게 있으면 여기에 같이 넣어 줘야 함 (Spring에는 따로 저장할 칸이 없음)
-- 안 주면 Spring은 `''`로 저장하고 다시 열기는 409. 이어 물은 `ready`에 안 오거나 이어 물은 게 `ask`로 끝나면 앞 단계 쿼리도 지움 (답 안 한 질문이 다시 열기 맥락에 섞이지 않게)
+- `cypher_params`: 그 Cypher의 파라미터 객체. 없으면 `{}`. Spring은 안을 안 보고 그대로 저장했다가 8절로 돌려줌. 확정한 사업·고객사처럼 다시 열 때 새 세션 맥락을 되살리는 데 필요한 게 있으면 여기에 같이 넣어 줘야 함 (Spring에는 따로 저장할 칸이 없음)
+- 안 주면 Spring은 `''`로 저장하고 다시 열기는 409. 이어 물은 `ready`에 안 오면 앞 단계 쿼리도 지움
 - 결과 인원과 쿼리는 Spring이 같은 UPDATE 한 번으로 저장함
 
 ```json
@@ -195,13 +194,13 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
  "cypher": "MATCH (p:Person)-[:PARTICIPATED]->(:Project {program: $program}) RETURN p", "cypher_params": {"program": "B0012"}}
 ```
 
-### `ask`, `end`
+### `end`
 
-기존과 같음. `ask`는 `session_id`, `questions`(`id`, `text`, `multi`, `options[{label, codes}]`), `end`는 `guide`.
+기존과 같음. `end`는 `guide` (검색할 수 없는 이유 안내 문구).
 
-## 3. 되묻기 답 `POST /search/answers`
+## 3. (제거됨) `POST /search/answers`
 
-기존과 같음. 요청 `{session_id, answers: {"q1": [2]}, user_id}`, 응답은 2와 같은 모양.
+jeve-graphdb#68에서 되묻기가 제거되어 삭제됨 (`status`는 `ready`, `end` 두 가지만 사용).
 
 ## 4. 노드 이웃 `GET /graph/nodes/{id}/neighbors` **[추가]**
 
@@ -303,7 +302,7 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 
 - 요청 `{"questions": ["SOFA 사업 PM", "이 중 AWS"], "cypher": "...", "cypher_params": {...}, "user_id": "..."}`
   - `questions`: 처음 질문부터 이어 물은 순서. 새 세션이 이어 묻기 맥락(사업, 고객사)을 갖게
-  - 맥락은 `questions`만으론 부족할 수 있음 (되묻기 답이 없음). 에이전트가 2절에서 `cypher_params`에 넣어 둔 걸로 되살림. 되살릴 수 없으면 오류 키로 알려 주면 Spring이 409로 바꿀 예정 **[확인 필요]**
+  - 맥락은 `questions`만으론 부족할 수 있음. 에이전트가 2절에서 `cypher_params`에 넣어 둔 걸로 되살림. 되살릴 수 없으면 오류 키로 알려 주면 Spring이 409로 바꿀 예정 **[확인 필요]**
 - 응답: 2의 `ready`와 같은 모양에 새 `session_id`. Spring이 이 세션을 같은 기록에 이어 둬서 여기서 이어 물으면 같은 기록에 붙음
 - 결과는 지금 그래프 기준 (처음 봤을 때와 다를 수 있음)
 - 저장된 Cypher를 그대로 돌리니 에이전트가 `user_id` 확인은 질문 보내기처럼 하고, 읽기 전용 Neo4j 계정으로 실행해야 함 (Spring DB에 들어간 문자열이 실행되는 거라)
@@ -315,6 +314,5 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 - 예외로 `columns` 값은 `rows` 키와 같은 규칙으로 바꿈 (`["person_id", "count"]` → `["personId", "count"]`). 화면이 `columns` 이름으로 `rows` 칸을 찾아서 (#98)
 - 바꾼 이름이 겹치는 표(`project_count_2025`, `project_count2025` → 둘 다 `projectCount2025`)는 그 응답만 `columns`, `rows` 맨 위 키를 원래 이름으로 둠. 바꾸면 두 칸이 한 키로 합쳐져 값 하나가 사라져서. 화면은 늘 `columns` 이름으로 `rows`를 찾으면 됨 (#98)
 - `total`이 `null`이면 응답에서 칸이 빠짐. 화면은 `table`, `value`에서 `total`이 없으면 "500건 이상"으로 봄 (위 2절 `total`)
-- 되묻기 보기의 `codes`는 빼고 `isNone`만 (기존)
 - 인물 요약, 상세에 RDB 인사 정보를 붙임, 사람 노드 `code`(사번)를 Spring이 채움: RDB(`identity.person`)에 사번, 팀, 등급 칸이 아직 없어서 안 함
-- Spring API 경로 (#53에서 만듦, 에이전트 응답을 키만 바꿔서 넘김): `POST /api/v1/search/questions`, `/answers`(기존), `GET /api/v1/graph/nodes/{id}/neighbors`, `POST /api/v1/graph/query`, `GET /api/v1/people/{personId}?sessionId=&businessCode=`, `GET /api/v1/search/histories/{historyId}/result`(8절, #81). people의 두 쿼리는 선택이고 Spring이 내부 API의 `session_id`, `business_code`로 그대로 넘김
+- Spring API 경로 (#53에서 만듦, 에이전트 응답을 키만 바꿔서 넘김): `POST /api/v1/search/questions`, `GET /api/v1/graph/nodes/{id}/neighbors`, `POST /api/v1/graph/query`, `GET /api/v1/people/{personId}?sessionId=&businessCode=`, `GET /api/v1/search/histories/{historyId}/result`(8절, #81). people의 두 쿼리는 선택이고 Spring이 내부 API의 `session_id`, `business_code`로 그대로 넘김

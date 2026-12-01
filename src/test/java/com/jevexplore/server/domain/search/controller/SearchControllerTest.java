@@ -230,39 +230,9 @@ class SearchControllerTest {
                 .andExpect(jsonPath("$.result.rows").doesNotExist());
     }
 
-    @Test
-    void ask_보기의_codes는_빼고_isNone으로_준다() throws Exception {
-        agent.respond(200, """
-                {"status": "ask", "session_id": "s-2", "questions": [
-                  {"id": "q1", "text": "'김민수'님이 두 명 있어요. 누구인가요?", "multi": false, "options": [
-                    {"label": "김민수 · Hi-Tech사업팀", "codes": ["V0067"]},
-                    {"label": "둘 다 아니에요", "codes": []}]}]}
-                """);
-
-        mockMvc.perform(post("/api/v1/search/answers")
-                        .header("Authorization", "Bearer " + token)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"sessionId": "s-1", "answers": {"q1": [2]}}
-                                """))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result.questions[0].questionId").value("q1"))
-                .andExpect(jsonPath("$.result.questions[0].multi").value(false))
-                .andExpect(jsonPath("$.result.questions[0].options[0].isNone").value(false))
-                .andExpect(jsonPath("$.result.questions[0].options[1].isNone").value(true))
-                .andExpect(jsonPath("$.result.questions[0].options[0].codes").doesNotExist());
-
-        assertThat(agent.lastPath()).isEqualTo("/search/answers");
-        assertThat(agent.lastBody())
-                .contains("\"session_id\":\"s-1\"")
-                .contains("\"answers\":{\"q1\":[2]}")
-                .contains("\"user_id\":\"" + user.getUserId() + "\"");
-    }
-
     @ParameterizedTest
     @CsvSource({
             "400, INVALID_PREVIOUS, 400, SEARCH4001",
-            "400, INVALID_ANSWER, 400, SEARCH4002",
             "404, SESSION_NOT_FOUND, 404, SEARCH4041",
             "502, UPSTREAM_FAILED, 502, SEARCH5021",
             "500, CONFIG_MISSING, 500, COMMON500"
@@ -307,24 +277,6 @@ class SearchControllerTest {
         askQuestion("""
                 {"question": " "}
                 """)
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("COMMON400"));
-
-        assertThat(agent.lastPath()).isNull();
-    }
-
-    @ParameterizedTest
-    @CsvSource(delimiter = '|', value = {
-            "{\"q1\": null}",
-            "{\"q1\": []}",
-            "{\"q1\": [null]}",
-            "{\"q1\": [-1]}"
-    })
-    void 답_번호가_비었거나_음수면_에이전트를_부르지_않고_400(String answers) throws Exception {
-        mockMvc.perform(post("/api/v1/search/answers")
-                        .header("Authorization", "Bearer " + token)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"sessionId\": \"s-1\", \"answers\": " + answers + "}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("COMMON400"));
 
@@ -636,47 +588,6 @@ class SearchControllerTest {
     }
 
     @Test
-    void ask에_답하면_서버가_세션으로_기록을_찾아_결과_인원을_남긴다() throws Exception {
-        String askSession = UUID.randomUUID().toString();
-        agent.respond(200, """
-                {"status": "ask", "session_id": "%s",
-                 "questions": [{"id": "q1", "text": "어느 고객사?", "multi": false,
-                                "options": [{"label": "SK하이닉스", "codes": ["C0001"]}]}]}
-                """.formatted(askSession));
-        String historyId = historyIdOf(askQuestion("{\"question\": \"하이닉스 사람\", \"previousSessionId\": null}"));
-        assertThat(questionHistoryRepository.findVisible(user.getUserId(), 10).get(0).resultCount()).isNull();
-
-        agent.respond(200, ready(UUID.randomUUID().toString(), 7));
-        mockMvc.perform(post("/api/v1/search/answers")
-                        .header("Authorization", "Bearer " + token)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"sessionId\": \"" + askSession + "\", \"answers\": {\"q1\": [0]}}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result.historyId").value(historyId));
-        assertThat(questionHistoryRepository.findVisible(user.getUserId(), 10).get(0).resultCount()).isEqualTo(7);
-    }
-
-    @Test
-    void 되묻기_중에_기록을_지웠으면_답에_historyId를_안_붙인다() throws Exception {
-        String askSession = UUID.randomUUID().toString();
-        agent.respond(200, """
-                {"status": "ask", "session_id": "%s",
-                 "questions": [{"id": "q1", "text": "어느 고객사?", "multi": false,
-                                "options": [{"label": "SK하이닉스", "codes": ["C0001"]}]}]}
-                """.formatted(askSession));
-        String historyId = historyIdOf(askQuestion("{\"question\": \"하이닉스 사람\", \"previousSessionId\": null}"));
-        questionHistoryRepository.hide(UUID.fromString(historyId), user.getUserId());
-
-        agent.respond(200, ready(UUID.randomUUID().toString(), 7));
-        mockMvc.perform(post("/api/v1/search/answers")
-                        .header("Authorization", "Bearer " + token)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"sessionId\": \"" + askSession + "\", \"answers\": {\"q1\": [0]}}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result.historyId").doesNotExist());
-    }
-
-    @Test
     void 질문에_NUL_문자가_있으면_에이전트를_안_부르고_400() throws Exception {
         askQuestion("{\"question\": \"a\\u0000b\", \"previousSessionId\": null}")
                 .andExpect(status().isBadRequest())
@@ -770,29 +681,6 @@ class SearchControllerTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("SEARCH4091"));
         assertThat(agent.lastPath()).isNull();
-    }
-
-    @Test
-    void 이어_물은_게_ask로_끝나면_쿼리를_지워서_다시_열기는_409() throws Exception {
-        String first = UUID.randomUUID().toString();
-        agent.respond(200, """
-                {"status": "ready", "session_id": "%s", "notes": [], "shape": {"type": "find"}, "total": 2, "rows": [],
-                 "cypher": "MATCH (p) RETURN p", "cypher_params": {}}
-                """.formatted(first));
-        String historyId = historyIdOf(askQuestion("{\"question\": \"처음\", \"previousSessionId\": null}"));
-        agent.respond(200, """
-                {"status": "ask", "session_id": "%s", "questions": [{"id": "q1", "text": "어느 고객사?", "multi": false,
-                 "options": [{"label": "SK하이닉스", "codes": ["C0002"]}]}]}
-                """.formatted(UUID.randomUUID()));
-        askQuestion("{\"question\": \"이 중 김민수\", \"previousSessionId\": \"" + first + "\"}").andExpect(status().isOk());
-
-        agent.reset();
-        mockMvc.perform(get("/api/v1/search/histories/" + historyId + "/result").header("Authorization", "Bearer " + token))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("SEARCH4091"));
-        // 결과 인원은 앞 결과 그대로
-        assertThat(questionHistoryRepository.findVisible(UUID.fromString(historyId), user.getUserId()).get().resultCount())
-                .isEqualTo(2);
     }
 
     @Test
