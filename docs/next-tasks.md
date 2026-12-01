@@ -11,11 +11,11 @@
 - `talent_v2`는 RDS → Neo4j 적재 테스트용 사본. 손으로 고치지 않고 `scripts/talent_v2/refresh.sql`로만 다시 복사. 예전 구조 `talent_v2_bak_20261201`
 
 지금 상태
-- 머지·배포 끝남: 내 정보, 마스터 조회, 고객사 필터, Swagger 정리, 마스터·사전 원칙 문서, 이 문서. 12/01에 #82 질문 기록(V5), #107 별칭 사전 조회(V6), #111 dev 칼럼 타입을 ERD에 맞춤(V7), #95 access token 버전 확인 켜기, #115 기간 개월 수 채우기(V8), #116 검토 카드 보낸 사람 이름(#108), #118 검색 되묻기 제거(#117)
+- 머지·배포 끝남: 내 정보, 마스터 조회, 고객사 필터, Swagger 정리, 마스터·사전 원칙 문서, 이 문서. 12/01에 #82 질문 기록(V5), #107 별칭 사전 조회(V6), #111 dev 칼럼 타입을 ERD에 맞춤(V7), #95 access token 버전 확인 켜기, #115 기간 개월 수 채우기(V8), #116 검토 카드 보낸 사람 이름(#108), #118 검색 되묻기 제거(#117), #120 Swagger 보강(#119), #92 질문 기록 전용 풀 분리(6+2=8)
 - dev RDS: Flyway V8까지 성공. 구조(칸·타입·NULL·기본값·PK·UNIQUE·FK)가 `docs/erd.md`(빈 DB V1~V8)와 같음. 기간 개월 수 빈 줄 0
 - dev 파드: server 2, client 2, 검색 기록 Redis(`jeve-search-history-redis`), 로그인 Redis, Neo4j(`jev-neo4j`, 테스트용 `jev-neo4j-test`). server 두 개 다 `ACCESS_VERSION_CHECK_ENABLED=true`, `SEARCH_HISTORY_REDIS_HOST=jeve-search-history-redis`. jeve-jev·검색 에이전트 파드는 없음 (검색 에이전트 본체는 `jeve-graphdb` #55 진행 중, jev는 아직 배포 안 함)
 - 적재 테스트 사본 `talent_v2`: 12/01 V8 기준으로 정식 스키마에서 복사 (`scripts/talent_v2/refresh.sql`, 테이블 16개 + 뷰 2개). 예전 구조는 `talent_v2_bak_20261201`
-- 남은 것: 3절 `alias_text` 채우기·원본 대조(dev는 이미 차 있음, 3절 앞 참고), 검색 에이전트 배포(`jeve-graphdb#55`, 반드시 `jeve-graphdb#72` 머지 뒤) 및 주소 맞추기, 그래프 3개 API(`/graph/nodes/{id}/neighbors`, `/graph/query`, `/people/{personId}`)는 `jeve-graphdb` 에이전트 측 경로 구현 대기, #92 질문 기록 DB 커넥션 대기, 4절 사전 편집 API(jev RDS 전환 일정 확인 뒤), #109 검토 목록 전체 건수(jev 연동)
+- 남은 것: 3절 `alias_text` 채우기·원본 대조(dev는 이미 차 있음, 3절 앞 참고), 검색 에이전트 배포(`jeve-graphdb#55`, 반드시 `jeve-graphdb#72` 머지 뒤) 및 주소 맞추기, 그래프 3개 API(`/graph/nodes/{id}/neighbors`, `/graph/query`, `/people/{personId}`)는 `jeve-graphdb` 에이전트 측 경로 구현 대기, 4절 사전 편집 API, #109 검토 목록 전체 건수(jev 연동)
 
 ## 0. 준비
 
@@ -373,5 +373,5 @@ main 머지가 곧 배포. #86, #89, #91, #94는 11/29에 머지·배포 끝남
 
 - [ ] dev Swagger(`/api/swagger-ui.html`) 교육장 IP에서 열리는지, 새 API(질문 기록, 고객사 필터, 내 정보) 보이는지
 - [ ] 배포 OIDC 역할 신뢰 정책의 `sub`가 `main` 브랜치로 한정돼 있는지
-- [ ] #92 질문 기록 DB 커넥션 대기 시간 (공용 풀 줄일지, 전용 풀 둘지)
+- [x] #92 질문 기록 DB 커넥션 대기 시간 (공용 6 + 질문 기록 전용 2 = Pod당 8, 대기 1.5초로 분리)
 - [ ] jeve-agent 담당자에게 결과 다시 열기 명세 전달 (`docs/search-agent-api.md` 2절 cypher·cypher_params, 8절 `/search/replay`). 이슈 없이 문서 보고 만들기로 함

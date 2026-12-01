@@ -83,6 +83,11 @@ app:
   search:
     session-history-ttl: ${SEARCH_SESSION_HISTORY_TTL:24h}   # 검색 세션 → 질문 기록 연결(Redis) 유지 시간 (#81)
     history-query-timeout-seconds: ${SEARCH_HISTORY_QUERY_TIMEOUT_SECONDS:2}  # 질문 기록 쿼리 제한. 넘기면 historyId 없이 검색 결과만
+    history-pool:                                       # 질문 기록 전용 작은 Hikari 풀 (#92). 공용 풀 포화 시 10초 대기 방지
+      enabled: ${SEARCH_HISTORY_POOL_ENABLED:true}
+      maximum-pool-size: ${SEARCH_HISTORY_POOL_MAX_SIZE:2}
+      minimum-idle: ${SEARCH_HISTORY_POOL_MIN_IDLE:0}
+      connection-timeout-ms: ${SEARCH_HISTORY_POOL_CONNECTION_TIMEOUT_MS:1500}
     history-redis:                                      # 세션 → 기록 연결 전용 Redis. host가 비면 기본 Redis를 같이 씀
       host: ${SEARCH_HISTORY_REDIS_HOST:}
       port: ${SEARCH_HISTORY_REDIS_PORT:6379}

@@ -1,5 +1,8 @@
 package com.jevexplore.server.domain.search.repository;
 
+import com.jevexplore.server.global.config.SearchHistoryDataSourceConfig;
+import com.jevexplore.server.global.config.SearchHistoryDataSourceConfig.SearchHistoryDataSourceHolder;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -9,7 +12,6 @@ import org.springframework.stereotype.Repository;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
-import javax.sql.DataSource;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -42,16 +44,18 @@ public class QuestionHistoryRepository {
     private final JsonMapper jsonMapper;
 
     /**
-     * 기록 전용 템플릿에 짧은 쿼리 제한 시간. 검색 뒤 기록 저장이 잠금으로 길어지면 예외 → SearchService가
-     * historyId 없이 결과만 줌 (ingress 타임아웃까지 붙잡고 있지 않게)
+     * 기록 전용 풀·템플릿에 짧은 커넥션 대기 및 쿼리 제한 시간(#92). 검색 뒤 기록 저장이 풀 포화나 잠금으로 길어지면
+     * 예외 → SearchService가 historyId 없이 결과만 줌 (ingress 타임아웃까지 붙잡고 있지 않게)
      */
-    public QuestionHistoryRepository(DataSource dataSource, JsonMapper jsonMapper,
-                                     @Value("${app.search.history-query-timeout-seconds}") int timeoutSeconds) {
+    public QuestionHistoryRepository(
+            @Qualifier(SearchHistoryDataSourceConfig.HOLDER) SearchHistoryDataSourceHolder dataSourceHolder,
+            JsonMapper jsonMapper,
+            @Value("${app.search.history-query-timeout-seconds}") int timeoutSeconds) {
         // 0이면 JDBC 제한이 풀리고 음수는 의미가 없어서 시작할 때 막음
         if (timeoutSeconds < 1) {
             throw new IllegalArgumentException("app.search.history-query-timeout-seconds는 1 이상이어야 합니다");
         }
-        JdbcTemplate template = new JdbcTemplate(dataSource);
+        JdbcTemplate template = new JdbcTemplate(dataSourceHolder.dataSource());
         template.setQueryTimeout(timeoutSeconds);
         this.jdbc = new NamedParameterJdbcTemplate(template);
         this.jsonMapper = jsonMapper;
