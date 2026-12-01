@@ -98,8 +98,8 @@ public class SearchAgentClient {
                 .body(MAP));
     }
 
-    /** 인물 프로젝트 이력 (명세 6절). sessionId, businessCode는 없으면 안 보냄 */
-    public Map<String, Object> personProjects(String personId, String sessionId, String businessCode,
+    /** 인물 프로젝트 이력 (명세 6절). sessionId, programCode는 없으면 안 보냄 */
+    public Map<String, Object> personProjects(String personId, String sessionId, String programCode,
                                               String userId) {
         return call(() -> restClient.get()
                 .uri(uri -> {
@@ -113,9 +113,9 @@ public class SearchAgentClient {
                         uri.queryParam("session_id", "{sessionId}");
                         variables.put("sessionId", sessionId);
                     }
-                    if (StringUtils.hasLength(businessCode)) {
-                        uri.queryParam("business_code", "{businessCode}");
-                        variables.put("businessCode", businessCode);
+                    if (StringUtils.hasLength(programCode)) {
+                        uri.queryParam("program_code", "{programCode}");
+                        variables.put("programCode", programCode);
                     }
                     return uri.build(variables);
                 })

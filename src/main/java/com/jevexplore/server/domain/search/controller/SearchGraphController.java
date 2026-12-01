@@ -56,17 +56,17 @@ public class SearchGraphController {
     }
 
     @Operation(summary = "인물 프로젝트 이력",
-            description = "인물 상세 모달. businessCode를 주면 그 사업 프로젝트를 따로 묶음(businessProjects). "
+            description = "인물 상세 모달. programCode를 주면 그 사업 프로젝트를 따로 묶음(programProjects). "
                     + "sessionId는 선택이며 주면 세션 소유자를 확인함. 실패: 400 COMMON400, 404 SEARCH4042(없는 사람), "
                     + "404 SEARCH4041(없거나 남의 세션), 502 SEARCH5021")
     @GetMapping("/people/{personId}")
     public ApiResponse<Map<String, Object>> personProjects(
             @PathVariable @Pattern(regexp = SearchIds.PATTERN) String personId,
-            // 빈 값(?businessCode=)도 안 보낸 것과 같게. 값이 있으면 id 형식만
+            // 빈 값(?programCode=)도 안 보낸 것과 같게. 값이 있으면 id 형식만
             @RequestParam(defaultValue = "") @Size(max = 100) String sessionId,
-            @RequestParam(defaultValue = "") @Pattern(regexp = SearchIds.OPTIONAL_PATTERN) String businessCode,
+            @RequestParam(defaultValue = "") @Pattern(regexp = SearchIds.OPTIONAL_PATTERN) String programCode,
             Authentication authentication) {
         return ApiResponse.onSuccess(
-                searchGraphService.personProjects(authentication.getName(), personId, sessionId, businessCode));
+                searchGraphService.personProjects(authentication.getName(), personId, sessionId, programCode));
     }
 }
