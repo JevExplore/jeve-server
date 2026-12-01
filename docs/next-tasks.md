@@ -350,7 +350,7 @@ main 머지가 곧 배포. #86, #89, #91, #94는 11/29에 머지·배포 끝남
   - 묶는 기준: 규칙별 최신 revision 중 `status = 'active'`만, `(type, code)`별로 표기 묶음 (코드는 종류 안에서만 고유라 코드만으로 묶으면 섞일 수 있음)
   - 맞출 화면: jeve-client `src/mocks/dictionary.ts`의 `MOCK_DICTIONARY`(`DictionaryEntry`: `{type, code, name, category, aliases}`), `MOCK_DICTIONARY_VERSION`
   - 검토 대기 별칭(`src/mocks/dictionary-pending.ts`)은 이 표에 없을 수 있어서 범위 밖
-- [x] 사전 편집 API (#127 — `POST /api/v1/admin/dictionary/aliases`, `PATCH /api/v1/admin/dictionary/aliases/deactivate`. 지우지 않고 새 revision 적재, `alias_text`·`alias_key` 저장, `dictionary.catalog.revision + 1`, `ops.refresh_job` `RULE_CHANGE` 생성)
+- [x] 사전 편집 API (#127 — `POST /api/v1/admin/dictionary/aliases`, `PATCH /api/v1/admin/dictionary/aliases/deactivate`. 지우지 않고 새 revision 적재, `alias_text`·`alias_key` 저장, `dictionary.catalog.revision + 1`, `ops.refresh_job` `RULE_CHANGE` 생성. 신규 행은 즉시 최신 규칙 반영, 기존 판정 행 재판정은 `jeve-jev`가 `refresh_job`을 처리하기 시작한 뒤 적용)
 - [x] 관리자 홈 요약, 처리 내역 중계 API (#125 — `GET /api/v1/admin/dashboard/summary`, `GET /api/v1/admin/changes`, `jeve-jev` #38 연동)
 
 ## 5. access token 버전 확인 켜기 (#78 → #76)

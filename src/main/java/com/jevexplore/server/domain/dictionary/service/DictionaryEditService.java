@@ -14,7 +14,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import tools.jackson.databind.json.JsonMapper;
 
-import java.text.Normalizer;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -77,7 +76,7 @@ public class DictionaryEditService {
 
         return new DictionaryAliasChangeResponse(
                 ruleId, nextRevision, input.type(), input.code(), input.aliasText(), input.aliasKey(),
-                "active", catalog.revision(), catalog.dictionaryVersion(), refreshJobId
+                "active", catalog.revision(), catalog.dictionaryVersion(), refreshJobId, 1
         );
     }
 
@@ -119,7 +118,7 @@ public class DictionaryEditService {
         CatalogState catalog = repository.bumpCatalog();
         return new DictionaryAliasChangeResponse(
                 primaryRuleId, primaryRevision, input.type(), input.code(), primaryAliasText, input.aliasKey(),
-                "inactive", catalog.revision(), catalog.dictionaryVersion(), primaryRefreshJobId
+                "inactive", catalog.revision(), catalog.dictionaryVersion(), primaryRefreshJobId, activeForCode.size()
         );
     }
 
@@ -131,7 +130,7 @@ public class DictionaryEditService {
         DictionaryType type = DictionaryType.from(request.type().strip())
                 .orElseThrow(() -> new ApiException(ErrorStatus.BAD_REQUEST));
         String code = request.code().strip();
-        String aliasText = Normalizer.normalize(request.alias(), Normalizer.Form.NFC).strip();
+        String aliasText = AliasKeyNormalizer.trimText(request.alias());
         String aliasKey = AliasKeyNormalizer.normalize(aliasText);
         if (code.isEmpty() || aliasKey.isEmpty()) {
             throw new ApiException(ErrorStatus.BAD_REQUEST);

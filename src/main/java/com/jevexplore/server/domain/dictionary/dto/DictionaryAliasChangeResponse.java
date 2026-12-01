@@ -15,6 +15,7 @@ public record DictionaryAliasChangeResponse(
         @Schema(description = "규칙 상태 (active | inactive)") String status,
         @Schema(description = "갱신된 dictionary.catalog.revision") long catalogRevision,
         @Schema(description = "사전 버전") String dictionaryVersion,
-        @Schema(description = "생성된 재판정 작업 ID (ops.refresh_job)") UUID refreshJobId
+        @Schema(description = "생성된 재판정 작업 ID (ops.refresh_job)") UUID refreshJobId,
+        @Schema(description = "영향받은 규칙 수 (추가는 1, 비활성화는 끈 규칙 수)") int affectedCount
 ) {
 }

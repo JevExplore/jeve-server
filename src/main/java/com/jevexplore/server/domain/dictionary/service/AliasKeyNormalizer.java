@@ -16,6 +16,7 @@ import java.util.regex.Pattern;
 public final class AliasKeyNormalizer {
 
     private static final Pattern UNICODE_WHITESPACE = Pattern.compile("\\s+", Pattern.UNICODE_CHARACTER_CLASS);
+    private static final Pattern EDGE_UNICODE_WHITESPACE = Pattern.compile("^\\s+|\\s+$", Pattern.UNICODE_CHARACTER_CLASS);
 
     private static final Map<DictionaryType, Set<String>> NEVER_REGISTER = Map.of(
             DictionaryType.ROLE, Set.of("팀장", "architect", "사업관리"),
@@ -25,12 +26,22 @@ public final class AliasKeyNormalizer {
     private AliasKeyNormalizer() {
     }
 
+    /** 원래 표기(alias_text)용: NFC 정규화 후 앞뒤 유니코드 공백(NBSP·전각 공백 포함) 제거 */
+    public static String trimText(String text) {
+        if (text == null) {
+            return "";
+        }
+        String nfc = Normalizer.normalize(text, Normalizer.Form.NFC);
+        return EDGE_UNICODE_WHITESPACE.matcher(nfc).replaceAll("");
+    }
+
+    /** 조회 키(alias_key)용: NFC -> 유니코드 공백을 단일 ASCII 공백으로 -> 앞뒤 제거 -> 소문자 */
     public static String normalize(String text) {
         if (text == null) {
             return "";
         }
-        String nfc = Normalizer.normalize(text, Normalizer.Form.NFC).strip();
-        return UNICODE_WHITESPACE.matcher(nfc).replaceAll(" ").toLowerCase(Locale.ROOT);
+        String nfc = Normalizer.normalize(text, Normalizer.Form.NFC);
+        return UNICODE_WHITESPACE.matcher(nfc).replaceAll(" ").strip().toLowerCase(Locale.ROOT);
     }
 
     public static boolean isNeverRegister(DictionaryType type, String aliasKey) {

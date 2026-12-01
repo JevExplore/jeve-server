@@ -274,6 +274,33 @@ class DictionaryEditControllerTest {
                 .andExpect(jsonPath("$.result.entries[*].aliases[*]", not(hasItem("ZE-Blocked"))));
     }
 
+    @Test
+    void 앞뒤_NBSP와_전각공백과_탭을_정리해_저장하고_비활성화_건수를_돌려준다() throws Exception {
+        mockMvc.perform(post(ALIASES_API)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\": \"client\", \"code\": \"CZE1\", \"alias\": \"\\u00A0ZE\\t\\u3000NBSP\\u00A0\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.result.alias").value("ZE\t\u3000NBSP"))
+                .andExpect(jsonPath("$.result.aliasKey").value("ze nbsp"))
+                .andExpect(jsonPath("$.result.affectedCount").value(1));
+
+        // NBSP만 있는 입력은 공백으로 취급해 400
+        mockMvc.perform(post(ALIASES_API)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\": \"client\", \"code\": \"CZE1\", \"alias\": \"\\u00A0\\u3000\"}"))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(patch(DEACTIVATE_API)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\": \"client\", \"code\": \"CZE1\", \"alias\": \"\\u00A0ze nbsp\\u00A0\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.status").value("inactive"))
+                .andExpect(jsonPath("$.result.affectedCount").value(1));
+    }
+
     private long currentCatalogRevision() {
         return jdbc.query(
                 "SELECT revision FROM dictionary.catalog WHERE catalog_id = 1",
