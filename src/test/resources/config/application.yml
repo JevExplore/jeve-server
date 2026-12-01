@@ -8,3 +8,9 @@ spring:
     hikari:
       # 테스트는 설정이 다른 @SpringBootTest마다 컨텍스트가 따로 떠서 풀이 여럿 생김. 작게 잡아서 PostgreSQL 연결 수(기본 100)를 안 넘게
       maximum-pool-size: 3
+app:
+  search:
+    history-pool:
+      # @Transactional 테스트는 primary DataSource 트랜잭션 안에 auth.app_user를 만들므로 기본은 공용 풀 사용.
+      # 전용 풀 동작·포화 타임아웃 검증은 QuestionHistoryPoolTest에서 enabled=true로 테스트
+      enabled: false
