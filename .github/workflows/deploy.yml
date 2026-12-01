@@ -3,6 +3,10 @@ name: deploy
 on:
   push:
     branches: [main]
+    # 문서만 바뀐 머지는 build·배포 안 돎 (Actions 시간 절약). 코드가 하나라도 섞이면 그대로 돎
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
   workflow_dispatch:
 
 permissions:
@@ -73,6 +77,9 @@ jobs:
       - name: Deploy to EKS (skala-pg / p2-3)
         run: |
           aws eks update-kubeconfig --name "${{ env.EKS_CLUSTER }}" --region "${{ env.AWS_REGION }}"
+          # 검색 기록 연결 Redis를 서버보다 먼저 띄움 (#81). 서버 ConfigMap이 이 Service 주소를 가리킴
+          kubectl -n "${{ env.K8S_NAMESPACE }}" apply -f k8s/search-history-redis.yaml
+          kubectl -n "${{ env.K8S_NAMESPACE }}" rollout status deployment/jeve-search-history-redis --timeout=120s
           kubectl -n "${{ env.K8S_NAMESPACE }}" apply -f k8s/configmap.yaml
           kubectl -n "${{ env.K8S_NAMESPACE }}" apply -f k8s/service.yaml
           kubectl -n "${{ env.K8S_NAMESPACE }}" apply -f k8s/ingress.yaml
@@ -86,3 +93,6 @@ jobs:
           kubectl -n "${{ env.K8S_NAMESPACE }}" get pods -l "app=${{ env.DEPLOYMENT_NAME }}" -o wide
           kubectl -n "${{ env.K8S_NAMESPACE }}" describe pods -l "app=${{ env.DEPLOYMENT_NAME }}" | tail -40
           kubectl -n "${{ env.K8S_NAMESPACE }}" logs -l "app=${{ env.DEPLOYMENT_NAME }}" --tail=50 --all-containers || true
+          # 검색 기록 Redis 단계에서 멈췄을 때 (Secret 없음, 쿼터 부족 등)
+          kubectl -n "${{ env.K8S_NAMESPACE }}" describe deployment jeve-search-history-redis | tail -20 || true
+          kubectl -n "${{ env.K8S_NAMESPACE }}" describe pods -l app=jeve-search-history-redis | tail -30 || true

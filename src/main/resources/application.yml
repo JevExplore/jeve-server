@@ -27,6 +27,8 @@ springdoc:
   api-docs:
     enabled: ${SWAGGER_ENABLED:false}   # 끄면 Swagger UI도 같이 꺼짐. local은 .env에서 true, dev는 configmap에서 true
     path: /api/v3/api-docs
+    # 3.1에서는 @Schema(nullable = true)가 표준 null 허용이 아니라서 3.0으로 (스키마 검증 도구가 null을 거절하지 않게)
+    version: openapi_3_0
   swagger-ui:
     path: /api/swagger-ui.html
 
@@ -76,6 +78,14 @@ app:
     read-timeout: ${NORMALIZATION_API_READ_TIMEOUT:30s}  # 결정은 참여 재계산까지 한 트랜잭션이라 여유 있게
   review:
     person-name-query-timeout-seconds: ${REVIEW_PERSON_NAME_QUERY_TIMEOUT_SECONDS:2}  # 검토 카드 이름 조회(identity.person) 쿼리 제한. 넘기면 이름만 null
+  search:
+    session-history-ttl: ${SEARCH_SESSION_HISTORY_TTL:24h}   # 검색 세션 → 질문 기록 연결(Redis) 유지 시간 (#81)
+    history-query-timeout-seconds: ${SEARCH_HISTORY_QUERY_TIMEOUT_SECONDS:2}  # 질문 기록 쿼리 제한. 넘기면 historyId 없이 검색 결과만
+    history-redis:                                      # 세션 → 기록 연결 전용 Redis. host가 비면 기본 Redis를 같이 씀
+      host: ${SEARCH_HISTORY_REDIS_HOST:}
+      port: ${SEARCH_HISTORY_REDIS_PORT:6379}
+      password: ${SEARCH_HISTORY_REDIS_PASSWORD:}
+      database: ${SEARCH_HISTORY_REDIS_DATABASE:0}
   search-agent:
     base-url: ${SEARCH_AGENT_BASE_URL:}                  # 검색 에이전트(FastAPI) 내부 주소. 비어 있으면 검색 API만 COMMON500
     internal-token: ${INTERNAL_API_TOKEN:}              # X-Internal-Token 헤더로 보냄. dev는 app-secrets, 로컬은 비워 둠

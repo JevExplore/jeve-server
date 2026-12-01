@@ -44,6 +44,43 @@ class SwaggerConfigTest {
     }
 
     @Test
+    void 첫_화면_설명에_에러_코드가_전부_있다() throws Exception {
+        String description = com.jayway.jsonpath.JsonPath.read(
+                mockMvc.perform(get("/api/v3/api-docs")).andReturn().getResponse().getContentAsString(),
+                "$.info.description");
+        for (com.jevexplore.server.global.exception.ErrorStatus status
+                : com.jevexplore.server.global.exception.ErrorStatus.values()) {
+            // 상태·코드·메시지가 같은 줄에 있어야 함
+            String row = "| %d | `%s` | %s |".formatted(
+                    status.getHttpStatus().value(), status.getCode(), status.getMessage());
+            org.assertj.core.api.Assertions.assertThat(description.lines()).contains(row);
+        }
+    }
+
+    @Test
+    void OpenAPI_30으로_내서_nullable이_그대로_나온다() throws Exception {
+        mockMvc.perform(get("/api/v3/api-docs"))
+                .andExpect(jsonPath("$.openapi").value(org.hamcrest.Matchers.startsWith("3.0")))
+                .andExpect(jsonPath("$.components.schemas.LoginRequest.properties.remember.nullable").value(true))
+                // 데이터 없는 응답(로그아웃 등)은 result 키가 늘 있고 null
+                .andExpect(jsonPath("$.components.schemas.ApiResponseVoid.required").value(
+                        org.hamcrest.Matchers.hasItems("isSuccess", "code", "message", "result")))
+                // OpenAPI 3.0 nullable은 type이 같이 있어야 먹음
+                .andExpect(jsonPath("$.components.schemas.ApiResponseVoid.properties.result.type").value("object"))
+                .andExpect(jsonPath("$.components.schemas.ApiResponseVoid.properties.result.nullable").value(true))
+                // {}가 맞는 값이 안 되게 null만
+                .andExpect(jsonPath("$.components.schemas.ApiResponseVoid.properties.result.enum.length()").value(1))
+                .andExpect(jsonPath("$.components.schemas.ApiResponseVoid.properties.result.enum[0]").value(org.hamcrest.Matchers.nullValue()))
+                // 데이터 있는 성공 응답은 $ref만 (null 허용으로 안 나감)
+                .andExpect(jsonPath("$.components.schemas.ApiResponseLoginResponse.properties.result['$ref']")
+                        .value("#/components/schemas/LoginResponse"))
+                .andExpect(jsonPath("$.components.schemas.ApiResponseLoginResponse.properties.result.nullable").doesNotExist())
+                // 인라인 객체로 나오는 응답(검토 열기·결정, 그래프 질의)도 null 허용이 아님
+                .andExpect(jsonPath("$.components.schemas.ApiResponseMapStringObject.properties.result").exists())
+                .andExpect(jsonPath("$.components.schemas.ApiResponseMapStringObject.properties.result.nullable").doesNotExist());
+    }
+
+    @Test
     void 토큰_없이_Swagger_UI가_열린다() throws Exception {
         mockMvc.perform(get("/api/swagger-ui/index.html")).andExpect(status().isOk());
     }

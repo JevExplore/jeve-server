@@ -1,5 +1,6 @@
 package com.jevexplore.server.domain.master.repository;
 
+import com.jevexplore.server.domain.master.dto.ClientOptionResponse;
 import com.jevexplore.server.domain.master.dto.MasterEntryResponse;
 import com.jevexplore.server.domain.master.dto.MasterType;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -110,6 +111,12 @@ public class MasterQueryRepository {
                         rs.getString("name"),
                         rs.getString("category"),
                         (Integer) rs.getObject("alias_count", Integer.class)));
+    }
+
+    /** 고객사 필터 목록 (#88). 이름 순, 같은 이름이면 코드 순 */
+    public List<ClientOptionResponse> findClientOptions() {
+        return jdbc.query("SELECT client_id, display_name FROM master.client ORDER BY display_name, client_id",
+                (rs, i) -> new ClientOptionResponse(rs.getString("client_id"), rs.getString("display_name")));
     }
 
     /** 검색어에 맞는 종류별 개수. 0개인 종류도 0으로 채움 */

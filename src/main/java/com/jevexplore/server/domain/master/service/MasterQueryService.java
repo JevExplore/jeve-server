@@ -1,5 +1,6 @@
 package com.jevexplore.server.domain.master.service;
 
+import com.jevexplore.server.domain.master.dto.ClientOptionListResponse;
 import com.jevexplore.server.domain.master.dto.MasterEntryResponse;
 import com.jevexplore.server.domain.master.dto.MasterListResponse;
 import com.jevexplore.server.domain.master.dto.MasterType;
@@ -33,5 +34,11 @@ public class MasterQueryService {
         long offset = (long) page * size;
         List<MasterEntryResponse> entries = offset >= total ? List.of() : repository.find(type, keyword, offset, size);
         return new MasterListResponse(entries, total, counts, page, size);
+    }
+
+    /** 검색 화면 고객사 필터 목록 (#88) */
+    @Transactional(readOnly = true)
+    public ClientOptionListResponse clientOptions() {
+        return new ClientOptionListResponse(repository.findClientOptions());
     }
 }

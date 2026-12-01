@@ -3,6 +3,9 @@ package com.jevexplore.server.domain.search.controller;
 import com.jevexplore.server.domain.auth.entity.AppUser;
 import com.jevexplore.server.domain.auth.entity.UserRole;
 import com.jevexplore.server.domain.auth.repository.AppUserRepository;
+import com.jevexplore.server.domain.search.repository.HistoryLink;
+import com.jevexplore.server.domain.search.repository.QuestionHistoryRepository;
+import com.jevexplore.server.domain.search.repository.QuestionHistoryRepository.QuestionHistoryRow;
 import com.jevexplore.server.global.security.JwtProvider;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterAll;
@@ -24,6 +27,8 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.nullValue;
@@ -62,12 +67,18 @@ class SearchControllerTest {
     @Autowired
     private JwtProvider jwtProvider;
 
+    @Autowired
+    private QuestionHistoryRepository questionHistoryRepository;
+
+    @Autowired
+    private com.jevexplore.server.domain.search.repository.SearchSessionHistoryRepository sessionHistory;
+
     private AppUser user;
     private String token;
 
     @BeforeEach
     void setUp() {
-        user = appUserRepository.save(AppUser.create("search-test-user", "unused-hash", "검색 테스트", UserRole.USER));
+        user = appUserRepository.saveAndFlush(AppUser.create("search-test-user", "unused-hash", "검색 테스트", UserRole.USER));
         token = jwtProvider.createAccessToken(user.getUserId(), "USER", user.getRefreshVersion());
         agent.reset();
     }
@@ -117,6 +128,90 @@ class SearchControllerTest {
                 .andExpect(jsonPath("$.result.notes").isEmpty())
                 .andExpect(jsonPath("$.result.rows[0].value").value(nullValue()))
                 .andExpect(jsonPath("$.result.rows[0].people").value(0));
+    }
+
+    @Test
+    void Text2Cypher_table이면_columns도_rows_키와_같게_camelCase로_준다() throws Exception {
+        agent.respond(200, """
+                {"status": "ready", "session_id": "s-1", "notes": [],
+                 "shape": {"type": "table", "kind": "person"},
+                 "columns": ["person_id", "person_name", "project_name", "period_start"],
+                 "rows": [{"person_id": "V0067", "person_name": "김민수", "project_name": "차세대 정보계 구축",
+                           "period_start": "2025-03-01"}],
+                 "total": 1}
+                """);
+
+        askQuestion("""
+                {"question": "차세대 정보계 구축에 가장 먼저 들어간 사람"}
+                """)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.shape.type").value("table"))
+                .andExpect(jsonPath("$.result.shape.kind").value("person"))
+                .andExpect(jsonPath("$.result.columns[0]").value("personId"))
+                .andExpect(jsonPath("$.result.columns[1]").value("personName"))
+                .andExpect(jsonPath("$.result.columns[2]").value("projectName"))
+                .andExpect(jsonPath("$.result.columns[3]").value("periodStart"))
+                .andExpect(jsonPath("$.result.rows[0].personName").value("김민수"))
+                .andExpect(jsonPath("$.result.rows[0].periodStart").value("2025-03-01"))
+                .andExpect(jsonPath("$.result.total").value(1))
+                // 기록이 붙은 응답(withHistoryId)에서도 columns가 남아 있는지
+                .andExpect(jsonPath("$.result.historyId").isNotEmpty());
+    }
+
+    @Test
+    void columns_이름이_바꾼_뒤_겹치면_그_표는_원래_이름으로_줘서_값을_둘_다_남긴다() throws Exception {
+        agent.respond(200, """
+                {"status": "ready", "session_id": "s-1", "notes": [],
+                 "shape": {"type": "table", "kind": "person"},
+                 "columns": ["person_id", "person_name", "project_count_2025", "project_count2025"],
+                 "rows": [{"person_id": "V0067", "person_name": "김민수", "project_count_2025": 3,
+                           "project_count2025": 7, "signals": {"model_a": 0.3, "modelA": 0.7}}],
+                 "total": 1}
+                """);
+
+        askQuestion("""
+                {"question": "2025년 프로젝트 수 비교"}
+                """)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.columns[0]").value("person_id"))
+                .andExpect(jsonPath("$.result.columns[2]").value("project_count_2025"))
+                .andExpect(jsonPath("$.result.columns[3]").value("project_count2025"))
+                .andExpect(jsonPath("$.result.rows[0].person_name").value("김민수"))
+                .andExpect(jsonPath("$.result.rows[0].project_count_2025").value(3))
+                .andExpect(jsonPath("$.result.rows[0].project_count2025").value(7))
+                .andExpect(jsonPath("$.result.rows[0].signals.model_a").value(0.3))
+                .andExpect(jsonPath("$.result.rows[0].signals.modelA").value(0.7));
+    }
+
+    @Test
+    void Text2Cypher_value는_columns_그대로_주고_total이_null이면_칸을_뺀다() throws Exception {
+        agent.respond(200, """
+                {"status": "ready", "session_id": "s-1", "notes": [],
+                 "shape": {"type": "value"}, "columns": ["count"], "rows": [{"count": 12}], "total": null}
+                """);
+
+        askQuestion("""
+                {"question": "2025년에 KEPLA에 들어간 사람은 몇 명"}
+                """)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.shape.type").value("value"))
+                .andExpect(jsonPath("$.result.columns[0]").value("count"))
+                .andExpect(jsonPath("$.result.rows[0].count").value(12))
+                .andExpect(jsonPath("$.result.total").doesNotHaveJsonPath());
+    }
+
+    @Test
+    void 조건_블록_답은_columns가_없다() throws Exception {
+        agent.respond(200, """
+                {"status": "ready", "session_id": "s-1", "notes": [], "shape": {"type": "find"}, "total": 0,
+                 "rows": []}
+                """);
+
+        askQuestion("""
+                {"question": "없는 조건"}
+                """)
+                .andExpect(jsonPath("$.result.columns").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.result.rows").isEmpty());
     }
 
     @Test
@@ -441,6 +536,286 @@ class SearchControllerTest {
         mockMvc.perform(get("/api/v1/people/V0067?sessionId=&businessCode=").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk());
         assertThat(agent.lastQuery()).doesNotContain("session_id").doesNotContain("business_code");
+    }
+
+    // ---- 질문 기록 (#81) ----
+
+    @Test
+    void ready면_새_질문_기록을_남기고_historyId와_결과_인원을_준다() throws Exception {
+        agent.respond(200, ready("h-new-1", 3));
+
+        String body = askQuestion("""
+                {"question": "SOFA 사업 AWS 경험자", "previousSessionId": null}
+                """)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.historyId").isNotEmpty())
+                .andReturn().getResponse().getContentAsString();
+
+        List<QuestionHistoryRow> rows = questionHistoryRepository.findVisible(user.getUserId(), 10);
+        assertThat(rows).hasSize(1);
+        assertThat(body).contains(rows.get(0).historyId().toString());
+        assertThat(rows.get(0).question()).isEqualTo("SOFA 사업 AWS 경험자");
+        assertThat(rows.get(0).resultCount()).isEqualTo(3);
+        assertThat(rows.get(0).lastStep()).isEqualTo(1);
+    }
+
+    @Test
+    void 이어_물으면_서버가_세션으로_같은_기록을_찾아_붙인다() throws Exception {
+        String first = UUID.randomUUID().toString();
+        agent.respond(200, ready(first, 5));
+        String historyId = historyIdOf(askQuestion("{\"question\": \"처음 질문\", \"previousSessionId\": null}"));
+
+        agent.respond(200, ready(UUID.randomUUID().toString(), 2));
+        askQuestion("{\"question\": \"이 중 PM\", \"previousSessionId\": \"" + first + "\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.historyId").value(historyId));
+
+        List<QuestionHistoryRow> rows = questionHistoryRepository.findVisible(user.getUserId(), 10);
+        assertThat(rows).hasSize(1);
+        assertThat(rows.get(0).question()).isEqualTo("처음 질문");
+        assertThat(rows.get(0).lastStep()).isEqualTo(2);
+        assertThat(rows.get(0).resultCount()).isEqualTo(2);
+    }
+
+    @Test
+    void 같은_세션에서_두_번_이어_물으면_먼저_온_것만_기록에_붙는다() throws Exception {
+        String first = UUID.randomUUID().toString();
+        agent.respond(200, ready(first, 5));
+        String historyId = historyIdOf(askQuestion("{\"question\": \"처음 질문\", \"previousSessionId\": null}"));
+
+        // 탭 A: 처음 결과에서 이어 물음 → 붙음
+        agent.respond(200, ready(UUID.randomUUID().toString(), 2));
+        askQuestion("{\"question\": \"이 중 AWS\", \"previousSessionId\": \"" + first + "\"}")
+                .andExpect(jsonPath("$.result.historyId").value(historyId));
+        // 탭 B: 같은 처음 결과에서 다른 걸 이어 물음 → 결과는 주지만 기록엔 안 섞음
+        String tabB = UUID.randomUUID().toString();
+        agent.respond(200, ready(tabB, 1));
+        askQuestion("{\"question\": \"이 중 PM\", \"previousSessionId\": \"" + first + "\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.status").value("ready"))
+                .andExpect(jsonPath("$.result.historyId").doesNotExist());
+        // 탭 B에서 더 이어 물어도 안 붙음 (새 기록도 안 생김)
+        agent.respond(200, ready(UUID.randomUUID().toString(), 1));
+        askQuestion("{\"question\": \"그중 시니어\", \"previousSessionId\": \"" + tabB + "\"}")
+                .andExpect(jsonPath("$.result.historyId").doesNotExist());
+
+        List<QuestionHistoryRow> rows = questionHistoryRepository.findVisible(user.getUserId(), 10);
+        assertThat(rows).hasSize(1);
+        assertThat(rows.get(0).lastStep()).isEqualTo(2);
+        assertThat(rows.get(0).resultCount()).isEqualTo(2);
+    }
+
+    @Test
+    void 모르는_세션이나_남의_세션으로_이어_물으면_내_새_기록이_생긴다() throws Exception {
+        AppUser other = appUserRepository.saveAndFlush(AppUser.create("search-other-user", "unused-hash", "다른 사람", UserRole.USER));
+        UUID othersHistory = questionHistoryRepository.create(other.getUserId(), "남의 질문", null);
+        String othersSession = UUID.randomUUID().toString();
+        sessionHistory.save(othersSession, other.getUserId(), new HistoryLink(othersHistory, 1));
+
+        agent.respond(200, ready(UUID.randomUUID().toString(), 1));
+        String mine = historyIdOf(askQuestion(
+                "{\"question\": \"이 중 PM\", \"previousSessionId\": \"" + othersSession + "\"}"));
+
+        assertThat(mine).isNotEqualTo(othersHistory.toString());
+        assertThat(questionHistoryRepository.findVisible(othersHistory, other.getUserId()).get().lastStep()).isEqualTo(1);
+        assertThat(questionHistoryRepository.findVisible(user.getUserId(), 10)).hasSize(1);
+    }
+
+    @Test
+    void end면_질문_기록을_안_남긴다() throws Exception {
+        agent.respond(200, """
+                {"status": "end", "guide": "인재 검색과 관계없는 질문이에요."}
+                """);
+
+        askQuestion("""
+                {"question": "오늘 날씨", "previousSessionId": null}
+                """)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.historyId").doesNotExist());
+        assertThat(questionHistoryRepository.findVisible(user.getUserId(), 10)).isEmpty();
+    }
+
+    @Test
+    void ask에_답하면_서버가_세션으로_기록을_찾아_결과_인원을_남긴다() throws Exception {
+        String askSession = UUID.randomUUID().toString();
+        agent.respond(200, """
+                {"status": "ask", "session_id": "%s",
+                 "questions": [{"id": "q1", "text": "어느 고객사?", "multi": false,
+                                "options": [{"label": "SK하이닉스", "codes": ["C0001"]}]}]}
+                """.formatted(askSession));
+        String historyId = historyIdOf(askQuestion("{\"question\": \"하이닉스 사람\", \"previousSessionId\": null}"));
+        assertThat(questionHistoryRepository.findVisible(user.getUserId(), 10).get(0).resultCount()).isNull();
+
+        agent.respond(200, ready(UUID.randomUUID().toString(), 7));
+        mockMvc.perform(post("/api/v1/search/answers")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"sessionId\": \"" + askSession + "\", \"answers\": {\"q1\": [0]}}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.historyId").value(historyId));
+        assertThat(questionHistoryRepository.findVisible(user.getUserId(), 10).get(0).resultCount()).isEqualTo(7);
+    }
+
+    @Test
+    void 되묻기_중에_기록을_지웠으면_답에_historyId를_안_붙인다() throws Exception {
+        String askSession = UUID.randomUUID().toString();
+        agent.respond(200, """
+                {"status": "ask", "session_id": "%s",
+                 "questions": [{"id": "q1", "text": "어느 고객사?", "multi": false,
+                                "options": [{"label": "SK하이닉스", "codes": ["C0001"]}]}]}
+                """.formatted(askSession));
+        String historyId = historyIdOf(askQuestion("{\"question\": \"하이닉스 사람\", \"previousSessionId\": null}"));
+        questionHistoryRepository.hide(UUID.fromString(historyId), user.getUserId());
+
+        agent.respond(200, ready(UUID.randomUUID().toString(), 7));
+        mockMvc.perform(post("/api/v1/search/answers")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"sessionId\": \"" + askSession + "\", \"answers\": {\"q1\": [0]}}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.historyId").doesNotExist());
+    }
+
+    @Test
+    void 질문에_NUL_문자가_있으면_에이전트를_안_부르고_400() throws Exception {
+        askQuestion("{\"question\": \"a\\u0000b\", \"previousSessionId\": null}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("COMMON400"));
+        assertThat(questionHistoryRepository.findVisible(user.getUserId(), 10)).isEmpty();
+    }
+
+    @Test
+    void count_첫_행이_null이면_결과_인원만_null() throws Exception {
+        agent.respond(200, """
+                {"status": "ready", "session_id": "%s", "notes": [], "shape": {"type": "count"}, "total": 1, "rows": [null]}
+                """.formatted(UUID.randomUUID()));
+        askQuestion("{\"question\": \"몇 명\", \"previousSessionId\": null}").andExpect(status().isOk());
+        assertThat(questionHistoryRepository.findVisible(user.getUserId(), 10).get(0).resultCount()).isNull();
+    }
+
+    @Test
+    void 결과_인원은_답_모양마다_다르게_읽는다() throws Exception {
+        // count: total은 늘 1, 인원은 rows[0].value
+        agent.respond(200, """
+                {"status": "ready", "session_id": "%s", "notes": [], "shape": {"type": "count"}, "total": 1,
+                 "rows": [{"value": 0}]}
+                """.formatted(UUID.randomUUID()));
+        askQuestion("{\"question\": \"몇 명\", \"previousSessionId\": null}").andExpect(status().isOk());
+        assertThat(questionHistoryRepository.findVisible(user.getUserId(), 10).get(0).resultCount()).isZero();
+
+        // aggregate: rows[0].people
+        String aggSession = UUID.randomUUID().toString();
+        agent.respond(200, """
+                {"status": "ready", "session_id": "%s", "notes": [], "shape": {"type": "aggregate", "func": "avg", "field": "days"},
+                 "total": 1, "rows": [{"value": 120.5, "people": 4}]}
+                """.formatted(aggSession));
+        String id = historyIdOf(askQuestion("{\"question\": \"평균\", \"previousSessionId\": null}"));
+        assertThat(questionHistoryRepository.findVisible(UUID.fromString(id), user.getUserId()).get().resultCount())
+                .isEqualTo(4);
+
+        // group_count: 전체 인원을 몰라서 null. 이어 물으면 앞 단계 인원(4)이 남지 않게 null로 바꿈
+        agent.respond(200, """
+                {"status": "ready", "session_id": "%s", "notes": [], "shape": {"type": "group_count", "by": "role"},
+                 "total": 3, "rows": [{"key": "R1", "label": "PM", "value": 2}]}
+                """.formatted(UUID.randomUUID()));
+        askQuestion("{\"question\": \"역할별\", \"previousSessionId\": \"" + aggSession + "\"}")
+                .andExpect(status().isOk());
+        assertThat(questionHistoryRepository.findVisible(UUID.fromString(id), user.getUserId()).get().resultCount())
+                .isNull();
+    }
+
+    // ---- 결과 다시 열기 (#81) ----
+
+    @Test
+    void ready에_쿼리가_오면_저장했다가_결과를_다시_열_때_넘긴다() throws Exception {
+        String first = UUID.randomUUID().toString();
+        agent.respond(200, """
+                {"status": "ready", "session_id": "%s", "notes": [], "shape": {"type": "find"}, "total": 1, "rows": [],
+                 "cypher": "MATCH (p:Person) WHERE p.id IN $ids RETURN p", "cypher_params": {"ids": ["V0067"]}}
+                """.formatted(first));
+        String historyId = historyIdOf(askQuestion("{\"question\": \"SOFA 사업 PM\", \"previousSessionId\": null}"));
+
+        String reopened = UUID.randomUUID().toString();
+        agent.respond(200, ready(reopened, 1));
+        mockMvc.perform(get("/api/v1/search/histories/" + historyId + "/result").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.status").value("ready"))
+                .andExpect(jsonPath("$.result.sessionId").value(reopened))
+                .andExpect(jsonPath("$.result.historyId").value(historyId))
+                .andExpect(jsonPath("$.result.cypher").doesNotExist());
+
+        assertThat(agent.lastPath()).isEqualTo("/search/replay");
+        assertThat(agent.lastBody())
+                .contains("\"questions\":[\"SOFA 사업 PM\"]")
+                .contains("\"cypher\":\"MATCH (p:Person) WHERE p.id IN $ids RETURN p\"")
+                .contains("\"cypher_params\":{\"ids\":[\"V0067\"]}")
+                .contains("\"user_id\":\"" + user.getUserId() + "\"");
+        // 다시 연 결과에서 이어 물으면 같은 기록에 붙음
+        assertThat(sessionHistory.find(reopened, user.getUserId())).contains(new HistoryLink(UUID.fromString(historyId), 1));
+    }
+
+    @Test
+    void 이어_물은_ready에_쿼리가_없으면_앞_쿼리를_지워서_다시_열기는_409() throws Exception {
+        String first = UUID.randomUUID().toString();
+        agent.respond(200, """
+                {"status": "ready", "session_id": "%s", "notes": [], "shape": {"type": "find"}, "total": 1, "rows": [],
+                 "cypher": "MATCH (p) RETURN p", "cypher_params": {}}
+                """.formatted(first));
+        String historyId = historyIdOf(askQuestion("{\"question\": \"처음\", \"previousSessionId\": null}"));
+        agent.respond(200, ready(UUID.randomUUID().toString(), 1));
+        askQuestion("{\"question\": \"이 중 PM\", \"previousSessionId\": \"" + first + "\"}").andExpect(status().isOk());
+
+        agent.reset();
+        mockMvc.perform(get("/api/v1/search/histories/" + historyId + "/result").header("Authorization", "Bearer " + token))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SEARCH4091"));
+        assertThat(agent.lastPath()).isNull();
+    }
+
+    @Test
+    void 이어_물은_게_ask로_끝나면_쿼리를_지워서_다시_열기는_409() throws Exception {
+        String first = UUID.randomUUID().toString();
+        agent.respond(200, """
+                {"status": "ready", "session_id": "%s", "notes": [], "shape": {"type": "find"}, "total": 2, "rows": [],
+                 "cypher": "MATCH (p) RETURN p", "cypher_params": {}}
+                """.formatted(first));
+        String historyId = historyIdOf(askQuestion("{\"question\": \"처음\", \"previousSessionId\": null}"));
+        agent.respond(200, """
+                {"status": "ask", "session_id": "%s", "questions": [{"id": "q1", "text": "어느 고객사?", "multi": false,
+                 "options": [{"label": "SK하이닉스", "codes": ["C0002"]}]}]}
+                """.formatted(UUID.randomUUID()));
+        askQuestion("{\"question\": \"이 중 김민수\", \"previousSessionId\": \"" + first + "\"}").andExpect(status().isOk());
+
+        agent.reset();
+        mockMvc.perform(get("/api/v1/search/histories/" + historyId + "/result").header("Authorization", "Bearer " + token))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SEARCH4091"));
+        // 결과 인원은 앞 결과 그대로
+        assertThat(questionHistoryRepository.findVisible(UUID.fromString(historyId), user.getUserId()).get().resultCount())
+                .isEqualTo(2);
+    }
+
+    @Test
+    void 남의_기록은_다시_열면_404() throws Exception {
+        AppUser other = appUserRepository.saveAndFlush(AppUser.create("search-reopen-other", "unused-hash", "다른 사람", UserRole.USER));
+        UUID othersHistory = questionHistoryRepository.create(other.getUserId(), "남의 질문", 1,
+                new QuestionHistoryRepository.ResultQuery("MATCH (p) RETURN p", java.util.Map.of()));
+
+        mockMvc.perform(get("/api/v1/search/histories/" + othersHistory + "/result").header("Authorization", "Bearer " + token))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("SEARCH4043"));
+        assertThat(agent.lastPath()).isNull();
+    }
+
+    private static String ready(String sessionId, int total) {
+        return """
+                {"status": "ready", "session_id": "%s", "notes": [], "shape": {"type": "find"}, "total": %d, "rows": []}
+                """.formatted(sessionId, total);
+    }
+
+    private static String historyIdOf(ResultActions result) throws Exception {
+        return com.jayway.jsonpath.JsonPath.read(
+                result.andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.result.historyId");
     }
 
     private ResultActions askQuestion(String body) throws Exception {

@@ -71,6 +71,15 @@ public class SearchAgentClient {
         return post("/search/answers", new AnswerRequest(sessionId, answers, userId));
     }
 
+    /**
+     * 저장된 쿼리로 결과 다시 만들기 (명세 8절 [요청]). questions는 새 세션이 이어 묻기 맥락을 갖게 처음 질문부터 순서대로.
+     * 응답은 질문 보내기의 ready와 같은 모양에 새 session_id
+     */
+    public AgentSearchResponse replay(List<String> questions, String cypher, Map<String, Object> cypherParams,
+                                      String userId) {
+        return post("/search/replay", new ReplayRequest(questions, cypher, cypherParams, userId));
+    }
+
     /** 노드 이웃 (명세 4절). 그래프에 없는 노드면 SEARCH4042 */
     public Map<String, Object> neighbors(String nodeId, int limit, String userId) {
         return call(() -> restClient.get()
@@ -187,6 +196,13 @@ public class SearchAgentClient {
         } catch (RuntimeException ignored) {
             return "";
         }
+    }
+
+    private record ReplayRequest(
+            List<String> questions,
+            String cypher,
+            @JsonProperty("cypher_params") Map<String, Object> cypherParams,
+            @JsonProperty("user_id") String userId) {
     }
 
     private record QuestionRequest(

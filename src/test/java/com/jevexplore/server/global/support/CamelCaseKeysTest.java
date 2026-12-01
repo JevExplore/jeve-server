@@ -59,4 +59,30 @@ class CamelCaseKeysTest {
         assertThat(CamelCaseKeys.convert(Map.of("type", "top_n", "personId", "V0067")))
                 .isEqualTo(Map.of("type", "top_n", "personId", "V0067"));
     }
+
+    @Test
+    void 키_이름_하나도_같은_규칙으로_바꾼다() {
+        assertThat(CamelCaseKeys.convertKey("person_name")).isEqualTo("personName");
+        assertThat(CamelCaseKeys.convertKey("count")).isEqualTo("count");
+        assertThat(CamelCaseKeys.convertKey("NOT_LISTED")).isEqualTo("NOT_LISTED");
+        assertThat(CamelCaseKeys.convertKey(null)).isNull();
+    }
+
+    @Test
+    void 값만_바꾸면_맨_위_키는_그대로_두고_안쪽_키만_바꾼다() {
+        List<Map<String, Object>> converted = CamelCaseKeys.convertValuesOnly(List.of(
+                Map.of("project_count_2025", 3, "project_info", Map.of("client_name", "KEPLA"))));
+
+        assertThat(converted).isEqualTo(List.of(
+                Map.of("project_count_2025", 3, "project_info", Map.of("clientName", "KEPLA"))));
+        assertThat(CamelCaseKeys.convertValuesOnly(null)).isNull();
+    }
+
+    @Test
+    void 값만_바꿀_때도_signals_보기_이름은_안_바꿔서_다른_보기와_안_합쳐진다() {
+        List<Map<String, Object>> converted = CamelCaseKeys.convertValuesOnly(List.of(
+                Map.of("signals", Map.of("model_a", 0.3, "modelA", 0.7))));
+
+        assertThat(converted).isEqualTo(List.of(Map.of("signals", Map.of("model_a", 0.3, "modelA", 0.7))));
+    }
 }

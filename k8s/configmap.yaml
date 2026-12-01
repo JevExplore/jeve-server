@@ -22,3 +22,5 @@ data:
   # 막기·비밀번호 초기화로 버전이 오르면 그 전 access token도 바로 401. 줄을 지우지 않고 true로 둠
   # (지우면 apply가 키를 빼는 데 기대야 하고, 다시 끌 때 어디를 바꾸는지 헷갈려서)
   ACCESS_VERSION_CHECK_ENABLED: "true"
+  # 검색 세션 → 질문 기록 연결 전용 Redis (#81, k8s/search-history-redis.yaml). 로그인용 Redis 메모리를 안 쓰게
+  SEARCH_HISTORY_REDIS_HOST: "jeve-search-history-redis"
