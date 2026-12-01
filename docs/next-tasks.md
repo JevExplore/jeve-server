@@ -14,7 +14,8 @@
 - 머지·배포 끝남: 내 정보, 마스터 조회, 고객사 필터, Swagger 정리, 마스터·사전 원칙 문서, 이 문서. 12/01에 #82 질문 기록(V5), #107 별칭 사전 조회(V6), #111 dev 칼럼 타입을 ERD에 맞춤(V7), #95 access token 버전 확인 켜기
 - dev RDS: Flyway V7까지 성공. 구조(칸·타입·NULL·기본값·PK·UNIQUE·FK)가 `docs/erd.md`(빈 DB V1~V7)와 같음 (12/01 덤프 비교)
 - dev 파드: server 2, client 2, 검색 기록 Redis(`jeve-search-history-redis`), 로그인 Redis, Neo4j(`jev-neo4j`, 테스트용 `jev-neo4j-test`). server 두 개 다 `ACCESS_VERSION_CHECK_ENABLED=true`, `SEARCH_HISTORY_REDIS_HOST=jeve-search-history-redis`. jeve-jev·jeve-agent 파드는 없음 (agent 배포 실패 중, jev는 아직 배포 안 함)
-- 남은 것: 5절 access token 끊김 확인 → #76 닫기, 3절 적재(dev는 이미 차 있음, 3절 앞 참고), 4절 사전 편집 API, #92
+- 적재 테스트 사본 `talent_v2`: 12/01 정식 ERD 모양으로 다시 만듦 (테이블 16개 + 뷰 2개, 정식 스키마에서 복사). 예전 구조는 `talent_v2_bak_20261201`. 바뀐 테이블 이름은 graphdb 담당자에게 전달함
+- 남은 것: #114 개월 수 채우기(V8) 머지 → 배포 뒤 `talent_v2` 다시 복사 (`scripts/talent_v2/refresh.sql`, ERD가 바뀔 때마다 같은 방법), 5절 access token 끊김 확인 → #76 닫기, 3절 적재(dev는 이미 차 있음, 3절 앞 참고), 4절 사전 편집 API, #92
 
 ## 0. 준비
 

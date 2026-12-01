@@ -1,6 +1,6 @@
 # ERD (RDS PostgreSQL)
 
-2026-12-01 기준. `src/main/resources/db/migration`의 V1~V4(main), V5(#82), V6(#107), V7(#111)을 빈 DB에 차례로 돌린 결과를 그대로 옮김 (머지 순서 #82 → #107 → #111). dev RDS도 V7 뒤로 이 구조와 같음 (아래 "dev와 원본 ERD 차이"). 테이블 29개, 뷰 2개.
+2026-12-01 기준. `src/main/resources/db/migration`의 V1~V4(main), V5(#82), V6(#107), V7(#111), V8(#114)을 빈 DB에 차례로 돌린 결과를 그대로 옮김. dev RDS도 V7 뒤로 이 구조와 같음 (아래 "dev와 원본 ERD 차이"). 테이블 29개, 뷰 2개.
 
 - 구조의 원본은 Flyway SQL이고 이 문서는 읽기용 정리. 둘이 다르면 SQL이 맞음
 - 그림으로 보려면 `docs/erd.dbml`을 dbdiagram.io 에디터에 그대로 붙여 넣음 (아래 "논리 묶음"별로 묶여 보임). 같은 내용의 SQL(`docs/erd-dbdiagram.sql`)은 에디터에 붙이면 문법 오류가 나고 Import → PostgreSQL로만 들어감. 둘 다 칸·PK·UNIQUE·FK는 마이그레이션 결과와 같고, CHECK는 Note로 옮김. 뷰와 인덱스는 없음. `erd.dbml`은 `scripts/erd/build.sh`가 만듦
@@ -690,6 +690,26 @@ Neo4j 반영 이벤트 큐 (participation, person_tech)
 - `final.participation_role`: 참여별 역할 (`participation_segment` + `segment_role`, DISTINCT `participation_id, role_id`)
 - `final.participation_tech`: 참여별 기술 (`participation_segment` + `segment_tech`, DISTINCT `participation_id, tech_id`)
 
+## 기간 개월 수 (`duration_months`, V8)
+
+`work.career`, `final.participation`, `final.participation_segment`의 `duration_months`는 아래 규칙으로 채움 (팀 결정 2026-12-01, #114)
+
+| 경우 | 값 |
+|---|---|
+| 날짜(`period_start`, `period_end`)가 있음, 끝남(`period_end_type = 'recorded'`) | 시작일~종료일 개월 수 |
+| 날짜가 있음, 참여 중(`planned`, 종료일이 기준일 뒤) | 시작일~**오늘(서울)** 개월 수. 매일 다시 셈. 예정 종료일을 넘기면 종료일에서 멈춤 |
+| 날짜 없이 원천에 "N개월"로만 적힘 | 원천의 N 그대로 (dev 258줄) |
+| 여러 줄을 묶은 참여 | 참여 시작일~끝일 (세그먼트 합이 아님) |
+
+- 개월 수 셈법: 다 채운 개월 수(종료일 포함, jeve-jev `months_between`과 같음) + 남은 일수가 **15일 이상이면 1개월 올림**, 결과가 0이면 **1개월**. 예: 1/1~4/14 → 3, 1/1~4/16 → 4, 1/1~1/14 → 1, 1/1~1/18 → 1, 1/1~2/15 → 2
+- DB 함수 (스키마 `work`)
+  - `work.round_months(start, end)`: 위 셈법
+  - `work.period_months(start, end, end_type, as_of)`: 참여 중이면 `as_of`까지
+  - `work.refresh_planned_durations()`: 참여 중 줄을 오늘 기준으로 다시 셈, 바뀐 줄 수를 돌려줌
+- 트리거 `trg_fill_duration_months` (세 테이블, `BEFORE INSERT OR UPDATE OF period_start, period_end, period_end_type, duration_months`): 날짜가 있으면 개월 수를 늘 계산값으로 맞춤. 쓰는 쪽(jeve-jev 등)이 넣은 값보다 날짜가 우선이라 jev는 개월 수를 안 채워도 됨
+- 매일 다시 세기: jeve-server `PlannedDurationRefresher`가 매일 0시 5분(서울)과 서버 시작 때 `work.refresh_planned_durations()`를 부름. 바뀐 줄만 고쳐서 Pod 2개가 같이 불러도 결과가 같음. 끄려면 `DURATION_REFRESH_ENABLED=false`
+- 확정 결과(`final.*`)의 개월 수가 바뀌어도 지금은 Neo4j로 자동 반영되지 않음 (outbox 미사용). Neo4j 개월 수가 필요하면 다시 적재
+
 ## 변경 이력
 
 | 버전 | 이슈 | 내용 |
@@ -701,6 +721,7 @@ Neo4j 반영 이벤트 큐 (participation, person_tech)
 | V5 | #81 (PR #82, 머지 대기) | `search.query_history`에 `title`, `is_pinned`, `result_count` + 목록용 인덱스 |
 | V6 | #106 (PR #107, #82 다음에 머지) | `dictionary.rule_version.alias_text` (별칭 원래 표기) |
 | V7 | #110 (PR #111, #107 다음에 머지) | dev 칼럼 타입 55개를 ERD에 맞춤. 빈 DB에서는 아무것도 안 함. 뷰 2개는 지웠다 같은 정의로 다시 만듦 |
+| V8 | #114 | 날짜가 있는 기간도 `duration_months`를 채움. 계산 함수 3개, 트리거(세 테이블), 기존 행 채우기 (아래 "기간 개월 수") |
 
 V2에서 바뀐 것 (dev에 이미 있던 스키마 기준)
 - 로그인 계정을 `identity.app_user` → `auth.app_user`로 옮김. 롤링 배포 동안 예전 파드가 쓰게 `identity.app_user` 호환 뷰를 뒀다가 V3에서 지움 (V3 이후로는 V2 이전 이미지로 롤백 못 함)
@@ -764,5 +785,6 @@ docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -
 - 테이블·칸·제약 변경은 팀에 먼저 물어보고 정함 (`CLAUDE.md` "먼저 물어볼 것")
 - 새 `V{n}__설명.sql`로만. 이미 머지된 V 파일은 고치지 않음. dev RDS도 손으로 안 바꿈 (Flyway 기록과 어긋나서 다음 배포가 막힘)
 - dev는 Flyway 전에 만들어진 스키마라 빈 DB와 다를 수 있음. PR 전에 dev 덤프 복구본에서 `dev` 프로필로 기동 확인 (`docs/next-tasks.md` 1절이 그 절차)
+- 함수·트리거는 `docs/erd-dbdiagram.sql`·`docs/erd.dbml`(dbdiagram)에 안 나와서 이 문서에 적음
 - 같은 PR에서 이 문서의 해당 테이블, 관계도, 변경 이력, "초안에서 더한 칸과 이유", `docs/erd-dbdiagram.sql`을 고침
 - 그다음 레포 루트에서 `docker compose up -d --wait && scripts/erd/build.sh`. 로컬 docker에 임시 DB를 만들어 마이그레이션을 다 돌리고 `docs/erd.dbml`을 다시 만든 뒤, `docs/erd-dbdiagram.sql`이 그 결과와 다르면 diff를 보이고 멈춤. 새 테이블이면 `scripts/erd/to_dbml.py`의 `GROUPS`(논리 묶음)에 넣어야 함 (빠지면 멈춤)
