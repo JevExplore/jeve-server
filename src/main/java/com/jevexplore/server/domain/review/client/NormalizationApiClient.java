@@ -6,6 +6,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -66,7 +67,7 @@ public class NormalizationApiClient {
 
     /** GET /reviews. personId가 비면 안 보냄. X-Total-Count 헤더가 있으면 전체 건수로 함께 반환(#109) */
     public ReviewPage listReviews(String personId, String status, int limit, int offset) {
-        org.springframework.http.ResponseEntity<List<Map<String, Object>>> entity = call(() -> restClient.get()
+        ResponseEntity<List<Map<String, Object>>> entity = call(() -> restClient.get()
                 .uri(uri -> {
                     Map<String, Object> variables = new HashMap<>();
                     variables.put("status", status);
