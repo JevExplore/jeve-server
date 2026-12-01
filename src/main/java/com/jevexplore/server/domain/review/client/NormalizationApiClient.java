@@ -30,6 +30,7 @@ import java.util.function.Supplier;
 public class NormalizationApiClient {
 
     private static final String INTERNAL_TOKEN_HEADER = "X-Internal-Token";
+    private static final String TOTAL_COUNT_HEADER = "X-Total-Count";
     private static final ParameterizedTypeReference<Map<String, Object>> MAP = new ParameterizedTypeReference<>() {
     };
     private static final ParameterizedTypeReference<List<Map<String, Object>>> LIST =
@@ -63,9 +64,9 @@ public class NormalizationApiClient {
         this.restClient = builder.build();
     }
 
-    /** GET /reviews. personId가 비면 안 보냄 */
-    public List<Map<String, Object>> listReviews(String personId, String status, int limit, int offset) {
-        List<Map<String, Object>> reviews = call(() -> restClient.get()
+    /** GET /reviews. personId가 비면 안 보냄. X-Total-Count 헤더가 있으면 전체 건수로 함께 반환(#109) */
+    public ReviewPage listReviews(String personId, String status, int limit, int offset) {
+        org.springframework.http.ResponseEntity<List<Map<String, Object>>> entity = call(() -> restClient.get()
                 .uri(uri -> {
                     Map<String, Object> variables = new HashMap<>();
                     variables.put("status", status);
@@ -82,10 +83,36 @@ public class NormalizationApiClient {
                     return uri.build(variables);
                 })
                 .retrieve()
-                .body(LIST));
+                .toEntity(LIST));
+        List<Map<String, Object>> reviews = entity.getBody();
+        if (reviews == null) {
+            log.warn("정규화 서버 응답 본문이 비어 있음");
+            throw new ApiException(ErrorStatus.REVIEW_UPSTREAM_FAILED);
+        }
         // [null], [{}]처럼 카드가 빠진 목록은 화면이 못 그림. 빈 목록([])은 정상
         reviews.forEach(NormalizationApiClient::requireReview);
-        return reviews;
+        Long totalCount = parseTotalCount(entity.getHeaders().getFirst(TOTAL_COUNT_HEADER));
+        return new ReviewPage(reviews, totalCount);
+    }
+
+    public record ReviewPage(List<Map<String, Object>> reviews, Long totalCount) {
+    }
+
+    private static Long parseTotalCount(String header) {
+        if (!StringUtils.hasText(header)) {
+            return null;
+        }
+        try {
+            long value = Long.parseLong(header.trim());
+            if (value < 0) {
+                log.warn("정규화 서버 X-Total-Count 헤더가 음수임: {}", header);
+                return null;
+            }
+            return value;
+        } catch (NumberFormatException e) {
+            log.warn("정규화 서버 X-Total-Count 헤더 파싱 실패: {}", header);
+            return null;
+        }
     }
 
     /** POST /reviews. 이미 열린 카드면 그 카드를 그대로 돌려줌 */

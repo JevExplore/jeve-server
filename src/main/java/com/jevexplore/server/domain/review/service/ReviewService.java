@@ -35,8 +35,8 @@ public class ReviewService {
     private final ActorNameRepository actorNameRepository;
 
     public ReviewListResponse list(String personId, String status, int limit, int offset) {
-        return new ReviewListResponse(withNames(
-                CamelCaseKeys.convertList(normalizationApiClient.listReviews(personId, status, limit, offset))));
+        NormalizationApiClient.ReviewPage page = normalizationApiClient.listReviews(personId, status, limit, offset);
+        return new ReviewListResponse(withNames(CamelCaseKeys.convertList(page.reviews())), page.totalCount());
     }
 
     public Map<String, Object> open(ReviewOpenRequest request) {

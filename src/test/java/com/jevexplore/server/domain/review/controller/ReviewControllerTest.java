@@ -120,6 +120,38 @@ class ReviewControllerTest {
     }
 
     @Test
+    void 목록_전체_건수_헤더를_totalCount로_내려주고_없거나_잘못되면_null() throws Exception {
+        // limit=1로 1건만 받아도 X-Total-Count 전체 건수를 그대로 내려줌 (#109)
+        server.respond(200, "[" + CARD + "]", "37");
+        mockMvc.perform(get("/api/v1/admin/reviews?status=open&limit=1")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.reviews.length()").value(1))
+                .andExpect(jsonPath("$.result.totalCount").value(37));
+
+        // 헤더가 없으면(구버전 정규화 서버) null
+        server.respond(200, "[" + CARD + "]");
+        mockMvc.perform(get("/api/v1/admin/reviews?limit=1")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.reviews.length()").value(1))
+                .andExpect(jsonPath("$.result.totalCount").value(org.hamcrest.Matchers.nullValue()));
+
+        // 음수·숫자가 아닌 헤더도 실패하지 않고 null
+        server.respond(200, "[]", "-5");
+        mockMvc.perform(get("/api/v1/admin/reviews?limit=1")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.totalCount").value(org.hamcrest.Matchers.nullValue()));
+
+        server.respond(200, "[]", "not-a-number");
+        mockMvc.perform(get("/api/v1/admin/reviews?limit=1")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.totalCount").value(org.hamcrest.Matchers.nullValue()));
+    }
+
+    @Test
     void 카드마다_사람_이름을_붙이고_없는_사람은_null() throws Exception {
         // 로컬 DB에 이미 있는 사람과 안 겹치게 실행마다 새 ID (person_id varchar(10))
         String suffix = UUID.randomUUID().toString().substring(0, 7);
@@ -382,6 +414,7 @@ class ReviewControllerTest {
         private final HttpServer httpServer;
         private volatile int status;
         private volatile String responseBody;
+        private volatile String responseTotalCount;
         volatile String lastMethod;
         volatile String lastPath;
         volatile String lastQuery;
@@ -404,6 +437,9 @@ class ReviewControllerTest {
                     fake.lastBody = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
                     byte[] bytes = fake.responseBody.getBytes(StandardCharsets.UTF_8);
                     exchange.getResponseHeaders().add("Content-Type", "application/json");
+                    if (fake.responseTotalCount != null) {
+                        exchange.getResponseHeaders().add("X-Total-Count", fake.responseTotalCount);
+                    }
                     exchange.sendResponseHeaders(fake.status, bytes.length == 0 ? -1 : bytes.length);
                     try (OutputStream out = exchange.getResponseBody()) {
                         out.write(bytes);
@@ -421,7 +457,7 @@ class ReviewControllerTest {
         }
 
         void reset() {
-            respond(200, "{}");
+            respond(200, "{}", null);
             lastMethod = null;
             lastPath = null;
             lastQuery = null;
@@ -430,8 +466,13 @@ class ReviewControllerTest {
         }
 
         void respond(int status, String body) {
+            respond(status, body, null);
+        }
+
+        void respond(int status, String body, String totalCount) {
             this.status = status;
             this.responseBody = body;
+            this.responseTotalCount = totalCount;
         }
 
         void stop() {
