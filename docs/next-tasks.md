@@ -1,6 +1,6 @@
 # 후속 작업 목록
 
-2026-11-29 기준. 클러스터 접근이 필요해서 남은 일과 머지·적재 순서. 위에서부터 차례로. 끝낸 항목은 체크하고, 다 끝나면 이 문서를 지우거나 다음 작업으로 갈아 씀.
+2026-12-01 기준. 클러스터 접근이 필요해서 남은 일과 머지·적재 순서. 위에서부터 차례로. 끝낸 항목은 체크하고, 다 끝나면 이 문서를 지우거나 다음 작업으로 갈아 씀.
 
 처음 보는 사람이 알아야 할 것
 - 레포: `jeve-server`(이 레포, Spring), `jeve-client`(React), `jeve-jev`(정규화 서버, FastAPI), `jeve-agent`(검색 에이전트), `jeve-graphdb`(Neo4j). 이슈 번호는 따로 말 안 하면 이 레포 것
@@ -11,21 +11,38 @@
 - `talent_v2` 스키마는 팀원 실험용이라 건드리지 않음
 
 지금 상태
-- 머지·배포 끝남: 내 정보, 마스터 조회, 고객사 필터, Swagger 정리, 마스터·사전 원칙 문서, 이 문서
-- 머지 대기: #82 질문 기록 (V5), #107 별칭 사전 조회 + V6 (#82 다음), #111 dev 칼럼 타입을 ERD에 맞춤 V7 (#107 다음), #95 access token 버전 확인 켜기 (#82 다음)
+- 머지·배포 끝남: 내 정보, 마스터 조회, 고객사 필터, Swagger 정리, 마스터·사전 원칙 문서, 이 문서. 12/01에 #82 질문 기록(V5), #107 별칭 사전 조회(V6), #111 dev 칼럼 타입을 ERD에 맞춤(V7), #95 access token 버전 확인 켜기
+- dev RDS: Flyway V7까지 성공. 구조(칸·타입·NULL·기본값·PK·UNIQUE·FK)가 `docs/erd.md`(빈 DB V1~V7)와 같음 (12/01 덤프 비교)
+- dev 파드: server 2, client 2, 검색 기록 Redis(`jeve-search-history-redis`), 로그인 Redis, Neo4j(`jev-neo4j`, 테스트용 `jev-neo4j-test`). server 두 개 다 `ACCESS_VERSION_CHECK_ENABLED=true`, `SEARCH_HISTORY_REDIS_HOST=jeve-search-history-redis`. jeve-jev·jeve-agent 파드는 없음 (agent 배포 실패 중, jev는 아직 배포 안 함)
+- 남은 것: 5절 access token 끊김 확인 → #76 닫기, 3절 적재(dev는 이미 차 있음, 3절 앞 참고), 4절 사전 편집 API, #92
 
 ## 0. 준비
 
 - [ ] 클러스터 접속은 **토큰 kubeconfig** (2026-12-01부터. AWS 키·`aws eks get-token`은 안 씀). 서버 담당자에게 kubeconfig 파일을 받아 `~/.kube/p2-3.yaml`에 둠. 파일 안에 ServiceAccount 토큰이 들어 있어서 레포·채팅·이슈에 올리지 않고 권한은 본인만 (`chmod 600`)
+  - 예전 `~/.kube/config`의 `p2-3` 컨텍스트는 AWS 키(`aws eks get-token`) 방식이고 **예전 클러스터(`skala-2026`)를 가리켜서** 키가 있어도 지금 클러스터(`skala-pg`)에 안 붙음. 그래서 아래처럼 기본 파일의 `p2-3`을 토큰 파일 것으로 바꿈
   ```bash
-  chmod 600 ~/.kube/p2-3.yaml
-  export KUBECONFIG=~/.kube/p2-3.yaml          # 이 셸에서만. 새 터미널마다 다시 (아래 명령은 전부 --context p2-3 -n p2-3)
+  # 한 번만. 기본 파일을 백업하고, 토큰 파일을 앞에 둬서 같은 이름(p2-3)은 토큰 파일 것이 남게 합침 (토큰은 화면에 안 나옴)
+  (
+    # 이 터미널에 export KUBECONFIG=~/.kube/p2-3.yaml이 남아 있으면 아래 delete/use-context가 토큰 파일을 고쳐서 먼저 비움
+    unset KUBECONFIG
+    set -e; cd ~/.kube
+    chmod 600 p2-3.yaml
+    [ -f config ] && cp -p config "config.bak-$(date +%Y%m%d)"
+    KUBECONFIG="$HOME/.kube/p2-3.yaml:$HOME/.kube/config" kubectl config view --flatten > config.new
+    chmod 600 config.new && mv config.new config
+    # 예전 AWS 방식 계정·클러스터 항목 정리 (이름이 arn:aws:eks: 로 시작하는 것만)
+    for u in $(kubectl config view -o jsonpath='{range .users[*]}{.name}{"\n"}{end}' | grep '^arn:aws:eks:' || true); do kubectl config delete-user "$u"; done
+    for c in $(kubectl config view -o jsonpath='{range .clusters[*]}{.name}{"\n"}{end}' | grep '^arn:aws:eks:' || true); do kubectl config delete-cluster "$c"; done
+    kubectl config use-context p2-3
+  )
+  kubectl config get-contexts                     # p2-3 의 CLUSTER가 skala-pg 인지
   kubectl --context p2-3 -n p2-3 auth whoami     # system:serviceaccount:p2-3:team-kubectl 이면 맞음
   kubectl --context p2-3 -n p2-3 get pods
   ```
-  - `KUBECONFIG`를 안 바꾸면 `~/.kube/config`의 예전 `p2-3` 컨텍스트(AWS 키 방식)를 써서 `InvalidClientTokenId`로 실패함. 그 파일의 다른 컨텍스트(`skala-admin-sa@class-2` 등)는 이 프로젝트에서 쓰지 않음
+  - 합치기 싫으면 터미널마다 `export KUBECONFIG=~/.kube/p2-3.yaml`로 써도 됨 (새 터미널에서는 다시 해야 함). 되돌리기는 `cp ~/.kube/config.bak-<날짜> ~/.kube/config`
+  - 기본 파일의 다른 컨텍스트(`skala-admin-sa@class-2` 등)는 그대로 남고, 이 프로젝트에서는 쓰지 않음
   - 이 계정으로 되는 것 (2026-12-01 확인): 파드 만들기·`exec`·지우기(임시 DB 파드), Secret 만들기, Deployment 수정, ConfigMap·Secret 키 이름 보기. 배포는 여전히 GitHub Actions(`deploy.yml`, OIDC 역할)로 하고 손으로 `kubectl apply`하지 않음
-  - 토큰이 만료·폐기되면 `Unauthorized`가 남. 그때는 담당자에게 새 파일을 받음
+  - 토큰이 만료·폐기되면 `Unauthorized`가 남. 그때는 담당자에게 새 파일을 받아 위를 다시 함
 - [ ] 로컬 준비 (이 레포 루트에서). 새로 받은 환경이면 `.env`가 없고, 표는 서버가 뜰 때 Flyway가 만들어서 한 번 띄워야 함
   ```bash
   cp -n .env.example .env          # 이미 있으면 안 덮음. 값은 로컬 docker용 그대로
@@ -87,11 +104,11 @@ kubectl --context p2-3 -n p2-3 run "$candidate" --image=postgres:18 --restart=Ne
 - dev 관리자: 서버 담당자가 `jeve-server-bootstrap-admin` Secret으로 만든 ADMIN 계정 (README 'dev 초기 관리자'). 아이디·비밀번호는 담당자에게 직접 받음. 문서·이슈에 안 적음
 - 테스트 USER: 관리자로 로그인해서 `POST /api/v1/admin/users` `{loginId, password(12자 이상), displayName, role: "USER"}`로 만듦 (Swagger에서 해도 됨). 확인 끝나면 `PATCH /api/v1/admin/users/{userId}/active` `{active: false}`로 막아 둠
 
-## 1. 머지 전 확인 (#87)
+## 1. 머지 전 확인 (#87, 12/01 끝남)
 
 #82(질문 기록)는 dev에 Redis 파드를 하나 더 띄우고 V5 마이그레이션이 돌아서 이것부터.
 
-- [ ] 검색 기록 Redis Secret 만들기 (gha-p2-3이 Secret을 못 만듦. 없으면 배포가 Redis 단계에서 멈춤). 이미 있고 `password` 값이 비어 있지 않으면 건너뜀. 값은 화면에 안 내고 종료 코드로만 봄
+- [x] 검색 기록 Redis Secret 만들기 (gha-p2-3이 Secret을 못 만듦. 없으면 배포가 Redis 단계에서 멈춤). 이미 있고 `password` 값이 비어 있지 않으면 건너뜀. 값은 화면에 안 내고 종료 코드로만 봄
   ```bash
   ( set -o pipefail
     kubectl --context p2-3 -n p2-3 get secret jeve-search-history-redis -o jsonpath='{.data.password}' | grep -q . ) \
@@ -107,7 +124,7 @@ kubectl --context p2-3 -n p2-3 run "$candidate" --image=postgres:18 --restart=Ne
       create secret generic jeve-search-history-redis --from-file=password=/dev/stdin
   )
   ```
-- [ ] 쿼터 여유: Redis 요청 50m CPU / 64Mi, 제한 200m / 128Mi + 서버 롤링 임시 파드 1개 (합쳐서 파드 2개, 요청 350m / 832Mi, 제한 1200m / 1152Mi)
+- [x] 쿼터 여유: Redis 요청 50m CPU / 64Mi, 제한 200m / 128Mi + 서버 롤링 임시 파드 1개 (합쳐서 파드 2개, 요청 350m / 832Mi, 제한 1200m / 1152Mi)
   ```bash
   kubectl --context p2-3 -n p2-3 describe resourcequota
   ```
@@ -126,7 +143,7 @@ kubectl --context p2-3 -n p2-3 run "$candidate" --image=postgres:18 --restart=Ne
     kubectl --context p2-3 -n p2-3 apply --dry-run=server -f k8s/search-history-redis.yaml
   )
   ```
-- [ ] dev 덤프 복구본에서 V5 확인 (#107의 V6도 같은 복구본으로: #107 브랜치 체크아웃에서 같은 기동을 한 번 더 하면 V6만 돎. 기본값 없는 NULL 칸 추가라 테이블을 다시 쓰지 않아서 바로 끝나야 정상)
+- [x] dev 덤프 복구본에서 V5 확인 (#107의 V6도 같은 복구본으로: #107 브랜치 체크아웃에서 같은 기동을 한 번 더 하면 V6만 돎. 기본값 없는 NULL 칸 추가라 테이블을 다시 쓰지 않아서 바로 끝나야 정상)
   - 덤프는 구조 + Flyway 이력만 받음. 계정 비밀번호 해시, 실명, 원천 프로필, 검색 기록을 로컬로 안 가져오려고. V5는 칸·CHECK·인덱스 추가라 구조만으로 확인됨
   - 덤프는 클러스터 안 임시 파드(`postgres:18`, `rds-credentials` 주입, resources 필수)에서 돌리고 (레포에서 보이는 `rds-credentials` 키는 `SPRING_DATASOURCE_URL`, `PGUSER`, `PGPASSWORD`뿐. `PGHOST`, `PGDATABASE`가 Secret에 없으면 임시 파드 `env`에 직접 넣음. 값은 `SPRING_DATASOURCE_URL`에서 보고 이 문서엔 안 적음), 파일은 파드 `/tmp`가 아니라 `kubectl exec ... > 로컬 파일`로 바로 받음 (임시 파드가 지워지면 `/tmp`도 사라짐). 접속 대상이 비어 있으면 기본값으로 엉뚱한 곳에 붙으니 `PGHOST`, `PGDATABASE`를 필수로
     ```bash
@@ -196,7 +213,7 @@ kubectl --context p2-3 -n p2-3 run "$candidate" --image=postgres:18 --restart=Ne
   - 확인: 로그에서 V5 걸린 시간 → Hibernate validate → `curl localhost:8080/actuator/health` UP → 위 psql에서 `flyway_schema_history` 쿼리가 `success = true` 1행. 확인 끝나면 서버는 Ctrl+C로 끔. 다 보면 로컬 덤프 파일 지우고 결과를 #87에 남기고 닫기
   - #87에 남길 것: 넣은 행 수, V5 걸린 시간, 기동부터 health UP까지 시간. 배포 제한(startupProbe 300초, rollout 300초)에 가까우면 dev에 오래 열린 트랜잭션·잠금이 없는지 보고 머지 (V5의 ALTER TABLE 잠금은 트랜잭션 끝까지 유지)
 
-## 2. 머지 (하나 머지하고 배포 끝난 걸 본 뒤 다음)
+## 2. 머지 (하나 머지하고 배포 끝난 걸 본 뒤 다음, 12/01 #82 → #107 → #111 → #95 끝남)
 
 main 머지가 곧 배포. #86, #89, #91, #94는 11/29에 머지·배포 끝남
 - 배포 확인은 "가장 최근 실행"이 아니라 그 머지 커밋으로 시작한 실행으로 봄 (머지 직후엔 최근 실행이 이전 것일 수 있음). 배포 job은 시작할 때 main 최신을 받아서, 실행 요약의 `배포 커밋`이 그 머지를 포함하는지도 봄
@@ -217,14 +234,16 @@ main 머지가 곧 배포. #86, #89, #91, #94는 11/29에 머지·배포 끝남
   ```
   - 그 실행이 cancelled면: 같은 배포 그룹에서 뒤에 들어온 main 푸시가 대기 중인 실행을 밀어낸 것. 그 뒤 성공한 실행(`gh run list -w deploy -b main -s success`)의 요약에서 배포 커밋을 읽어서 같은 `merge-base` 검사를 함
 
-- [ ] #82 질문 기록 (1절 확인 끝난 뒤). #95(5절)보다 먼저. 머지 방식은 Merge commit. 배포 뒤
+- [x] #82 질문 기록 (1절 확인 끝난 뒤). #95(5절)보다 먼저. 머지 방식은 Merge commit. 배포 뒤
    - `jeve-search-history-redis` 파드 Running, 새 서버 Pod 두 개 다 `SEARCH_HISTORY_REDIS_HOST=jeve-search-history-redis`
    - 테스트 계정으로 검색 → 응답 `sessionId`를 `previousSessionId`로 이어 묻기 → 두 응답의 `historyId`가 같은지. Redis 주소·비밀번호가 틀려도 검색 결과는 나와서 이렇게 해야 드러남
    - 서버 로그에 세션 연결 저장·조회 실패 경고 없는지
-- [ ] #107 별칭 사전 조회 + V6 (`dictionary.rule_version.alias_text`). **꼭 #82 다음.** V6 번호가 V5 뒤라서, #107이 먼저 들어가면 dev에 V6가 먼저 돌고 나중에 온 V5가 Flyway 검증에 걸려 서버가 안 뜸. #107 브랜치에 #82를 merge해 둬서, #82가 머지되기 전엔 #107 diff에 #82 변경도 같이 보임. 배포 뒤 `flyway_schema_history`에 6이 `success = true`, `GET /api/v1/admin/dictionary`가 200 (dev는 사전 781개가 이미 들어 있어서 `entries`가 나오고, `alias_text`가 비어 있어 별칭은 소문자 키로 보임)
-- [ ] #111 dev 칼럼 타입을 ERD에 맞춤 (V7). **#107 다음.** 배포 뒤 `flyway_schema_history` 7 success, 서버 Pod 두 개 Running, dev 구조를 다시 덤프해서 빈 DB V1~V7 결과와 `scripts/erd/compare.sql`로 비교 (같아야 함)
+- [x] #107 별칭 사전 조회 + V6 (`dictionary.rule_version.alias_text`). **꼭 #82 다음.** V6 번호가 V5 뒤라서, #107이 먼저 들어가면 dev에 V6가 먼저 돌고 나중에 온 V5가 Flyway 검증에 걸려 서버가 안 뜸. #107 브랜치에 #82를 merge해 둬서, #82가 머지되기 전엔 #107 diff에 #82 변경도 같이 보임. 배포 뒤 `flyway_schema_history`에 6이 `success = true`, `GET /api/v1/admin/dictionary`가 200 (dev는 사전 781개가 이미 들어 있어서 `entries`가 나오고, `alias_text`가 비어 있어 별칭은 소문자 키로 보임)
+- [x] #111 dev 칼럼 타입을 ERD에 맞춤 (V7). **#107 다음.** 배포 뒤 `flyway_schema_history` 7 success, 서버 Pod 두 개 Running, dev 구조를 다시 덤프해서 빈 DB V1~V7 결과와 `scripts/erd/compare.sql`로 비교 (같아야 함)
 
 ## 3. 마스터·별칭 사전 RDS 적재
+
+> **dev는 이미 차 있음 (12/01 확인, 통계 행 수).** Flyway 전에 넣은 데이터: `master` 고객사 60·도메인 10·사업 묶음 51·프로젝트 1,064·기술 150·역할 20, `dictionary.rule`·`rule_version` 781·`catalog` 1, `identity.person` 200, `source.document` 200·`row` 4,300, `work.career` 4,300, `final.participation` 3,782·`participation_segment` 4,300·`person_tech` 3,277·`segment_role` 4,762·`segment_tech` 10,315. 그래서 아래 `seed.sql`은 dev에 그대로 돌리면 첫 빈 표 검사에서 멈춤 (그게 맞음). dev에 할 일은 새로 넣기가 아니라 "들어 있는 것이 원본 n_data와 같은지 대조"와 `alias_text`(V6) 채우기. 방법은 이 절의 대조 쿼리를 참고해서 따로 정함
 
 원칙은 README '마스터·별칭 사전 저장 원칙' (#90). RDS가 유일한 원본이고 처음 한 번만 JSON에서 넣음.
 
@@ -335,17 +354,17 @@ main 머지가 곧 배포. #86, #89, #91, #94는 11/29에 머지·배포 끝남
 
 ## 5. access token 버전 확인 켜기 (#78 → #76)
 
-- [ ] dev 서버 Pod 이미지가 전부 ver 발급 코드(#77, 머지 커밋 `539d0e0`) 이후인지 확인. 이미지 태그가 `server-<커밋>-<실행번호>-<시도>`라 커밋을 보고 `git merge-base --is-ancestor 539d0e0 <커밋>`이 성공하면 됨
+- [x] dev 서버 Pod 이미지가 전부 ver 발급 코드(#77, 머지 커밋 `539d0e0`) 이후인지 확인. 이미지 태그가 `server-<커밋>-<실행번호>-<시도>`라 커밋을 보고 `git merge-base --is-ancestor 539d0e0 <커밋>`이 성공하면 됨
   ```bash
   kubectl --context p2-3 -n p2-3 get pods -l app=jeve-server -o jsonpath='{range .items[*]}{.spec.containers[0].image}{"\n"}{end}'
   ```
-- [ ] #82가 먼저 머지·배포된 뒤에 #95. 둘 다 `k8s/configmap.yaml`의 같은 자리를 고쳐서 충돌함 (merge-tree로 확인). #95에 main을 merge하면서 두 줄 다 남김. #95 쪽만 남기면 질문 기록이 전용 Redis 주소를 잃고 로그인용 Redis를 씀
+- [x] #82가 먼저 머지·배포된 뒤에 #95. 둘 다 `k8s/configmap.yaml`의 같은 자리를 고쳐서 충돌함 (merge-tree로 확인). #95에 main을 merge하면서 두 줄 다 남김. #95 쪽만 남기면 질문 기록이 전용 Redis 주소를 잃고 로그인용 Redis를 씀
   ```yaml
   ACCESS_VERSION_CHECK_ENABLED: "true"
   SEARCH_HISTORY_REDIS_HOST: "jeve-search-history-redis"
   ```
-- [ ] PR #95 머지 (`ACCESS_VERSION_CHECK_ENABLED` `"false"` → `"true"`). 배포 확인은 2절 방법 그대로 (`pr=95`)
-- [ ] 롤아웃이 끝난 뒤 새 서버 Pod 두 개 다 `ACCESS_VERSION_CHECK_ENABLED=true`를 받았는지 (롤링 중엔 예전 Pod가 섞여서 결과가 왔다 갔다 함)
+- [x] PR #95 머지 (`ACCESS_VERSION_CHECK_ENABLED` `"false"` → `"true"`). 배포 확인은 2절 방법 그대로 (`pr=95`)
+- [x] 롤아웃이 끝난 뒤 새 서버 Pod 두 개 다 `ACCESS_VERSION_CHECK_ENABLED=true`를 받았는지 (롤링 중엔 예전 Pod가 섞여서 결과가 왔다 갔다 함)
 - [ ] 테스트 계정으로 막 로그인한 토큰으로 `GET /api/v1/me` 200 확인 → 관리자 토큰으로 `PUT /api/v1/admin/users/{userId}/password` `{password}`로 그 계정 비밀번호 초기화 → 같은 토큰으로 401 AUTH4003 → 새 비밀번호로 로그인한 토큰으로 다시 200 (만료된 토큰으로 401이 나는 걸 착각하지 않게)
 - [ ] 확인되면 #76 닫기
 
