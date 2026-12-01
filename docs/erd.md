@@ -3,7 +3,7 @@
 2026-12-01 기준. `src/main/resources/db/migration`의 V1~V4(main), V5(#82, 머지 대기), V6(#107, #82 다음 머지)를 빈 DB에 차례로 돌린 결과를 그대로 옮김. 테이블 29개, 뷰 2개.
 
 - 구조의 원본은 Flyway SQL이고 이 문서는 읽기용 정리. 둘이 다르면 SQL이 맞음
-- 그림으로 보려면 `docs/erd.dbml`을 dbdiagram.io 에디터에 그대로 붙여 넣음. 같은 내용의 SQL(`docs/erd-dbdiagram.sql`)은 에디터에 붙이면 문법 오류가 나고 Import → PostgreSQL로만 들어감. 둘 다 칸·PK·UNIQUE·FK는 마이그레이션 결과와 같고, CHECK는 Note로 옮김. 뷰와 인덱스는 없음
+- 그림으로 보려면 `docs/erd.dbml`을 dbdiagram.io 에디터에 그대로 붙여 넣음 (아래 "논리 묶음"별로 묶여 보임). 같은 내용의 SQL(`docs/erd-dbdiagram.sql`)은 에디터에 붙이면 문법 오류가 나고 Import → PostgreSQL로만 들어감. 둘 다 칸·PK·UNIQUE·FK는 마이그레이션 결과와 같고, CHECK는 Note로 옮김. 뷰와 인덱스는 없음
 - 스키마를 바꾸는 PR은 이 문서도 같이 고침 (아래 "바꿀 때")
 - `talent_v2`는 팀원 실험 스키마라 여기에 없고 마이그레이션도 안 건드림
 
@@ -31,6 +31,24 @@ S3 원본 → source.document / source.row (원본 한 줄, 판 번호 source_re
         → ops.outbox → Neo4j
 사전·마스터·원본이 바뀌면 ops.refresh_job / refresh_target 으로 다시 판정
 ```
+
+## 논리 묶음
+
+한 DB 안에서 스키마로 나눔. `docs/erd.dbml`의 `TableGroup`이 이 묶음이라 dbdiagram에서 묶음별로 보임. 스키마 이름과 묶음이 다른 곳은 `ops.refresh_*`(작업 쪽)뿐
+
+| 묶음 | 테이블 | 다른 묶음과 |
+|---|---|---|
+| ① 로그인 (`login`) | `auth.app_user`, `search.query_history` | FK 없음. 다른 묶음의 사람 칸은 user_id 값만 가짐 (위) |
+| ② 원천, 정규화 전 (`raw_source`) | `identity.person`, `source.*` | 다른 묶음이 참조만 함 |
+| ③ 기준 데이터 (`reference`) | `master.*`, `dictionary.*` | ④·⑤가 참조. 거꾸로 ④를 가리키는 FK 2개 (아래) |
+| ④ 정규화 작업 (`normalize_work`) | `work.*`, `ops.refresh_job`, `ops.refresh_target` | ②(어느 원천 줄), ③(어느 마스터·규칙) |
+| ⑤ 확정, 정규화 후 (`final_result`) | `final.*` | ④(승인한 판), ③, ② |
+| ⑥ 내보내기 (`export`) | `ops.outbox` | ②(`person_id`) |
+
+- 흐름은 ② → ④ → ⑤ → ⑥ 한 방향, ③은 옆에서 참조됨
+- 물리 분리는 안 함: outbox는 확정 결과와 같은 트랜잭션에 써야 결과만 저장되고 이벤트가 빠지는 일이 없음. 로그인은 이미 FK가 없어서 DB를 나눠도 지금 얻는 게 적음. 여러 서비스가 RDS에 쓰기 시작하면(jev가 SQLite에서 옮길 때) 묶음별 DB 계정·권한을 나누는 걸 검토
+- 거꾸로 가는 FK를 남긴 이유 (2026-12-01 결정): `dictionary.rule_version.evidence_decision_id` → `work.decision_log`(이 별칭이 생긴 근거 판정), `master.change_log.task_id` → `work.review_task`(변경 요청이 나온 검토 카드), `ops.outbox.person_id` → `identity.person`. server와 jev가 같이 쓰게 될 DB라 앱마다 검사하는 것보다 DB가 막는 게 확실함. 셋 다 NULL 허용이거나 참조 대상이 먼저 생겨서 넣는 순서가 막히지 않음 (시드 사전은 근거 판정 없이 NULL)
+- 대신 사전을 지우고 다시 넣을 때는 `work.decision_log`가 가리키는 `rule_version`, `rule_version`이 가리키는 판정이 남아 있는지 먼저 봄 (FK가 지우기를 막음)
 
 ## 관계도
 

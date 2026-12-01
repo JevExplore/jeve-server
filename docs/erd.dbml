@@ -471,3 +471,52 @@ Ref: final.segment_tech.tech_id > master.tech.tech_id
 Ref: final.person_tech.person_id > identity.person.person_id
 Ref: final.person_tech.tech_id > master.tech.tech_id
 Ref: ops.outbox.person_id > identity.person.person_id
+
+// 논리 묶음
+// ① 로그인: 다른 묶음과 FK 없음
+TableGroup login {
+  auth.app_user
+  search.query_history
+}
+// ② 원천 (정규화 전)
+TableGroup raw_source {
+  identity.person
+  source.document
+  source.row
+}
+// ③ 기준 데이터 (마스터, 별칭 사전)
+TableGroup reference {
+  master.domain
+  master.client
+  master.program
+  master.project
+  master.tech
+  master.role
+  master.change_log
+  dictionary.catalog
+  dictionary.rule
+  dictionary.rule_version
+}
+// ④ 정규화 작업 (판정, 검토, 재판정)
+TableGroup normalize_work {
+  work.career
+  work.norm_item
+  work.decision_log
+  work.review_task
+  work.review_task_item
+  ops.refresh_job
+  ops.refresh_target
+}
+// ⑤ 확정 (정규화 후)
+TableGroup final_result {
+  final.approval
+  final.participation
+  final.participation_segment
+  final.person_tech
+  final.segment_role
+  final.segment_tech
+}
+// ⑥ 내보내기 (Neo4j 반영 대기열)
+TableGroup export {
+  ops.outbox
+}
