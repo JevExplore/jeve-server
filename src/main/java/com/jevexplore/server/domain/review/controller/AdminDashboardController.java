@@ -25,9 +25,10 @@ public class AdminDashboardController {
     private final ReviewService reviewService;
 
     @Operation(summary = "관리자 홈 요약",
-            description = "정규화 진행 현황(rows), 갈래별 대기(pendingByBranch), 확신도 구간(confidenceBands), "
-                    + "최장 대기 일수(oldestWaitingDays), 최근 7일 승인 수(dailyApprovals, KST), "
-                    + "반복 표기 상위 top개(repeatedNotations)를 반환. 실패: 400 COMMON400, 502 REVIEW5021")
+            description = "정규화 진행 현황(rows), 갈래별 대기(pendingByBranch: {clientProject, tech, role}), "
+                    + "확신도 구간(confidenceBands), 최장 대기 일수(oldestWaitingDays), 최근 7일 승인 수(dailyApprovals, KST), "
+                    + "반복 표기 상위 top개(repeatedNotations, branch 값은 client_project/tech/role 유지)를 반환. "
+                    + "실패: 400 COMMON400, 502 REVIEW5021")
     @GetMapping("/dashboard/summary")
     public ApiResponse<Map<String, Object>> dashboardSummary(
             @RequestParam(defaultValue = "10") @Min(1) @Max(50) int top) {
@@ -35,7 +36,7 @@ public class AdminDashboardController {
     }
 
     @Operation(summary = "처리 내역 목록",
-            description = "User2 결정(review), 자동 확정(auto), 사전 등록·막음(dictionary)을 최신 순으로 반환. "
+            description = "User2 결정(review), 자동 확정(auto), 사전 등록·막음(dictionary)을 최신 순으로 반환(branch 값은 client_project/tech/role). "
                     + "각 항목에 personName(identity.person)과 actorName(auth.app_user, UUID인 경우)을 붙여 줌(없으면 null). "
                     + "다음 페이지는 응답 nextBefore 값을 before로 전달. 실패: 400 COMMON400, 502 REVIEW5021")
     @GetMapping("/changes")

@@ -81,20 +81,10 @@ public class ReviewService {
     }
 
     /** 관리자 처리 내역 중계 (#125). changes 항목마다 personName·actorName을 한 번에 조회해 붙임 */
+    @SuppressWarnings("unchecked")
     public Map<String, Object> listChanges(int limit, String before) {
         Map<String, Object> body = CamelCaseKeys.convertMap(normalizationApiClient.listChanges(limit, before));
-        Object rawChanges = body.get("changes");
-        if (!(rawChanges instanceof List<?> items)) {
-            return body;
-        }
-        List<Map<String, Object>> changes = items.stream()
-                .filter(Map.class::isInstance)
-                .map(item -> {
-                    Map<String, Object> map = new LinkedHashMap<>();
-                    ((Map<?, ?>) item).forEach((k, v) -> map.put(String.valueOf(k), v));
-                    return map;
-                })
-                .toList();
+        List<Map<String, Object>> changes = (List<Map<String, Object>>) body.get("changes");
         Set<String> personIds = changes.stream()
                 .map(entry -> entry.get("personId"))
                 .filter(String.class::isInstance)
@@ -107,17 +97,12 @@ public class ReviewService {
         Map<String, String> personNames = findPersonNamesOrEmpty(personIds);
         Map<UUID, String> actorNames = findActorNamesOrEmpty(actorIds);
 
-        List<Map<String, Object>> enriched = changes.stream().map(entry -> {
-            Map<String, Object> named = new LinkedHashMap<>(entry);
-            named.put("personName", entry.get("personId") instanceof String id ? personNames.get(id) : null);
+        for (Map<String, Object> entry : changes) {
+            entry.put("personName", entry.get("personId") instanceof String id ? personNames.get(id) : null);
             UUID actorId = parseUuid(entry.get("actor"));
-            named.put("actorName", actorId != null ? actorNames.get(actorId) : null);
-            return named;
-        }).toList();
-
-        Map<String, Object> result = new LinkedHashMap<>(body);
-        result.put("changes", enriched);
-        return result;
+            entry.put("actorName", actorId != null ? actorNames.get(actorId) : null);
+        }
+        return body;
     }
 
     /**

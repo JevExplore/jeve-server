@@ -465,13 +465,94 @@ class ReviewControllerTest {
                 .andExpect(jsonPath("$.result.nextBefore").value("2026-12-01T07:00:00+00:00|dictionary:abc"));
 
         assertThat(server.lastPath).isEqualTo("/changes");
-        assertThat(server.lastQuery).contains("limit=20").contains("before=");
+        assertThat(server.lastQuery.split("&"))
+                .containsExactlyInAnyOrder("limit=20", "before=2026-12-01T09%3A00%3A00%2B00%3A00%7Creview%3A9");
+
+        // before 미전달·공백만 전달 시 쿼리에서 생략
+        server.respond(200, "{\"changes\": [], \"next_before\": null}");
+        mockMvc.perform(get("/api/v1/admin/changes").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.changes").isEmpty());
+        assertThat(server.lastQuery).isEqualTo("limit=50");
+
+        mockMvc.perform(get("/api/v1/admin/changes")
+                        .param("before", "   ")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+        assertThat(server.lastQuery).isEqualTo("limit=50");
 
         // 업스트림 503 → 502 REVIEW5021
         server.respond(503, "");
         mockMvc.perform(get("/api/v1/admin/changes").header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isBadGateway())
                 .andExpect(jsonPath("$.code").value("REVIEW5021"));
+    }
+
+    @Test
+    void 처리_내역_권한_검증과_비정상_응답은_거른다() throws Exception {
+        // 일반 사용자는 403
+        mockMvc.perform(get("/api/v1/admin/changes").header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isForbidden());
+
+        // limit 경계(0, 201), before 100자 초과는 업스트림 호출 없이 400
+        mockMvc.perform(get("/api/v1/admin/changes").param("limit", "0")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/v1/admin/changes").param("limit", "201")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/v1/admin/changes").param("before", "a".repeat(101))
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isBadRequest());
+        assertThat(server.lastPath).isNull();
+
+        // changes 누락·비배열·비객체 항목은 502 REVIEW5021
+        for (String badBody : List.of("{}", "{\"changes\": \"invalid\"}", "{\"changes\": [null]}")) {
+            server.respond(200, badBody);
+            mockMvc.perform(get("/api/v1/admin/changes").header("Authorization", "Bearer " + adminToken))
+                    .andExpect(status().isBadGateway())
+                    .andExpect(jsonPath("$.code").value("REVIEW5021"));
+        }
+    }
+
+    @Test
+    void 처리_내역_이름_조회가_실패해도_목록은_주고_일괄_조회한다() throws Exception {
+        String p1 = "CHANGE_ERR_" + UUID.randomUUID().toString().substring(0, 8);
+        String p2 = "CHANGE_ERR_" + UUID.randomUUID().toString().substring(0, 8);
+        server.respond(200, """
+                {"changes": [
+                  {"id": "review:1", "at": "2026-12-01T08:00:00+00:00", "branch": "tech",
+                   "source": "review", "action": "approve", "target": "React",
+                   "results": [], "actor": "%s", "row_id": "R1", "person_id": "%s", "note": null,
+                   "cursor": "2026-12-01T08:00:00+00:00|review:1"},
+                  {"id": "review:2", "at": "2026-12-01T07:00:00+00:00", "branch": "role",
+                   "source": "review", "action": "approve", "target": "PM",
+                   "results": [], "actor": "%s", "row_id": "R2", "person_id": "%s", "note": null,
+                   "cursor": "2026-12-01T07:00:00+00:00|review:2"}
+                ], "next_before": null}
+                """.formatted(admin.getUserId(), p1, admin.getUserId(), p2));
+
+        org.mockito.Mockito.reset(personNameRepository, actorNameRepository);
+        org.mockito.Mockito.doThrow(new org.springframework.dao.QueryTimeoutException("timeout"))
+                .when(personNameRepository).findNames(org.mockito.ArgumentMatchers.anyCollection());
+        org.mockito.Mockito.doThrow(new org.springframework.dao.QueryTimeoutException("timeout"))
+                .when(actorNameRepository).findNames(org.mockito.ArgumentMatchers.anyCollection());
+
+        try {
+            mockMvc.perform(get("/api/v1/admin/changes").header("Authorization", "Bearer " + adminToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.result.changes[0].personName").value(org.hamcrest.Matchers.nullValue()))
+                    .andExpect(jsonPath("$.result.changes[0].actorName").value(org.hamcrest.Matchers.nullValue()))
+                    .andExpect(jsonPath("$.result.changes[1].personName").value(org.hamcrest.Matchers.nullValue()))
+                    .andExpect(jsonPath("$.result.changes[1].actorName").value(org.hamcrest.Matchers.nullValue()));
+
+            org.mockito.Mockito.verify(personNameRepository, org.mockito.Mockito.times(1))
+                    .findNames(org.mockito.ArgumentMatchers.anyCollection());
+            org.mockito.Mockito.verify(actorNameRepository, org.mockito.Mockito.times(1))
+                    .findNames(org.mockito.ArgumentMatchers.anyCollection());
+        } finally {
+            org.mockito.Mockito.reset(personNameRepository, actorNameRepository);
+        }
     }
 
     private ResultActions open() throws Exception {
