@@ -13,7 +13,7 @@ ON CONFLICT (login_id) DO UPDATE
 -- user 계정 질문 기록 (사이드바 기록 · 홈 최근 검색 확인용). 같은 history_id는 이 내용으로 덮어씀
 -- 파일을 따로 두면 이 브랜치로 한 번 띄운 DB에서 main 서버가 Flyway 검사에 막혀서 계정 시드에 같이 둠
 -- cypher는 에이전트가 쿼리를 안 준 기록과 같게 '' (결과 다시 열기는 409 SEARCH4091)
--- 기록을 지우거나 고친 뒤 처음 상태로 돌리려면 이 파일 내용을 바꾸거나 flyway_schema_history에서 이 행을 지우고 다시 띄움
+-- 기록을 지우거나 고친 뒤 처음 상태로 돌리려면 이 파일 내용을 바꾸거나 work.flyway_schema_history에서 이 행을 지우고 다시 띄움
 INSERT INTO search.query_history (history_id, user_id, question_text, title, cypher,
                                   is_pinned, result_count, is_hidden, created_at, updated_at)
 SELECT seed.history_id, u.user_id, seed.question_text, seed.title, '',
