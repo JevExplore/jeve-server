@@ -1,6 +1,6 @@
 # 후속 작업 목록
 
-2026-12-01 기준. 클러스터 접근이 필요해서 남은 일과 머지·적재 순서. 위에서부터 차례로. 끝낸 항목은 체크하고, 다 끝나면 이 문서를 지우거나 다음 작업으로 갈아 씀.
+2026-12-02 기준. 클러스터 접근이 필요해서 남은 일과 머지·적재 순서. 위에서부터 차례로. 끝낸 항목은 체크하고, 다 끝나면 이 문서를 지우거나 다음 작업으로 갈아 씀.
 
 처음 보는 사람이 알아야 할 것
 - 레포: `jeve-server`(이 레포, Spring), `jeve-client`(React), `jeve-jev`(정규화 서버, FastAPI), `jeve-agent`(검색 에이전트), `jeve-graphdb`(Neo4j). 이슈 번호는 따로 말 안 하면 이 레포 것
@@ -11,11 +11,14 @@
 - `talent_v2`는 RDS → Neo4j 적재 테스트용 사본. 손으로 고치지 않고 `scripts/talent_v2/refresh.sql`로만 다시 복사. 예전 구조 `talent_v2_bak_20261201`
 
 지금 상태
-- 머지·배포 끝남: 내 정보, 마스터 조회, 고객사 필터, Swagger 정리, 마스터·사전 원칙 문서, 이 문서. 12/01에 #82 질문 기록(V5), #107 별칭 사전 조회(V6), #111 dev 칼럼 타입을 ERD에 맞춤(V7), #95 access token 버전 확인 켜기, #115 기간 개월 수 채우기(V8), #116 검토 카드 보낸 사람 이름(#108), #118 검색 되묻기 제거(#117), #120 Swagger 보강(#119), #92 질문 기록 전용 풀 분리(6+2=8), #109 검토 목록 전체 건수(`totalCount`), #123 그래프 명세·`programCode` ERD 통일, #125 관리자 홈 요약·처리 내역 중계 API, #127 별칭 사전 편집 API(추가·끄기)
-- dev RDS: Flyway V8까지 성공. 구조(칸·타입·NULL·기본값·PK·UNIQUE·FK)가 `docs/erd.md`(빈 DB V1~V8)와 같음. 기간 개월 수 빈 줄 0
-- dev 파드: server 2, client 2, 검색 기록 Redis(`jeve-search-history-redis`), 로그인 Redis, Neo4j(`jev-neo4j`, 테스트용 `jev-neo4j-test`). server 두 개 다 `ACCESS_VERSION_CHECK_ENABLED=true`, `SEARCH_HISTORY_REDIS_HOST=jeve-search-history-redis`. `jeve-jev`는 12/01 RDS 전환본 배포(`final` 동기화 꺼짐, `jev_api` 비어 있음 → 200명 재접수 대기). 검색 에이전트 파드는 없음 (`jeve-graphdb` #55 진행 중)
+- 머지·배포 끝남:
+  - `jeve-server`: 내 정보, 마스터 조회, 고객사 필터, Swagger 정리, 마스터·사전 원칙 문서, 이 문서. 12/01에 #82 질문 기록(V5), #107 별칭 사전 조회(V6), #111 dev 칼럼 타입을 ERD에 맞춤(V7), #95 access token 버전 확인 켜기, #115 기간 개월 수 채우기(V8), #116 검토 카드 보낸 사람 이름(#108), #118 검색 되묻기 제거(#117), #120 Swagger 보강(#119), #92 질문 기록 전용 풀 분리(6+2=8), #109 검토 목록 전체 건수(`totalCount`), #123 그래프 명세·`programCode` ERD 통일, #125 관리자 홈 요약·처리 내역 중계 API, #127 별칭 사전 편집 API(추가·끄기)
+  - `jeve-jev`: #46(#47·#48 RDS 전환·`main` 배포 통일), #49(#50 `X-Total-Count`), #51(#52 갈래별 대시보드·`alias_deactivate`·전체 revision 이력·`dict:catalog` 선잠금 교착 방지)
+  - `jeve-client`: #105(관리자 홈·처리 내역 실서버 연동), #106(#107 내 정보·별칭 사전 조회/편집·질문 기록 실서버 연동), #116(#117 미사용 대시보드·변경 이력 목업 제거)
+- dev RDS: Flyway V8까지 성공. 구조(칸·타입·NULL·기본값·PK·UNIQUE·FK)가 `docs/erd.md`(빈 DB V1~V8)와 같음. 기간 개월 수 빈 줄 0. 기존 별칭 781건 `dictionary.rule_version.alias_text` 백필 완료(12/02, `781/781` 매칭, `NULL` 0건)
+- dev 파드: server 2, client 2, 검색 기록 Redis(`jeve-search-history-redis`), 로그인 Redis, Neo4j(`jev-neo4j`, 테스트용 `jev-neo4j-test`). server 두 개 다 `ACCESS_VERSION_CHECK_ENABLED=true`, `SEARCH_HISTORY_REDIS_HOST=jeve-search-history-redis`, `SEARCH_AGENT_BASE_URL=http://jeve-agent:8000`. `jeve-jev`는 `main`(#52 포함) 배포(`JEVE_SYNC_FINAL_RDS="false"`, `jev_api` 비어 있음 → 초기 200명 재접수 대기). 검색 에이전트 파드는 아직 없음(`jeve-graphdb#55` 진행 중)
 - 적재 테스트 사본 `talent_v2`: 12/01 V8 기준으로 정식 스키마에서 복사 (`scripts/talent_v2/refresh.sql`, 테이블 16개 + 뷰 2개). 예전 구조는 `talent_v2_bak_20261201`
-- 남은 것: 3절 `alias_text` 채우기·원본 대조(dev는 이미 차 있음, 3절 앞 참고), 검색 에이전트 배포(`jeve-graphdb#55`, 반드시 `jeve-graphdb#72` 머지 뒤) 및 주소 맞추기, 그래프 3개 API(`/graph/nodes/{id}/neighbors`, `/graph/query`, `/people/{personId}`)는 `jeve-graphdb` 에이전트 측 경로 구현 대기
+- 남은 것: `jeve-jev` 초기 200명 재접수 → 건수 대조 → `JEVE_SYNC_FINAL_RDS="true"` 전환, `jeve-jev` 재판정 작업(`ops.refresh_job`, `RULE_CHANGE`) 소비 구현, 검색 에이전트 배포(`jeve-graphdb#55`, `#72`는 12/01 머지 완료) 및 그래프·재열기 API 구현(`jeve-graphdb#77`, 백엔드 연동 조건 코멘트 공유 완료) → `jeve-client#91` 마지막 검색·그래프 연동, Neo4j 적재(`jeve-graphdb#31`), 3절 마스터·사전 원본 `n_data` 대조 및 6절 확인 항목
 
 ## 0. 준비
 
@@ -244,7 +247,7 @@ main 머지가 곧 배포. #86, #89, #91, #94는 11/29에 머지·배포 끝남
 
 ## 3. 마스터·별칭 사전 RDS 적재
 
-> **dev는 이미 차 있음 (12/01 확인, 통계 행 수).** Flyway 전에 넣은 데이터: `master` 고객사 60·도메인 10·사업 묶음 51·프로젝트 1,064·기술 150·역할 20, `dictionary.rule`·`rule_version` 781·`catalog` 1, `identity.person` 200, `source.document` 200·`row` 4,300, `work.career` 4,300, `final.participation` 3,782·`participation_segment` 4,300·`person_tech` 3,277·`segment_role` 4,762·`segment_tech` 10,315. 그래서 아래 `seed.sql`은 dev에 그대로 돌리면 첫 빈 표 검사에서 멈춤 (그게 맞음). dev에 할 일은 새로 넣기가 아니라 "들어 있는 것이 원본 n_data와 같은지 대조"와 `alias_text`(V6) 채우기. 방법은 이 절의 대조 쿼리를 참고해서 따로 정함
+> **dev는 이미 차 있음 (12/01 확인, 통계 행 수).** Flyway 전에 넣은 데이터: `master` 고객사 60·도메인 10·사업 묶음 51·프로젝트 1,064·기술 150·역할 20, `dictionary.rule`·`rule_version` 781·`catalog` 1, `identity.person` 200, `source.document` 200·`row` 4,300, `work.career` 4,300, `final.participation` 3,782·`participation_segment` 4,300·`person_tech` 3,277·`segment_role` 4,762·`segment_tech` 10,315. 그래서 아래 `seed.sql`은 dev에 그대로 돌리면 첫 빈 표 검사에서 멈춤 (그게 맞음). **`alias_text`(V6) 781건 백필은 12/02 완료**(S3 `n_data/dictionary/{client,tech,role}.json` 기준 `781/781` 매칭, `NULL` 0건). dev에 남은 일은 "들어 있는 마스터·사전이 원본 `n_data`와 같은지 대조"
 
 원칙은 README '마스터·별칭 사전 저장 원칙' (#90). RDS가 유일한 원본이고 처음 한 번만 JSON에서 넣음.
 
@@ -339,19 +342,18 @@ main 머지가 곧 배포. #86, #89, #91, #94는 11/29에 머지·배포 끝남
 - [ ] count를 로컬 결과와 비교
 - [ ] `GET /api/v1/admin/masters`에서 종류별 개수, `aliasCount`가 나오는지
 - [ ] 별칭 개수 쿼리 `EXPLAIN ANALYZE`. 느리면 `rule_version` 인덱스는 따로 이슈 (#84에서 미룬 것)
-- [ ] jeve-jev가 RDS를 읽게 옮기는 일정 확인. 그 전까지는 RDS에서 바꾼 별칭이 정규화 판정에 안 먹음 (jev는 S3에서 받은 마스터·사전 JSON과 자체 SQLite `dictionary_rules`를 읽음). 옮긴 뒤 대표 별칭 몇 개로 정규화 결과와 관리자 조회가 같은지 확인
+- [x] `jeve-jev`가 RDS(`master.*`, `dictionary.rule_version`)를 직접 읽도록 전환·배포 완료 (`jeve-jev#46` / PR `#47`·`#48`, 12/01). 단, 초기 200명 재접수(`jev_api.row_results` 적재) → 건수 대조 → `JEVE_SYNC_FINAL_RDS="true"` 전환과 `ops.refresh_job` 재판정 처리는 6절에서 이어서 진행
 
 ## 4. 별칭 사전 API
 
-- [ ] `GET /api/v1/admin/dictionary` 조회는 #106에서 만듦 (로컬 테스트 데이터로 확인). 3절 적재 뒤 dev에서 시작 사전이 `rule_version`에 들어갔는지, 이 API로 종류별 개수가 맞는지 확인
+- [x] `GET /api/v1/admin/dictionary` 조회 (#106·#107). dev `rule_version` 781건 + `alias_text` 백필 완료(12/02), `jeve-client#107`에서 실서버 조회·편집 연동 및 미사용 목업(`src/mocks/dictionary.ts`, `dictionary-pending.ts`) 제거 완료
   - 참고할 기존 코드: 마스터 조회 `domain/master` (`MasterQueryRepository`의 별칭 수 쿼리가 같은 "규칙별 최신 revision" 방식)
   - 쿼리: `type`(client | tech | role, 없으면 전체), `query`(표기·코드·이름 포함), `page`, `size` — 마스터 조회와 같은 규칙
   - 응답: 다른 API처럼 `ApiResponse`로 감싸고 `result`에 `{version, entries: [{type, code, name, category, aliases: [..]}], total, counts, page, size}`. `version`은 `dictionary.catalog.dictionary_version`, `name`·`category`는 마스터에서
   - 묶는 기준: 규칙별 최신 revision 중 `status = 'active'`만, `(type, code)`별로 표기 묶음 (코드는 종류 안에서만 고유라 코드만으로 묶으면 섞일 수 있음)
-  - 맞출 화면: jeve-client `src/mocks/dictionary.ts`의 `MOCK_DICTIONARY`(`DictionaryEntry`: `{type, code, name, category, aliases}`), `MOCK_DICTIONARY_VERSION`
-  - 검토 대기 별칭(`src/mocks/dictionary-pending.ts`)은 이 표에 없을 수 있어서 범위 밖
+  - 검토 대기 별칭은 이 표에 없을 수 있어서 범위 밖
 - [x] 사전 편집 API (#127 — `POST /api/v1/admin/dictionary/aliases`, `PATCH /api/v1/admin/dictionary/aliases/deactivate`. 지우지 않고 새 revision 적재, `alias_text`·`alias_key` 저장, `dictionary.catalog.revision + 1`, `ops.refresh_job` `RULE_CHANGE` 생성. 신규 행은 즉시 최신 규칙 반영, 기존 판정 행 재판정은 `jeve-jev`가 `refresh_job`을 처리하기 시작한 뒤 적용)
-- [x] 관리자 홈 요약, 처리 내역 중계 API (#125 — `GET /api/v1/admin/dashboard/summary`, `GET /api/v1/admin/changes`, `jeve-jev` #38 연동)
+- [x] 관리자 홈 요약, 처리 내역 중계 API (#125 — `GET /api/v1/admin/dashboard/summary`, `GET /api/v1/admin/changes`, `jeve-jev` #38·#52 연동) 및 프론트 실서버 연동 (`jeve-client` #105·#107·#117)
 
 ## 5. access token 버전 확인 켜기 (#78 → #76)
 
@@ -371,7 +373,11 @@ main 머지가 곧 배포. #86, #89, #91, #94는 11/29에 머지·배포 끝남
 
 ## 6. 그 밖에
 
-- [ ] dev Swagger(`/api/swagger-ui.html`) 교육장 IP에서 열리는지, 새 API(질문 기록, 고객사 필터, 내 정보) 보이는지
+- [ ] dev Swagger(`/api/swagger-ui.html`) 교육장 IP에서 열리는지, 새 API(질문 기록, 고객사 필터, 내 정보, 별칭 사전 편집, 대시보드·처리 내역) 보이는지
 - [ ] 배포 OIDC 역할 신뢰 정책의 `sub`가 `main` 브랜치로 한정돼 있는지
 - [x] #92 질문 기록 DB 커넥션 대기 시간 (공용 6 + 질문 기록 전용 2 = Pod당 8, 대기 1.5초로 분리)
-- [ ] jeve-agent 담당자에게 결과 다시 열기 명세 전달 (`docs/search-agent-api.md` 2절 cypher·cypher_params, 8절 `/search/replay`). 이슈 없이 문서 보고 만들기로 함
+- [x] 검색 에이전트 연동 조건 및 결과 다시 열기 명세 전달 (`jeve-graphdb#77` 코멘트로 `http://jeve-agent:8000`, `X-Internal-Token`, 5개 경로·오류 키 매핑, `attrs`·`total` 호환, `neighbors` `offset` 확인 사항 공유 완료, 12/02)
+- [ ] `jeve-jev` 초기 200명 재접수(`jev_api.row_results` 적재) → 기존 `final` 건수 대조 → `JEVE_SYNC_FINAL_RDS="true"` 전환
+- [ ] `jeve-jev` `ops.refresh_job`(`RULE_CHANGE`) 소비 재판정 구현
+- [ ] 검색 에이전트 배포(`jeve-graphdb#55`) 및 그래프·재열기 API 구현(`jeve-graphdb#77`) 완료 후 `jeve-client#91` 마지막 검색·그래프 실서버 연동 (`neighbors` `offset` 확정 시 `SearchGraphController`·`docs/search-agent-api.md` 동기화)
+- [ ] Neo4j 정규화 결과 적재 (`jeve-graphdb#31`, `talent_v2` 테스트 사본 준비 완료)
