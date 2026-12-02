@@ -44,8 +44,9 @@ public class DictionaryEditRepository {
         this.jdbc = jdbc;
     }
 
-    /** jeve-jev app/db.py register_alias와 동일한 잠금 키 */
+    /** jeve-jev app/db.py register_alias와 동일한 순서: dict:catalog -> dict:{type}:{aliasKey} (교착 방지) */
     public void lockAliasKey(DictionaryType type, String aliasKey) {
+        jdbc.queryForObject("SELECT pg_advisory_xact_lock(hashtext('dict:catalog'))", Map.of(), Object.class);
         jdbc.queryForObject(
                 "SELECT pg_advisory_xact_lock(hashtext(:lockKey))",
                 Map.of("lockKey", "dict:" + type.value() + ":" + aliasKey),
