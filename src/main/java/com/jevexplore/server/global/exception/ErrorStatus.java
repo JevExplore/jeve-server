@@ -41,7 +41,13 @@ public enum ErrorStatus {
     SEARCH_HISTORY_NOT_FOUND(HttpStatus.NOT_FOUND, "SEARCH4043", "질문 기록을 찾을 수 없습니다."),
     SEARCH_HISTORY_NOT_REPLAYABLE(HttpStatus.CONFLICT, "SEARCH4091", "이 기록은 결과를 다시 열 수 없습니다. 같은 질문으로 다시 검색해 주세요."),
     SEARCH_HISTORY_LINK_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "SEARCH5031", "질문 기록을 잠시 이어 둘 수 없습니다. 잠시 뒤 다시 열어 주세요."),
-    SEARCH_UPSTREAM_FAILED(HttpStatus.BAD_GATEWAY, "SEARCH5021", "검색 처리 중 외부 호출에 실패했습니다. 다시 시도해 주세요.");
+    SEARCH_UPSTREAM_FAILED(HttpStatus.BAD_GATEWAY, "SEARCH5021", "검색 처리 중 외부 호출에 실패했습니다. 다시 시도해 주세요."),
+
+    // 별칭 사전 편집 (ADMIN)
+    DICTIONARY_MASTER_NOT_FOUND(HttpStatus.NOT_FOUND, "DICTIONARY4041", "대상 마스터 코드를 찾을 수 없습니다."),
+    DICTIONARY_ALIAS_NOT_FOUND(HttpStatus.NOT_FOUND, "DICTIONARY4042", "활성 상태인 별칭을 찾을 수 없습니다."),
+    DICTIONARY_ALIAS_CONFLICT(HttpStatus.CONFLICT, "DICTIONARY4091", "등록할 수 없거나 다른 코드에 이미 등록된 별칭입니다."),
+    DICTIONARY_ALIAS_ALREADY_EXISTS(HttpStatus.CONFLICT, "DICTIONARY4092", "이미 등록된 별칭입니다.");
 
     private final HttpStatus httpStatus;
     private final String code;

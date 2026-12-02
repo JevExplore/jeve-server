@@ -11,11 +11,11 @@
 - `talent_v2`는 RDS → Neo4j 적재 테스트용 사본. 손으로 고치지 않고 `scripts/talent_v2/refresh.sql`로만 다시 복사. 예전 구조 `talent_v2_bak_20261201`
 
 지금 상태
-- 머지·배포 끝남: 내 정보, 마스터 조회, 고객사 필터, Swagger 정리, 마스터·사전 원칙 문서, 이 문서. 12/01에 #82 질문 기록(V5), #107 별칭 사전 조회(V6), #111 dev 칼럼 타입을 ERD에 맞춤(V7), #95 access token 버전 확인 켜기, #115 기간 개월 수 채우기(V8), #116 검토 카드 보낸 사람 이름(#108), #118 검색 되묻기 제거(#117), #120 Swagger 보강(#119), #92 질문 기록 전용 풀 분리(6+2=8), #109 검토 목록 전체 건수(`totalCount`), #123 그래프 명세·`programCode` ERD 통일, #125 관리자 홈 요약·처리 내역 중계 API
+- 머지·배포 끝남: 내 정보, 마스터 조회, 고객사 필터, Swagger 정리, 마스터·사전 원칙 문서, 이 문서. 12/01에 #82 질문 기록(V5), #107 별칭 사전 조회(V6), #111 dev 칼럼 타입을 ERD에 맞춤(V7), #95 access token 버전 확인 켜기, #115 기간 개월 수 채우기(V8), #116 검토 카드 보낸 사람 이름(#108), #118 검색 되묻기 제거(#117), #120 Swagger 보강(#119), #92 질문 기록 전용 풀 분리(6+2=8), #109 검토 목록 전체 건수(`totalCount`), #123 그래프 명세·`programCode` ERD 통일, #125 관리자 홈 요약·처리 내역 중계 API, #127 별칭 사전 편집 API(추가·끄기)
 - dev RDS: Flyway V8까지 성공. 구조(칸·타입·NULL·기본값·PK·UNIQUE·FK)가 `docs/erd.md`(빈 DB V1~V8)와 같음. 기간 개월 수 빈 줄 0
 - dev 파드: server 2, client 2, 검색 기록 Redis(`jeve-search-history-redis`), 로그인 Redis, Neo4j(`jev-neo4j`, 테스트용 `jev-neo4j-test`). server 두 개 다 `ACCESS_VERSION_CHECK_ENABLED=true`, `SEARCH_HISTORY_REDIS_HOST=jeve-search-history-redis`. `jeve-jev`는 12/01 RDS 전환본 배포(`final` 동기화 꺼짐, `jev_api` 비어 있음 → 200명 재접수 대기). 검색 에이전트 파드는 없음 (`jeve-graphdb` #55 진행 중)
 - 적재 테스트 사본 `talent_v2`: 12/01 V8 기준으로 정식 스키마에서 복사 (`scripts/talent_v2/refresh.sql`, 테이블 16개 + 뷰 2개). 예전 구조는 `talent_v2_bak_20261201`
-- 남은 것: 3절 `alias_text` 채우기·원본 대조(dev는 이미 차 있음, 3절 앞 참고), 검색 에이전트 배포(`jeve-graphdb#55`, 반드시 `jeve-graphdb#72` 머지 뒤) 및 주소 맞추기, 그래프 3개 API(`/graph/nodes/{id}/neighbors`, `/graph/query`, `/people/{personId}`)는 `jeve-graphdb` 에이전트 측 경로 구현 대기, 4절 사전 편집 API
+- 남은 것: 3절 `alias_text` 채우기·원본 대조(dev는 이미 차 있음, 3절 앞 참고), 검색 에이전트 배포(`jeve-graphdb#55`, 반드시 `jeve-graphdb#72` 머지 뒤) 및 주소 맞추기, 그래프 3개 API(`/graph/nodes/{id}/neighbors`, `/graph/query`, `/people/{personId}`)는 `jeve-graphdb` 에이전트 측 경로 구현 대기
 
 ## 0. 준비
 
@@ -350,7 +350,7 @@ main 머지가 곧 배포. #86, #89, #91, #94는 11/29에 머지·배포 끝남
   - 묶는 기준: 규칙별 최신 revision 중 `status = 'active'`만, `(type, code)`별로 표기 묶음 (코드는 종류 안에서만 고유라 코드만으로 묶으면 섞일 수 있음)
   - 맞출 화면: jeve-client `src/mocks/dictionary.ts`의 `MOCK_DICTIONARY`(`DictionaryEntry`: `{type, code, name, category, aliases}`), `MOCK_DICTIONARY_VERSION`
   - 검토 대기 별칭(`src/mocks/dictionary-pending.ts`)은 이 표에 없을 수 있어서 범위 밖
-- [ ] 사전 편집 API (#106 남은 항목, 설계 먼저): 화면에서 별칭 추가·끄기. 지우지 않고 새 revision을 쌓음. 추가할 때 입력한 그대로 `alias_text`(V6)에, 정규화한 키를 `alias_key`에 (키 정규화는 jev `lookup_key`와 같은 규칙으로 맞춤). 사전이 바뀌면 다시 판정해야 해서 `ops.refresh_job`(`RULE_CHANGE`)을 누가 만들지 jev와 정함
+- [x] 사전 편집 API (#127 — `POST /api/v1/admin/dictionary/aliases`, `PATCH /api/v1/admin/dictionary/aliases/deactivate`. 지우지 않고 새 revision 적재, `alias_text`·`alias_key` 저장, `dictionary.catalog.revision + 1`, `ops.refresh_job` `RULE_CHANGE` 생성. 신규 행은 즉시 최신 규칙 반영, 기존 판정 행 재판정은 `jeve-jev`가 `refresh_job`을 처리하기 시작한 뒤 적용)
 - [x] 관리자 홈 요약, 처리 내역 중계 API (#125 — `GET /api/v1/admin/dashboard/summary`, `GET /api/v1/admin/changes`, `jeve-jev` #38 연동)
 
 ## 5. access token 버전 확인 켜기 (#78 → #76)
