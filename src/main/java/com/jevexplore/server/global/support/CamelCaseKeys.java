@@ -13,8 +13,8 @@ import java.util.Map;
  */
 public final class CamelCaseKeys {
 
-    /** 안쪽 키가 데이터(보기 이름)인 객체. 키를 하나도 안 바꿈 (model_a, modelA 두 보기가 하나로 합쳐지지 않게) */
-    private static final java.util.Set<String> DATA_KEYED = java.util.Set.of("signals");
+    /** 안쪽 키가 데이터(보기 이름, 인물 ID)인 객체. 키를 하나도 안 바꿈 (model_a, modelA 두 보기가 하나로 합쳐지지 않게) */
+    private static final java.util.Set<String> DATA_KEYED = java.util.Set.of("signals", "paths");
 
 
     private CamelCaseKeys() {

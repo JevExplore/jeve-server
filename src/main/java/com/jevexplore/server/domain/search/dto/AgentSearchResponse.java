@@ -8,7 +8,7 @@ import java.util.Map;
 /**
  * 검색 에이전트 원본 응답(snake_case). status마다 오는 칸이 다름
  * - ready: session_id, notes, shape, total, rows, columns, context, people, evidence, follow_ups (docs/search-agent-api.md 2절)
- * - end: guide
+ * - end: guide, not_found (jeve-graphdb#81)
  * rows는 shape.type마다 칸이 달라서 Map으로 받음
  * columns: Text2Cypher 답(shape.type table, value)의 칸 이름 순서 (2-1). 조건 블록 답에는 없음
  * total: Text2Cypher가 전체 수를 세다 시간이 모자라면 null
@@ -20,6 +20,7 @@ public record AgentSearchResponse(
         @JsonProperty("session_id") String sessionId,
         List<String> notes,
         String guide,
+        @JsonProperty("not_found") List<Map<String, Object>> notFound,
         Map<String, Object> shape,
         Long total,
         List<Map<String, Object>> rows,
