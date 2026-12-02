@@ -37,7 +37,7 @@ public record SearchResponse(
         String guide,
         @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
                 description = "질문에서 찾지 못한 표현 목록 (end일 때, [{field, text, spans: [{start, end}]}]). "
-                        + "spans는 원문 질문의 유니코드 코드 포인트 기준 [start, end). 다른 이유로 끝난 end는 빈 배열")
+                        + "spans는 원문 질문의 유니코드 코드 포인트 기준 [start, end). 다른 이유로 끝난 end는 빈 배열이거나 없음")
         List<Map<String, Object>> notFound,
         @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
                 description = "결과 모양 메타 ({type: find | top_n | count | aggregate | group_count | table | value, ...})")
