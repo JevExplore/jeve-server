@@ -3,7 +3,7 @@
 2026-12-02 기준. 클러스터 접근이 필요해서 남은 일과 머지·적재 순서. 위에서부터 차례로. 끝낸 항목은 체크하고, 다 끝나면 이 문서를 지우거나 다음 작업으로 갈아 씀.
 
 처음 보는 사람이 알아야 할 것
-- 레포: `jeve-server`(이 레포, Spring), `jeve-client`(React), `jeve-jev`(정규화 서버, FastAPI), `jeve-agent`(검색 에이전트), `jeve-graphdb`(Neo4j). 이슈 번호는 따로 말 안 하면 이 레포 것
+- 레포: `jeve-server`(이 레포, Spring), `jeve-client`(React), `jeve-jev`(정규화 서버, FastAPI), `jeve-agent`(검색 에이전트 배포용, 실제 에이전트 코드는 `jeve-graphdb/agent/`), `jeve-graphdb`(Neo4j·검색 에이전트). 이슈 번호는 따로 말 안 하면 이 레포 것
 - dev 환경: EKS 클러스터(이름은 `.github/workflows/deploy.yml`의 `EKS_CLUSTER`)의 `p2-3` 네임스페이스, 공용 RDS PostgreSQL 18(팀당 DB 하나, 동시 연결 50, VPC 안에서만 접속. 접속 값은 `rds-credentials` Secret)
 - `main` 머지가 곧 dev 배포 (`.github/workflows/deploy.yml`, self-hosted 러너). 배포 역할 `gha-p2-3`은 Secret을 못 만듦
 - 작업 규칙(이슈 → 브랜치 → PR, 커밋 형식, 하지 말 것)은 `CLAUDE.md`. DB 테이블 구조와 누가 어떤 테이블을 쓰는지는 `docs/erd.md`
@@ -14,7 +14,7 @@
 - 머지·배포 끝남:
   - `jeve-server`: 내 정보, 마스터 조회, 고객사 필터, Swagger 정리, 마스터·사전 원칙 문서, 이 문서. 12/01에 #82 질문 기록(V5), #107 별칭 사전 조회(V6), #111 dev 칼럼 타입을 ERD에 맞춤(V7), #95 access token 버전 확인 켜기, #115 기간 개월 수 채우기(V8), #116 검토 카드 보낸 사람 이름(#108), #118 검색 되묻기 제거(#117), #120 Swagger 보강(#119), #92 질문 기록 전용 풀 분리(6+2=8), #109 검토 목록 전체 건수(`totalCount`), #123 그래프 명세·`programCode` ERD 통일, #125 관리자 홈 요약·처리 내역 중계 API, #127 별칭 사전 편집 API(추가·끄기)
   - `jeve-jev`: #46(#47·#48 RDS 전환·`main` 배포 통일), #49(#50 `X-Total-Count`), #51(#52 갈래별 대시보드·`alias_deactivate`·전체 revision 이력·`dict:catalog` 선잠금 교착 방지)
-  - `jeve-client`: #105(관리자 홈·처리 내역 실서버 연동), #106(#107 내 정보·별칭 사전 조회/편집·질문 기록 실서버 연동), #116(#117 미사용 대시보드·변경 이력 목업 제거)
+  - `jeve-client`: #91(#105 관리자 홈·처리 내역 실서버 연동), #106(#107 내 정보·별칭 사전 조회/편집·질문 기록 실서버 연동), #116(#117 미사용 대시보드·변경 이력 목업 제거)
 - dev RDS: Flyway V8까지 성공. 구조(칸·타입·NULL·기본값·PK·UNIQUE·FK)가 `docs/erd.md`(빈 DB V1~V8)와 같음. 기간 개월 수 빈 줄 0. 기존 별칭 781건 `dictionary.rule_version.alias_text` 백필 완료(12/02, `781/781` 매칭, `NULL` 0건)
 - dev 파드: server 2, client 2, 검색 기록 Redis(`jeve-search-history-redis`), 로그인 Redis, Neo4j(`jev-neo4j`, 테스트용 `jev-neo4j-test`). server 두 개 다 `ACCESS_VERSION_CHECK_ENABLED=true`, `SEARCH_HISTORY_REDIS_HOST=jeve-search-history-redis`, `SEARCH_AGENT_BASE_URL=http://jeve-agent:8000`. `jeve-jev`는 `main`(#52 포함) 배포(`JEVE_SYNC_FINAL_RDS="false"`, `jev_api` 비어 있음 → 초기 200명 재접수 대기). 검색 에이전트 파드는 아직 없음(`jeve-graphdb#55` 진행 중)
 - 적재 테스트 사본 `talent_v2`: 12/01 V8 기준으로 정식 스키마에서 복사 (`scripts/talent_v2/refresh.sql`, 테이블 16개 + 뷰 2개). 예전 구조는 `talent_v2_bak_20261201`
@@ -242,7 +242,7 @@ main 머지가 곧 배포. #86, #89, #91, #94는 11/29에 머지·배포 끝남
    - `jeve-search-history-redis` 파드 Running, 새 서버 Pod 두 개 다 `SEARCH_HISTORY_REDIS_HOST=jeve-search-history-redis`
    - 테스트 계정으로 검색 → 응답 `sessionId`를 `previousSessionId`로 이어 묻기 → 두 응답의 `historyId`가 같은지. Redis 주소·비밀번호가 틀려도 검색 결과는 나와서 이렇게 해야 드러남
    - 서버 로그에 세션 연결 저장·조회 실패 경고 없는지
-- [x] #107 별칭 사전 조회 + V6 (`dictionary.rule_version.alias_text`). **꼭 #82 다음.** V6 번호가 V5 뒤라서, #107이 먼저 들어가면 dev에 V6가 먼저 돌고 나중에 온 V5가 Flyway 검증에 걸려 서버가 안 뜸. #107 브랜치에 #82를 merge해 둬서, #82가 머지되기 전엔 #107 diff에 #82 변경도 같이 보임. 배포 뒤 `flyway_schema_history`에 6이 `success = true`, `GET /api/v1/admin/dictionary`가 200 (dev는 사전 781개가 이미 들어 있어서 `entries`가 나오고, `alias_text`가 비어 있어 별칭은 소문자 키로 보임)
+- [x] #107 별칭 사전 조회 + V6 (`dictionary.rule_version.alias_text`). **꼭 #82 다음.** V6 번호가 V5 뒤라서, #107이 먼저 들어가면 dev에 V6가 먼저 돌고 나중에 온 V5가 Flyway 검증에 걸려 서버가 안 뜸. #107 브랜치에 #82를 merge해 둬서, #82가 머지되기 전엔 #107 diff에 #82 변경도 같이 보임. 배포 뒤 `flyway_schema_history`에 6이 `success = true`, `GET /api/v1/admin/dictionary`가 200 (배포 당시 dev는 사전 781개의 `alias_text`가 비어 있어 소문자 키로 보였으나, 12/02 781건 백필 완료로 현재는 원래 표기로 보임)
 - [x] #111 dev 칼럼 타입을 ERD에 맞춤 (V7). **#107 다음.** 배포 뒤 `flyway_schema_history` 7 success, 서버 Pod 두 개 Running, dev 구조를 다시 덤프해서 빈 DB V1~V7 결과와 `scripts/erd/compare.sql`로 비교 (같아야 함)
 
 ## 3. 마스터·별칭 사전 RDS 적재
