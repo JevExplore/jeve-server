@@ -10,7 +10,7 @@ Spring(jeve-server)이 부르는 검색 에이전트(graphdb 쪽 FastAPI) API. �
 
 | 항목 | 값 |
 |---|---|
-| 주소 | 클러스터 내부 `http://jeve-agent:8000` (Spring `SEARCH_AGENT_BASE_URL`) |
+| 주소 | 클러스터 내부 `http://jeve-search-agent:8000` (Spring `SEARCH_AGENT_BASE_URL`) |
 | 인증 | `X-Internal-Token` 헤더. Spring `INTERNAL_API_TOKEN`과 같은 값인지 확인. 다르면 401 |
 | 사용자 | 요청 본문(GET은 쿼리)에 `user_id`. Spring이 로그인 토큰에서 꺼내 넣음. 세션은 이 사용자 것만 이어서 쓸 수 있음 |
 | 이름 규칙 | 요청, 응답 모두 snake_case. Spring이 화면에 내려줄 때 camelCase로 바꿈 |
