@@ -2,7 +2,7 @@
 
 Spring(jeve-server)이 부르는 검색 에이전트(graphdb 쪽 FastAPI) API. 화면(jeve-client)은 에이전트를 직접 부르지 않고 7절의 Spring API만 부름.
 
-- 기존 질문 API(#23)에 칸을 늘림 (되묻기 `/search/answers`·`status: "ask"`는 jeve-graphdb#68에서 제거 예정(PR #72), 서버는 #118에서 먼저 제거). **[추가]** 표시가 새로 요청하는 것
+- 기존 질문 API(#23)에 칸을 늘림 (되묻기 `/search/answers`·`status: "ask"`는 jeve-graphdb#68(PR #72, 12/01 머지)에서 제거 완료, 서버는 #118에서 제거). **[추가]** 표시가 새로 요청하는 것
 - 값이 정해지지 않은 건 **[확인 필요]**로 표시. 에이전트 쪽에서 다르게 하려면 이 문서를 고쳐서 PR로 알려 주세요
 - 기준 화면: Figma User1 / Main (관계 그래프, 결과 인물, 인물 상세 모달 96:31). client 타입은 `jeve-client/src/features/graph/types.ts`
 
@@ -31,15 +31,16 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 
 ### 식별자
 
-| 노드 | `id` | `code` |
+| 노드 | `kind` | `id` (접두어 코드 그대로 사용) |
 |---|---|---|
-| 사람 | `person_id` 그대로 (예: `V0067`) | null. 사번은 나중에 Spring이 RDB에서 채울 예정 (지금 화면 응답도 null, 7절) |
-| 프로젝트 | 프로젝트 코드 (예: `P0505`) | 같음 |
-| 사업 | 사업 코드 (예: `B0012`) | 같음 |
-| 고객사 | 고객사 코드 (예: `C0002`) | 같음 |
-| 기술 | 기술 코드 (예: `S0112`) | 같음 |
+| 사람 | `person` | `person_id` (예: `V0145`) |
+| 프로젝트 | `project` | 프로젝트 코드 (예: `P0716`) |
+| 사업 | `program` | 사업 코드 (예: `B0040`) |
+| 고객사 | `client` | 고객사 코드 (예: `C0042`) |
+| 도메인 | `domain` | 도메인 코드 (예: `D0007`) |
+| 기술 | `skill` | 기술 코드 (예: `S0068`) |
 
-- `id`는 그래프 전체에서 겹치면 안 됨. 코드 체계가 접두어로 나뉘어 있어서 코드를 그대로 씀 **[확인 필요]**
+- `id`는 접두어(`V`, `P`, `B`, `C`, `D`, `S`)로 나뉘어 그래프 전체에서 겹치지 않으므로 코드를 그대로 씀 (`jeve-graphdb#77` 확정)
 - `rows`, `people`의 사람은 `person_id`, 그래프 노드는 `id`. 같은 사람이면 같은 값
 
 ## 2. 질문 보내기 `POST /search/questions`
@@ -147,34 +148,81 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 
 #### 2-3. `evidence` 근거 서브그래프
 
-결과 인물마다 조건에 맞은 경로. 처음 그리는 그래프와 강조에 씀 (12/01 ERD 및 `jeve-graphdb` `cypher_conversion/evidence.py` 기준).
+결과 인물마다 조건에 맞은 경로. 처음 그리는 그래프와 강조에 씀 (`jeve-graphdb#77` 합의 `attrs` 형식 기준, 에이전트는 snake_case로 응답하고 Spring이 7절 규칙으로 camelCase 변환).
 
 ```json
 {
   "nodes": [
-    {"id": "V0067", "kind": "person", "name": "김민수", "code": null, "caption": null},
-    {"id": "P0768", "kind": "project", "name": "KEPLA 1차", "code": "P0768", "caption": "2022-01 ~ 2022-12"},
-    {"id": "B0012", "kind": "program", "name": "KEPLA", "code": "B0012", "caption": null},
-    {"id": "C0002", "kind": "client", "name": "SK하이닉스", "code": "C0002", "caption": null},
-    {"id": "S0112", "kind": "skill", "name": "WebLogic", "code": "S0112", "caption": null}
+    {"id": "V0145", "kind": "person", "name": "김민수", "attrs": {
+      "start_ym": "2016-01", "hire_ym": "2019-03", "career_years": 10,
+      "project_count": 14, "colleague_count": 42,
+      "top_skills": [{"id": "S0068", "name": "MySQL"}]}},
+    {"id": "P0716", "kind": "project", "name": "신한은행 NEXOLA 외부 정보 수신 플랫폼 2차", "attrs": {
+      "start": "2021-02", "end": "2022-03",
+      "client": {"id": "C0042", "name": "신한은행"}, "domain": {"id": "D0007", "name": "제1금융"},
+      "program": {"id": "B0040", "name": "신한은행 NEXOLA 외부 정보 수신 플랫폼"}, "phase": 2, "headcount": 11}},
+    {"id": "B0040", "kind": "program", "name": "신한은행 NEXOLA 외부 정보 수신 플랫폼", "attrs": {
+      "type": "단계형", "client": {"id": "C0042", "name": "신한은행"},
+      "phase_count": 3, "start": "2019-03", "end": "2023-12"}},
+    {"id": "C0042", "kind": "client", "name": "신한은행", "attrs": {
+      "display_name": "신한은행", "abbr": null, "domain": {"id": "D0007", "name": "제1금융"}}},
+    {"id": "D0007", "kind": "domain", "name": "제1금융", "attrs": {}},
+    {"id": "S0068", "kind": "skill", "name": "MySQL", "attrs": {"category": "DB운영_RDB"}}
   ],
   "edges": [
-    {"id": "V0067-PARTICIPATED_IN-P0768", "type": "PARTICIPATED_IN", "source": "V0067", "target": "P0768", "role": "PM"},
-    {"id": "P0768-IN_PROGRAM-B0012", "type": "IN_PROGRAM", "source": "P0768", "target": "B0012", "role": null},
-    {"id": "P0768-FOR_CLIENT-C0002", "type": "FOR_CLIENT", "source": "P0768", "target": "C0002", "role": null},
-    {"id": "V0067-HAS_SKILL-S0112", "type": "HAS_SKILL", "source": "V0067", "target": "S0112", "role": null}
-  ]
+    {"id": "V0145-PARTICIPATED_IN-P0716", "type": "PARTICIPATED_IN", "source": "V0145", "target": "P0716", "attrs": {
+      "roles": [{"id": "R0015", "name": "DBA"}], "techs": [{"id": "S0094", "name": "Linux"}],
+      "start": "2021-02", "end": "2022-03",
+      "periods": [{"start": "2021-02", "end": "2021-12"}, {"start": "2022-01", "end": "2022-03"}],
+      "days": 424, "duration_months": null, "planned": false}},
+    {"id": "V0145-PRE_HIRE_SERVED-C0045", "type": "PRE_HIRE_SERVED", "source": "V0145", "target": "C0045", "attrs": {
+      "roles": [{"id": "R0015", "name": "DBA"}],
+      "techs": [{"id": "S0068", "name": "MySQL"}],
+      "periods": [{"start": "2016-01", "end": "2018-07"}],
+      "days": 942, "domain": {"id": "D0007", "name": "제1금융"}}},
+    {"id": "V0145-HAS_SKILL-S0068", "type": "HAS_SKILL", "source": "V0145", "target": "S0068", "attrs": {
+      "proficiency": "중", "project_count": 4, "declared": true}},
+    {"id": "V0048-WORKED_WITH-V0145", "type": "WORKED_WITH", "source": "V0048", "target": "V0145", "attrs": {
+      "shared_project_count": 5,
+      "shared_projects": [{"id": "P0716", "name": "신한은행 NEXOLA 외부 정보 수신 플랫폼 2차"}],
+      "overlap_days": 806}},
+    {"id": "P0716-IN_PROGRAM-B0040", "type": "IN_PROGRAM", "source": "P0716", "target": "B0040", "attrs": {"phase": 2}},
+    {"id": "P0716-FOR_CLIENT-C0042", "type": "FOR_CLIENT", "source": "P0716", "target": "C0042", "attrs": {}},
+    {"id": "P0716-IN_DOMAIN-D0007", "type": "IN_DOMAIN", "source": "P0716", "target": "D0007", "attrs": {}}
+  ],
+  "paths": {
+    "V0145": ["V0145-PARTICIPATED_IN-P0716", "P0716-IN_PROGRAM-B0040", "P0716-FOR_CLIENT-C0042"]
+  }
 }
 ```
 
-| 칸 | 설명 |
-|---|---|
-| 노드 `kind` | `person`, `project`, `program` (`master.program`), `client`, `domain`, `skill` |
-| 노드 `caption` | 카드 둘째 줄. 프로젝트는 기간 `YYYY-MM ~ YYYY-MM`, 나머지는 null 가능 |
-| 관계 `type` | `PARTICIPATED_IN`(사람→프로젝트), `PRE_HIRE_SERVED`(사람→고객사, 입사 전 이력), `IN_PROGRAM`(프로젝트→사업), `FOR_CLIENT`(프로젝트→고객사), `IN_DOMAIN`(프로젝트→도메인), `HAS_SKILL`(사람→기술), `WORKED_WITH`(사람↔사람) |
-| 관계 `role` | `PARTICIPATED_IN`·`PRE_HIRE_SERVED`만. 그 참여의 역할 |
-| 관계 `id` | `{source}-{type}-{target}`. 같은 두 노드 사이 같은 관계는 하나로 합침 |
+공통 규칙: 코드 참조 객체는 `Ref = {"id", "name"}`, 날짜는 `"YYYY-MM"`, 모르는 값은 `null`, 빈 목록은 `[]`, 경력 연수(`career_years`)와 예정 여부(`planned`) 기준일은 데이터 기준일(`2026-12-01`).
 
+노드 `{"id", "kind", "name", "attrs"}`:
+
+| `kind` | `attrs` 칸 |
+|---|---|
+| `person` | `start_ym`, `hire_ym` (`YYYY-MM` \| null), `career_years` (숫자 \| null), `project_count`, `colleague_count`, `top_skills` (`Ref[]`, 숙련 순 최대 5개) |
+| `project` | `start`, `end` (`YYYY-MM` \| null), `client` (`Ref` \| null), `domain` (`Ref` \| null), `program` (`Ref` \| null), `phase` (숫자 \| null), `headcount` (숫자) |
+| `program` | `type` (문자 \| null), `client` (`Ref` \| null), `phase_count` (숫자), `start`, `end` (`YYYY-MM` \| null) |
+| `client` | `display_name` (노드 `name`과 같은 공식 표시명), `abbr` (약칭 \| null), `domain` (`Ref` \| null) |
+| `domain` | `{}` |
+| `skill` | `category` (문자 \| null) |
+
+관계 `{"id", "type", "source", "target", "attrs"}`:
+
+| `type` | 방향 / `attrs` 칸 |
+|---|---|
+| `PARTICIPATED_IN` | 사람→프로젝트. `roles` (`Ref[]`), `techs` (`Ref[]`), `start`, `end` (`YYYY-MM` \| null), `periods` (`[{start, end}]`), `days` (숫자 \| null), `duration_months` (기간 없는 이력의 개월 수 \| null), `planned` (boolean) |
+| `PRE_HIRE_SERVED` | 사람→고객사(입사 전 이력). 사람-고객사 한 쌍에 여러 줄이면 한 선으로 합침. `roles` (`Ref[]`), `techs` (`Ref[]`), `periods` (`[{start, end}]`), `days` (숫자 \| null), `domain` (`Ref` \| null) |
+| `HAS_SKILL` | 사람→기술. `proficiency` (`"상"` \| `"중"` \| `"하"`), `project_count` (숫자), `declared` (boolean) |
+| `WORKED_WITH` | 사람↔사람. `shared_project_count` (숫자), `shared_projects` (`Ref[]`), `overlap_days` (숫자). `id`는 코드가 작은 사람을 앞에 (`V0048-WORKED_WITH-V0145`) |
+| `IN_PROGRAM` | 프로젝트→사업. `phase` (숫자 \| null) |
+| `FOR_CLIENT` | 프로젝트·사업→고객사. `{}` |
+| `IN_DOMAIN` | 프로젝트·고객사→도메인. `{}` |
+
+- 관계 `id`는 `{source}-{type}-{target}`. 같은 두 노드 사이 같은 관계는 하나로 합침
+- `paths` (선택): 결과 인물별 근거 선 ID 목록 `{"V0145": ["선 id", ...]}`. 결과 인물 hover 시 그 사람 경로만 강조하는 데 사용 (없으면 프론트에서 탐색으로 대체)
 - 질문 조건에 쓰인 노드, 관계만. 사람 하나에 경로가 여러 개면 전부
 - 노드 500개를 넘으면 자르고 `notes`에 알림 **[확인 필요]**. 자른 뒤에는 양 끝 노드가 모두 남은 관계만 줌
 - 사람이 안 나오는 답(`count`, `group_count`, `aggregate`)은 `people: []`, `evidence: {"nodes": [], "edges": []}`
@@ -195,18 +243,38 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 
 ### `end`
 
-기존과 같음. `end`는 `guide` (검색할 수 없는 이유 안내 문구).
+검색할 수 없는 이유 안내 문구(`guide`)와 질문에서 찾지 못한 값 목록(`not_found`, `jeve-graphdb#81`).
+
+```json
+{
+  "status": "end",
+  "guide": "고객사 목록에서 'LG전자'에 맞는 회사를 찾지 못해 검색할 수 없어요.\n'몽고'에 맞는 항목이 목록에 없어서 검색할 수 없어요.",
+  "not_found": [
+    {"field": "client", "text": "LG전자", "spans": [{"start": 0, "end": 4}]},
+    {"field": "tech", "text": "몽고", "spans": [{"start": 12, "end": 14}]}
+  ]
+}
+```
+
+| 칸 | 설명 |
+|---|---|
+| `guide` | 검색할 수 없는 이유 안내 문구 |
+| `not_found` | 찾지 못한 표현 목록. 다른 이유(결과 없음, 지원하지 않는 질문 등)로 끝난 `end`는 빈 배열 `[]` |
+| `not_found[].field` | 찾지 못한 분류 (`client`, `tech`, `role`, `domain`, `project` 등) |
+| `not_found[].text` | 찾지 못한 표현 문자열 |
+| `not_found[].spans` | 원문 질문에서 해당 표현이 나온 위치 `[{start, end}]`. 0부터 시작하는 유니코드 코드 포인트 기준 `[start, end)` (JS에서는 `Array.from(question).slice(start, end)`). 띄어쓰기·대소문자 차이는 무시하고, 분해 과정에서 원문 표현이 바뀌어 매칭되지 않으면 빈 배열 `[]` |
 
 ## 3. (제거됨) `POST /search/answers`
 
-jeve-graphdb#68에서 되묻기 제거 예정(PR #72, 머지 전). 서버는 #118에서 먼저 제거했으며, 검색 에이전트 배포(jeve-graphdb#55)는 #72 머지 뒤에 진행 (`status`는 `ready`, `end` 두 가지만 사용).
+jeve-graphdb#68(PR #72, 12/01 머지)에서 되묻기 제거 완료. 서버도 #118에서 제거했으며, `status`는 `ready`와 `end` 두 가지만 사용.
 
 ## 4. 노드 이웃 `GET /graph/nodes/{id}/neighbors` **[추가]**
 
 그래프에서 노드를 펼칠 때. 그 노드와 바로 이어진 노드, 관계(1단계).
 
-- 쿼리: `user_id`, `limit`(기본 50, 최대 200)
-- 응답: `{"nodes": [...], "edges": [...], "truncated": false}`. 노드, 관계 형식은 2-3과 같음. 펼친 노드 자신도 `nodes`에 넣음
+- 쿼리: `user_id`, `limit`(기본 50, 최대 200). 이어서 받는 `offset`은 "더 보기" UI 추가 시점에 협의 (`jeve-graphdb#77`)
+- 응답: `{"nodes": [...], "edges": [...], "total": 12, "truncated": false}`. 노드, 관계 형식은 2-3과 같음. 펼친 노드 자신도 `nodes`에 넣음
+- `total` (필수): 펼친 노드를 뺀 전체 이웃 수. 일부만 내려왔을 때 "외 N명 더 보기" 표시용
 - `limit`은 펼친 노드를 뺀 이웃 수. 넘으면 아래 순서로 앞에서 `limit`개만 주고 `truncated: true`
   - 이웃의 기준월이 늦은 순. 기준월은 사람이면 참여 프로젝트, 사업이면 그 단계 프로젝트 중 종료월이 있는 것의 가장 늦은 종료월, 프로젝트면 그 종료월. 하나도 없으면 기준월 없음
   - 종료월을 정할 수 없는 이웃(기술, 기간 없는 이력)은 뒤로
@@ -241,7 +309,7 @@ jeve-graphdb#68에서 되묻기 제거 예정(PR #72, 머지 전). 서버는 #11
 {
   "scope": "result",
   "notes": [],
-  "items": [{"person_id": "V0071", "label": "이성진 — React 보유", "in_result": true}],
+  "items": [{"person_id": "V0071", "label": "이성진 — React 보유", "in_result": true, "edge_ids": ["V0071-HAS_SKILL-S0120"]}],
   "evidence": {"nodes": [...], "edges": [...]}
 }
 ```
@@ -250,7 +318,7 @@ jeve-graphdb#68에서 되묻기 제거 예정(PR #72, 머지 전). 서버는 #11
 |---|---|
 | `scope` | `result`: 결과 인물 안에서 좁힘 ("이 중 ~"), `all`: 그래프 전체에서 찾음. 에이전트가 질문 보고 정함 |
 | `notes` | 해석 가정, 근거 그래프를 자른 경우 안내 (2-3과 같은 상한, 같은 자르기 규칙). 없으면 빈 배열 |
-| `items` | 답에 든 사람과 까닭 한 줄. `in_result`는 `result_people`에 있던 사람인지 |
+| `items` | 답에 든 사람과 까닭 한 줄. `in_result`는 `result_people`에 있던 사람인지, `edge_ids`(선택)는 답 근거 선 ID 목록 |
 | `evidence` | 답을 보여 주는 노드, 관계 (강조용). 2-3과 같은 형식 |
 
 - 세션이 없거나 남의 것이면 404 `SESSION_NOT_FOUND`, 실패는 502 `UPSTREAM_FAILED`
@@ -309,9 +377,10 @@ jeve-graphdb#68에서 되묻기 제거 예정(PR #72, 머지 전). 서버는 #11
 
 ## 7. Spring이 화면에 내려줄 때
 
-- 키를 camelCase로 (`person_id` → `personId`, `follow_ups` → `followUps`). 안쪽 객체, 배열 안 객체 키까지 바꿈 (#53). 값은 안 바꿈
+- 키를 camelCase로 (`person_id` → `personId`, `follow_ups` → `followUps`, `not_found` → `notFound`, `edge_ids` → `edgeIds`). `attrs`를 포함해 안쪽 객체, 배열 안 객체 키까지 바꿈 (#53). 값은 안 바꿈
+- `evidence.paths`처럼 데이터가 키인 객체(인물 ID 키)는 안쪽 키를 바꾸지 않음
 - 예외로 `columns` 값은 `rows` 키와 같은 규칙으로 바꿈 (`["person_id", "count"]` → `["personId", "count"]`). 화면이 `columns` 이름으로 `rows` 칸을 찾아서 (#98)
 - 바꾼 이름이 겹치는 표(`project_count_2025`, `project_count2025` → 둘 다 `projectCount2025`)는 그 응답만 `columns`, `rows` 맨 위 키를 원래 이름으로 둠. 바꾸면 두 칸이 한 키로 합쳐져 값 하나가 사라져서. 화면은 늘 `columns` 이름으로 `rows`를 찾으면 됨 (#98)
 - `total`이 `null`이면 응답에서 칸이 빠짐. 화면은 `table`, `value`에서 `total`이 없으면 "500건 이상"으로 봄 (위 2절 `total`)
-- 인물 요약, 상세에 RDB 인사 정보를 붙임, 사람 노드 `code`(사번)를 Spring이 채움: RDB(`identity.person`)에 사번, 팀, 등급 칸이 아직 없어서 안 함
+- 인물 요약, 상세에 RDB 인사 정보를 붙임: RDB(`identity.person`)에 사번, 팀, 등급 칸이 아직 없어서 안 함
 - Spring API 경로 (#53에서 만듦, 에이전트 응답을 키만 바꿔서 넘김): `POST /api/v1/search/questions`, `GET /api/v1/graph/nodes/{id}/neighbors`, `POST /api/v1/graph/query`, `GET /api/v1/people/{personId}?sessionId=&programCode=`, `GET /api/v1/search/histories/{historyId}/result`(8절, #81). people의 두 쿼리는 선택이고 Spring이 내부 API의 `session_id`, `program_code`로 그대로 넘김

@@ -85,4 +85,39 @@ class CamelCaseKeysTest {
 
         assertThat(converted).isEqualTo(List.of(Map.of("signals", Map.of("model_a", 0.3, "modelA", 0.7))));
     }
+
+    @Test
+    void evidence의_attrs_안쪽_키는_camelCase로_바꾸고_paths의_인물_ID_키는_그대로_둔다() {
+        Object converted = CamelCaseKeys.convert(Map.of(
+                "nodes", List.of(Map.of(
+                        "id", "V0145",
+                        "kind", "person",
+                        "name", "김민수",
+                        "attrs", Map.of("start_ym", "2016-01", "career_years", 10, "top_skills", List.of()))),
+                "edges", List.of(Map.of(
+                        "id", "V0145-HAS_SKILL-S0068",
+                        "type", "HAS_SKILL",
+                        "source", "V0145",
+                        "target", "S0068",
+                        "attrs", Map.of("proficiency", "중", "project_count", 4, "declared", true))),
+                "paths", Map.of(
+                        "V0145", List.of("V0145-HAS_SKILL-S0068"),
+                        "person_a", List.of("person_a-HAS_SKILL-S0068"))));
+
+        assertThat(converted).isEqualTo(Map.of(
+                "nodes", List.of(Map.of(
+                        "id", "V0145",
+                        "kind", "person",
+                        "name", "김민수",
+                        "attrs", Map.of("startYm", "2016-01", "careerYears", 10, "topSkills", List.of()))),
+                "edges", List.of(Map.of(
+                        "id", "V0145-HAS_SKILL-S0068",
+                        "type", "HAS_SKILL",
+                        "source", "V0145",
+                        "target", "S0068",
+                        "attrs", Map.of("proficiency", "중", "projectCount", 4, "declared", true))),
+                "paths", Map.of(
+                        "V0145", List.of("V0145-HAS_SKILL-S0068"),
+                        "person_a", List.of("person_a-HAS_SKILL-S0068"))));
+    }
 }

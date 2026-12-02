@@ -226,8 +226,54 @@ class SearchControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result.status").value("end"))
                 .andExpect(jsonPath("$.result.guide").value("거주지 정보는 데이터에 없어요."))
+                .andExpect(jsonPath("$.result.notFound").doesNotExist())
                 .andExpect(jsonPath("$.result.sessionId").doesNotExist())
                 .andExpect(jsonPath("$.result.rows").doesNotExist());
+    }
+
+    @Test
+    void end에_not_found가_오면_notFound로_전달하고_기록은_남기지_않는다() throws Exception {
+        agent.respond(200, """
+                {
+                  "status": "end",
+                  "guide": "'LG전자'와 '몽고'를 찾지 못해 검색할 수 없어요.",
+                  "not_found": [
+                    {"field": "client", "text": "LG전자", "spans": [{"start": 0, "end": 4}]},
+                    {"field": "tech", "text": "몽고", "spans": [{"start": 12, "end": 14}]}
+                  ]
+                }
+                """);
+
+        askQuestion("""
+                {"question": "LG전자 프로젝트에서 몽고 쓴 사람"}
+                """)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.status").value("end"))
+                .andExpect(jsonPath("$.result.guide").value("'LG전자'와 '몽고'를 찾지 못해 검색할 수 없어요."))
+                .andExpect(jsonPath("$.result.notFound.length()").value(2))
+                .andExpect(jsonPath("$.result.notFound[0].field").value("client"))
+                .andExpect(jsonPath("$.result.notFound[0].text").value("LG전자"))
+                .andExpect(jsonPath("$.result.notFound[0].spans[0].start").value(0))
+                .andExpect(jsonPath("$.result.notFound[0].spans[0].end").value(4))
+                .andExpect(jsonPath("$.result.notFound[1].field").value("tech"))
+                .andExpect(jsonPath("$.result.notFound[1].text").value("몽고"))
+                .andExpect(jsonPath("$.result.historyId").doesNotExist());
+        assertThat(questionHistoryRepository.findVisible(user.getUserId(), 10)).isEmpty();
+    }
+
+    @Test
+    void end의_빈_not_found_배열도_그대로_전달한다() throws Exception {
+        agent.respond(200, """
+                {"status": "end", "guide": "조건에 맞는 결과가 없어요.", "not_found": []}
+                """);
+
+        askQuestion("""
+                {"question": "존재하지 않는 조건"}
+                """)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.status").value("end"))
+                .andExpect(jsonPath("$.result.notFound").isArray())
+                .andExpect(jsonPath("$.result.notFound").isEmpty());
     }
 
     @ParameterizedTest

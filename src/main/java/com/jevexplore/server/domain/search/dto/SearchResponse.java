@@ -12,8 +12,8 @@ import java.util.UUID;
 /**
  * 에이전트 응답을 화면용 camelCase로 바꾼 것. status에 해당하는 칸만 내려감
  * - ready: sessionId, notes, shape, total, rows, columns, context, people, evidence, followUps
- * - end: guide
- * shape, rows, context, people, evidence는 모양이 바뀔 수 있어서 값은 그대로 두고 키 이름만 안쪽까지 바꿈
+ * - end: guide, notFound (jeve-graphdb#81)
+ * shape, rows, context, people, evidence, notFound는 모양이 바뀔 수 있어서 값은 그대로 두고 키 이름만 안쪽까지 바꿈
  * (person_id → personId). top_n, days 같은 값은 안 바꿈
  * columns는 rows 칸 이름이라 값이지만 rows 키와 같은 규칙으로 바꿈 (화면이 columns 이름으로 rows 칸을 찾게).
  * 바꾼 이름이 겹치는 표는 columns, rows 맨 위 키 둘 다 원래 이름으로 둠 (값 유실 방지).
@@ -36,6 +36,10 @@ public record SearchResponse(
                 description = "검색할 수 없는 이유 안내 문구 (end일 때)", example = "'몽고'에 맞는 항목이 목록에 없어서 검색할 수 없어요.")
         String guide,
         @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                description = "질문에서 찾지 못한 표현 목록 (end일 때, [{field, text, spans: [{start, end}]}]). "
+                        + "spans는 원문 질문의 유니코드 코드 포인트 기준 [start, end). 다른 이유로 끝난 end는 빈 배열이거나 없음")
+        List<Map<String, Object>> notFound,
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
                 description = "결과 모양 메타 ({type: find | top_n | count | aggregate | group_count | table | value, ...})")
         Map<String, Object> shape,
         @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
@@ -55,7 +59,7 @@ public record SearchResponse(
                 description = "결과 인물 요약 목록 (find, top_n 결과에서만)")
         List<Map<String, Object>> people,
         @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
-                description = "근거 서브그래프 ({nodes, edges})")
+                description = "근거 서브그래프 ({nodes, edges, paths?})")
         Map<String, Object> evidence,
         @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
                 description = "추천 후속 질문 목록")
@@ -67,7 +71,7 @@ public record SearchResponse(
 ) {
 
     public SearchResponse withHistoryId(UUID id) {
-        return new SearchResponse(status, sessionId, notes, guide, shape, total, rows, columns, context,
+        return new SearchResponse(status, sessionId, notes, guide, notFound, shape, total, rows, columns, context,
                 people, evidence, followUps, id);
     }
 
@@ -82,6 +86,7 @@ public record SearchResponse(
                 agent.sessionId(),
                 agent.notes(),
                 agent.guide(),
+                CamelCaseKeys.convertList(agent.notFound()),
                 CamelCaseKeys.convertMap(agent.shape()),
                 agent.total(),
                 collides ? CamelCaseKeys.convertValuesOnly(agent.rows()) : CamelCaseKeys.convertList(agent.rows()),
