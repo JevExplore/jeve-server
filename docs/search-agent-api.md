@@ -27,6 +27,7 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 | `SESSION_NOT_FOUND` | 404 | SEARCH4041 | 없거나 끝났거나 남의 세션 |
 | `NOT_FOUND` **[추가]** | 404 | SEARCH4042 | 그래프에 없는 노드, 사람 |
 | `UPSTREAM_FAILED` | 502 | SEARCH5021 | LLM, Neo4j 호출 실패, 55초 초과 |
+| `NOT_REPLAYABLE` **[추가]** | 409 | SEARCH4091 | 다시 열기(8절)에서 저장된 기록을 지금 그래프로 다시 만들 수 없음. 다시 시도해도 같아서 새 검색으로 안내 |
 | `CONFIG_MISSING` | 500 | COMMON500 | 에이전트 설정 누락 |
 
 ### 식별자
@@ -368,12 +369,15 @@ jeve-graphdb#68(PR #72, 12/01 머지)에서 되묻기 제거 완료. 서버도 #
 사이드바에서 지난 기록을 눌렀을 때. Spring이 기록 주인·숨김을 확인한 뒤 저장해 둔 쿼리를 넘김.
 
 - 요청 `{"questions": ["SOFA 사업 PM", "이 중 AWS"], "cypher": "...", "cypher_params": {...}, "user_id": "..."}`
-  - `questions`: 처음 질문부터 이어 물은 순서. 새 세션이 이어 묻기 맥락(사업, 고객사)을 갖게
-  - 맥락은 `questions`만으론 부족할 수 있음. 에이전트가 2절에서 `cypher_params`에 넣어 둔 걸로 되살림. 되살릴 수 없으면 오류 키로 알려 주면 Spring이 409로 바꿀 예정 **[확인 필요]**
+  - `cypher`, `cypher_params`: 2절 `ready`가 준 값을 질문 기록에 그대로 저장했다가 넘김. `cypher_params`에는 에이전트가 넣어 둔 `result`(분해 결과)·`session`(이어 묻기 맥락)·`notes`(처음 안내)가 같이 들어 있음
+  - `questions`: 처음 질문부터 이어 물은 순서. 에이전트는 지금 맥락을 `cypher_params.session`에서 되살리고 이 칸은 참고용 (jeve-graphdb#116)
 - 응답: 2의 `ready`와 같은 모양에 새 `session_id`. Spring이 이 세션을 같은 기록에 이어 둬서 여기서 이어 물으면 같은 기록에 붙음
-- 결과는 지금 그래프 기준 (처음 봤을 때와 다를 수 있음)
-- 저장된 Cypher를 그대로 돌리니 에이전트가 `user_id` 확인은 질문 보내기처럼 하고, 읽기 전용 Neo4j 계정으로 실행해야 함 (Spring DB에 들어간 문자열이 실행되는 거라)
-- 오류는 1의 오류 키 그대로. Cypher가 지금 그래프 구조와 안 맞으면 `UPSTREAM_FAILED` 말고 새 키가 필요한지 **[확인 필요]**
+- 결과는 지금 그래프 기준 (처음 봤을 때와 다를 수 있음). 기간은 그래프 기준일로 다시 계산
+- 실행 방식 (jeve-graphdb#116)
+  - 조건 블록 질문: 저장된 `cypher` 문자열을 실행하지 않고 `cypher_params.result`로 쿼리를 다시 만들어 실행. 전체 건수는 처음 검색처럼 셈
+  - Text2Cypher 질문: 저장된 `cypher`를 쓰기·프로시저·확장 함수·`LOAD CSV`·관리 명령 검사 뒤, 읽기 모드 트랜잭션(3초, 500행)으로 실행
+  - Neo4j가 Community 에디션이라 역할(`reader`) 기반 읽기 전용 계정은 없음. 대신 읽기 모드 트랜잭션의 쓰기는 Neo4j가 `Neo.ClientError.Statement.AccessMode`로 거부함 (`neo4j:5.26-community`에서 확인)
+- 오류는 1의 오류 키 그대로. 저장 기록이 손상됐거나, 저장 쿼리가 검사에 걸리거나, 결과 모양이 맞지 않으면 `NOT_REPLAYABLE`(409 → SEARCH4091). 일시적인 Neo4j 실패, 55초 초과는 `UPSTREAM_FAILED`
 
 ## 7. Spring이 화면에 내려줄 때
 

@@ -281,6 +281,7 @@ class SearchControllerTest {
             "400, INVALID_PREVIOUS, 400, SEARCH4001",
             "404, SESSION_NOT_FOUND, 404, SEARCH4041",
             "502, UPSTREAM_FAILED, 502, SEARCH5021",
+            "409, NOT_REPLAYABLE, 409, SEARCH4091",
             "500, CONFIG_MISSING, 500, COMMON500"
     })
     void 에이전트_오류_키를_SEARCH_코드로_바꾼다(int agentStatus, String errorKey, int expectedStatus,
