@@ -127,7 +127,7 @@ public class SearchService {
     /**
      * ready의 결과 인원 (docs/search-agent-api.md 2-1). total은 결과 '행' 수라 모양마다 다르게 읽음
      * - find, top_n: total (사람 수)
-     * - count: rows[0].value, aggregate: rows[0].people (둘 다 total은 늘 1)
+     * - count·value(Text2Cypher 인원 질문): rows[0].count, aggregate: rows[0].people (total은 늘 1)
      * - group_count: 전체 인원을 알 수 없어서 null
      */
     static Integer resultCount(SearchResponse response) {
@@ -136,7 +136,9 @@ public class SearchService {
         }
         Object value = switch (String.valueOf(response.shape().get("type"))) {
             case "find", "top_n" -> response.total();
-            case "count" -> firstRow(response).get("value");
+            // 에이전트 count 답은 rows [{count}] (cypher_conversion RETURN count(p) AS count).
+            // Text2Cypher가 답한 인원 질문은 shape가 value이고 칸은 같은 count
+            case "count", "value" -> firstRow(response).get("count");
             case "aggregate" -> firstRow(response).get("people");
             default -> null;
         };

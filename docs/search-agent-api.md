@@ -104,13 +104,13 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 
 | `shape.type` | `shape` 추가 칸 | `rows` 한 줄 | 정렬 |
 |---|---|---|---|
-| `find` | 없음 | `{person_id, name}` | 관련도 순 **[확인 필요]** |
-| `count` | 없음 | `{value}` 한 줄. `value`는 사람 수 | - |
-| `group_count` | `by` | `{key, label, value}` (`key`는 코드, `label`은 이름, `value`는 사람 수) | `value` 큰 순 |
-| `top_n` | `n`, `by` | `{person_id, name, value}` (`value`는 `by` 기준 값. `days`면 일수) | `value` 큰 순, 같으면 최근 순 |
+| `find` | 없음 | `{person_id, person_name}` | 사람 코드 순 |
+| `count` | 없음 | `{count}` 한 줄. `count`는 사람 수 | - |
+| `group_count` | `by` | `{group_id, group_name, count}` (`group_id`는 코드, `group_name`은 이름, `count`는 사람 수) | `count` 큰 순, 같으면 `group_id` 순 |
+| `top_n` | `n`, `by` | `{person_id, person_name, value}` (`value`는 `by` 기준 값. `days`면 일수) | `value` 큰 순, 같으면 최근 순 |
 | `aggregate` | `func`, `field` | `{value, people}` 한 줄 (`value`는 결과, 사람이 없으면 null. `people`은 계산에 든 사람 수) | - |
 | `table` **[추가]** | `kind` (`person`, `project`, `client` 등) | `columns` 순서의 칸. 앞 두 칸은 늘 `{kind}_id`, `{kind}_name`, 셋째부터 질문마다 다름. 날짜는 `"YYYY-MM-DD"` 글자 | Cypher가 정한 순서 |
-| `value` **[추가]** | 없음 | `columns` 한 칸의 한 줄 (예: `{count}`) | - |
+| `value` **[추가]** | 없음 | `columns` 한 칸의 한 줄. 지금은 Text2Cypher가 답한 인원 질문만이라 `{count}` | - |
 
 - `find` 결과가 많으면 `rows`는 앞 100명까지, `total`은 전체 수 **[확인 필요]**
 - `group_count`의 `key`가 역할처럼 코드가 없는 값이면 `key`와 `label`을 같은 값으로
