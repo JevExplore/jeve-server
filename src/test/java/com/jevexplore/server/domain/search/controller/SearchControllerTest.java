@@ -281,6 +281,7 @@ class SearchControllerTest {
             "400, INVALID_PREVIOUS, 400, SEARCH4001",
             "404, SESSION_NOT_FOUND, 404, SEARCH4041",
             "502, UPSTREAM_FAILED, 502, SEARCH5021",
+            "409, NOT_REPLAYABLE, 409, SEARCH4091",
             "500, CONFIG_MISSING, 500, COMMON500"
     })
     void 에이전트_오류_키를_SEARCH_코드로_바꾼다(int agentStatus, String errorKey, int expectedStatus,
@@ -726,6 +727,25 @@ class SearchControllerTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("SEARCH4091"));
         assertThat(agent.lastPath()).isNull();
+    }
+
+    @Test
+    void 에이전트가_다시_만들_수_없다고_하면_다시_열기는_409이고_이어_묻기_연결을_남기지_않는다() throws Exception {
+        String first = UUID.randomUUID().toString();
+        agent.respond(200, """
+                {"status": "ready", "session_id": "%s", "notes": [], "shape": {"type": "find"}, "total": 1, "rows": [],
+                 "cypher": "MATCH (p:Person) WHERE p.id IN $ids RETURN p", "cypher_params": {"ids": ["V0067"]}}
+                """.formatted(first));
+        String historyId = historyIdOf(askQuestion("{\"question\": \"SOFA 사업 PM\", \"previousSessionId\": null}"));
+
+        agent.respond(409, "{\"error\": \"NOT_REPLAYABLE\"}");
+        mockMvc.perform(get("/api/v1/search/histories/" + historyId + "/result").header("Authorization", "Bearer " + token))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SEARCH4091"))
+                .andExpect(jsonPath("$.result").value(nullValue()));
+        assertThat(agent.lastPath()).isEqualTo("/search/replay");
+        // 처음 검색의 연결은 그대로 (409면 reopen이 sessionHistory.save까지 가지 않음)
+        assertThat(sessionHistory.find(first, user.getUserId())).contains(new HistoryLink(UUID.fromString(historyId), 1));
     }
 
     @Test

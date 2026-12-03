@@ -175,6 +175,9 @@ public class SearchAgentClient {
             case "INVALID_PREVIOUS" -> ErrorStatus.SEARCH_INVALID_PREVIOUS;
             case "SESSION_NOT_FOUND" -> ErrorStatus.SEARCH_SESSION_NOT_FOUND;
             case "NOT_FOUND" -> ErrorStatus.SEARCH_NOT_FOUND;
+            // 다시 열기(POST /search/replay)에서 저장된 기록을 지금 그래프로 다시 만들 수 없음 (jeve-graphdb#120).
+            // 다시 시도해도 같아서 502가 아니라 409로, 화면은 "새 검색으로 다시 실행" 안내
+            case "NOT_REPLAYABLE" -> ErrorStatus.SEARCH_HISTORY_NOT_REPLAYABLE;
             case "UPSTREAM_FAILED" -> ErrorStatus.SEARCH_UPSTREAM_FAILED;
             default -> {
                 log.error("검색 에이전트 오류 status={}, error={}", e.getStatusCode().value(), errorKey);
