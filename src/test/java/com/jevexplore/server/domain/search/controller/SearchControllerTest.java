@@ -88,7 +88,7 @@ class SearchControllerTest {
         agent.respond(200, """
                 {"status": "ready", "session_id": "s-1", "notes": ["'금융' 후보를 모두 넣었어요"],
                  "shape": {"type": "top_n", "by": "days", "n": 3}, "total": 1,
-                 "rows": [{"person_id": "V0067", "name": "김민수", "value": 2140}]}
+                 "rows": [{"person_id": "V0067", "person_name": "김민수", "value": 2140}]}
                 """);
 
         askQuestion("""
@@ -345,7 +345,7 @@ class SearchControllerTest {
     void ready의_people_evidence_context는_안쪽_키까지_camelCase로_바꾼다() throws Exception {
         agent.respond(200, """
                 {"status": "ready", "session_id": "s-1", "notes": [], "shape": {"type": "find"}, "total": 1,
-                 "rows": [{"person_id": "V0067", "name": "김민수"}],
+                 "rows": [{"person_id": "V0067", "person_name": "김민수"}],
                  "context": {"program": {"code": "B0012", "name": "KEPLA"}, "client": null,
                              "criteria": "program", "period": {"from": "2022-01", "to": "2026-06"}},
                  "people": [{"person_id": "V0067", "name": "김민수", "project_count": 30, "colleague_count": 75,

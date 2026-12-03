@@ -63,7 +63,7 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
   "notes": ["'금융' 후보를 모두 넣었어요"],
   "shape": {"type": "find"},
   "total": 8,
-  "rows": [{"person_id": "V0067", "name": "김민수"}],
+  "rows": [{"person_id": "V0067", "person_name": "김민수"}],
   "context": {
     "program": {"code": "B0012", "name": "KEPLA"},
     "client": {"code": "C0002", "name": "SK하이닉스"},
@@ -113,7 +113,7 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 | `value` **[추가]** | 없음 | `columns` 한 칸의 한 줄. 지금은 Text2Cypher가 답한 인원 질문만이라 `{count}` | - |
 
 - `find` 결과가 많으면 `rows`는 앞 100명까지, `total`은 전체 수 **[확인 필요]**
-- `group_count`의 `key`가 역할처럼 코드가 없는 값이면 `key`와 `label`을 같은 값으로
+- `group_count`의 `group_id`는 역할·기술·고객사·도메인·사업 코드, `group_name`은 그 코드 노드의 이름. 노드를 못 찾으면 `group_name`은 `null` (graphdb `cypher_conversion/build.py` `group_tail`)
 - `table`, `value`는 조건 블록으로 못 담는 질문(순서, 비교 등)을 Text2Cypher로 돌린 답. `rows`는 100건까지, `total`은 전체 수(500건 넘는데 세지 못했으면 `null`)
 - `columns`는 Cypher 결과 첫 행의 칸 이름 순서 그대로 (graphdb `text2cypher/result.py` `columns_of`)
 - Text2Cypher는 결과가 없으면 답 모양(표인지 값인지)을 몰라서 `rows: []` ready 대신 `end` + `guide`로 줌. 조회 실패도 `end`
