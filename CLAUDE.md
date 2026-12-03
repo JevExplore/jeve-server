@@ -7,7 +7,7 @@ Jev 결정 모델로 엔티티를 정규화하고, 그 결과로 인재 지식 �
 
 - Java 21 / Spring Boot 4.1 / Gradle
 - PostgreSQL 18 (AWS RDS): `auth`(로그인 계정), `search`(채팅 이력), `identity`(인재), `master`/`dictionary`/`source`/`work`/`final`/`ops`(정규화) 스키마
-- Neo4j: 사람-프로젝트-고객사-기술 관계
+- Neo4j: 사람-프로젝트-고객사-기술 관계. 조회는 검색 에이전트(`jeve-graphdb`)가 하고 이 서버는 Neo4j에 직접 붙지 않음 (#139에서 의존성 제거)
 - Redis: refresh token, 로그인 시도 횟수
 - S3: 원본 프로필. 마스터·별칭 사전은 S3에 안 두고 RDS(`master`, `dictionary`)가 유일한 원본 (README '마스터·별칭 사전 저장 원칙')
 - 배포: EKS
@@ -37,7 +37,7 @@ Jev 결정 모델로 엔티티를 정규화하고, 그 결과로 인재 지식 �
 
 ### 의존성
 Spring Web, Validation, Spring Data JPA, PostgreSQL Driver, Flyway Migration(+ `flyway-database-postgresql`),
-Spring Data Neo4j, Spring Security, Spring Boot Actuator, Lombok.
+Spring Security, Spring Boot Actuator, Lombok.
 그 외(springdoc, S3 SDK, HTTP 클라이언트 등)는 필요한 이슈에서 추가한다. 세팅 단계에서 미리 넣지 않는다.
 
 ### 패키지 구조
@@ -55,7 +55,6 @@ com.jevexplore.server
     ├── review          User2 검토 (3.7~3.9)
     ├── search          User1 검색 (3.11)
     ├── normalization   Python 정규화 API 호출
-    └── graph           Neo4j
 ```
 빈 패키지는 `.gitkeep`으로 유지한다.
 
@@ -67,8 +66,8 @@ com.jevexplore.server
 |---|---|---|
 | `controller` | API 진입점 | `ReviewController` |
 | `service` | 비즈니스 로직, 트랜잭션 | `ReviewService` |
-| `repository` | DB 접근. JPA는 `JpaRepository`, Neo4j는 `Neo4jRepository` | `ReviewCardRepository` |
-| `entity` | JPA 엔티티. Neo4j는 `node` 폴더에 `@Node` 클래스 | `ReviewCard` |
+| `repository` | DB 접근. JPA는 `JpaRepository` | `ReviewCardRepository` |
+| `entity` | JPA 엔티티 | `ReviewCard` |
 | `dto` | 요청/응답 객체. record 사용 | `ReviewCardResponse`, `ReviewProcessRequest` |
 | `client` | 외부 API 호출 (Python 정규화 API 등) | `NormalizationClient` |
 
@@ -86,7 +85,7 @@ com.jevexplore.server
 - 값이 바뀌는 건 전부 `${ENV_NAME}`으로. 하드코딩 금지
 
 ### 로컬 실행 환경
-- `docker-compose.yml`: `postgres:18`(볼륨은 `/var/lib/postgresql`), `neo4j:5.26-community`, `redis:7.2`
+- `docker-compose.yml`: `postgres:18`(볼륨은 `/var/lib/postgresql`), `redis:7.2`
 - 포트는 `127.0.0.1:5432:5432`처럼 **반드시 127.0.0.1에만 연다.** 호스트 IP를 빼면 0.0.0.0으로 열려서 같은 네트워크의 다른 사람이 접속할 수 있다
 - 각 서비스에 `healthcheck`를 넣고, 실행은 `docker compose up -d --wait`로 DB가 준비될 때까지 기다린다. 그냥 `up -d`는 DB가 뜨기 전에 끝나서 Flyway가 먼저 붙다가 실패할 수 있다
 - `.env.example`은 커밋, `.env`는 커밋 금지. 새 설정값이 생기면 `.env.example`에 키 이름 추가
@@ -139,9 +138,9 @@ com.jevexplore.server
 - dev 초기 관리자는 `AdminBootstrapRunner`가 만든다(#29). 활성 ADMIN이 0명일 때만 1개 생성하고, 있으면 재시작해도 안 건드린다(비밀번호 덮어쓰기 없음). 값은 `jeve-server-bootstrap-admin` Secret(`optional`)에서만 받고 `app-secrets`에 넣지 않는다
 
 ### 나중에 따로 이슈로 하는 것
-JPA/Neo4j 트랜잭션 매니저 분리(Neo4j repository를 처음 만들 때), S3 클라이언트, CI
+S3 클라이언트
 - 테스트 설정은 `src/test/resources/config/application.yml`: Redis DB 15(로컬 서버 키를 안 지우게), 커넥션 풀 3(설정이 다른 `@SpringBootTest`마다 컨텍스트가 따로 떠서 PostgreSQL 연결 수를 안 넘게)
-- CI를 붙일 때: 테스트(`@SpringBootTest`)가 실제 PostgreSQL과 `.env` 값에 붙는다. CI에는 `.env`가 없으니 `JWT_SECRET`(32바이트 이상), `DB_*`, `NEO4J_*`, `REDIS_*`를 환경변수로 주입하고 PostgreSQL·Neo4j·Redis 서비스 컨테이너를 띄워야 테스트가 뜬다. 시드 계정 로그인 테스트는 `db/seed/local`이 돌아야 통과하니 CI도 `SPRING_PROFILES_ACTIVE=local`로 돌리거나 그 테스트에 프로필 조건을 건다
+- PR CI(`.github/workflows/ci.yml`)가 PostgreSQL·Redis 서비스 컨테이너를 띄우고 `./gradlew test`를 돌린다. CI에는 `.env`가 없어서 `JWT_SECRET`, `DB_*`, `REDIS_*`를 환경변수로 주고, 시드 계정 로그인 테스트 때문에 `SPRING_PROFILES_ACTIVE=local`로 돌린다. 새 필수 환경변수를 만들면 `ci.yml`에도 넣는다
 
 
 ## 코드 규칙
@@ -180,7 +179,7 @@ JPA/Neo4j 트랜잭션 매니저 분리(Neo4j repository를 처음 만들 때), 
 - 남은 작업, 머지·적재 순서, 클러스터 작업 명령은 `docs/next-tasks.md`. 이어받으면 먼저 읽는다
 - 테이블 구조, 관계, 마이그레이션 변경 이력은 `docs/erd.md`. 스키마를 바꾸는 PR은 이 문서와 `docs/erd-dbdiagram.sql`을 같이 고치고 `scripts/erd/build.sh`로 `docs/erd.dbml`을 다시 만든다 (SQL 파일이 마이그레이션 결과와 다르면 스크립트가 멈춤)
 
-- 커밋 전 검사: `./gradlew build` (테스트가 로컬 PostgreSQL, Neo4j, Redis에 붙으니 `docker compose up -d --wait` 먼저). macOS에서 `JAVA_HOME`이 깨져 있으면 `export JAVA_HOME=$(/usr/libexec/java_home -v 21)`
+- 커밋 전 검사: `./gradlew build` (테스트가 로컬 PostgreSQL, Redis에 붙으니 `docker compose up -d --wait` 먼저). macOS에서 `JAVA_HOME`이 깨져 있으면 `export JAVA_HOME=$(/usr/libexec/java_home -v 21)`
 - `git status`에 `.idea/`, `*.iml`, `HELP.md`, `build/`가 섞여 있으면 빼고 커밋한다. 개인 계정 정보가 들어가고 팀원끼리 계속 충돌한다
 - `main`에 push되면 `deploy.yml`이 돌아 바로 배포된다. 머지가 곧 배포
   - 배포 job은 self-hosted 러너(`runs-on: self-hosted`)에서 돈다. 배포가 queued로 멈춰 있으면 러너가 꺼져 있는지부터 확인한다

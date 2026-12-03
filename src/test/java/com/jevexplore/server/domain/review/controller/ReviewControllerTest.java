@@ -489,6 +489,78 @@ class ReviewControllerTest {
     }
 
     @Test
+    void 처리_내역_조건을_정규화_서버로_넘기고_counts를_그대로_준다() throws Exception {
+        appUserRepository.flush();   // 처리자 이름 검색은 JDBC로 auth.app_user를 읽음
+        server.respond(200, """
+                {"changes": [], "next_before": null,
+                 "counts": {"all": 3, "review": 1, "auto": 1, "dictionary": 1}}
+                """);
+
+        mockMvc.perform(get("/api/v1/admin/changes")
+                        .param("source", "review", "dictionary")
+                        .param("action", "approve")
+                        .param("actor", "jev")
+                        .param("since", "2026-12-03T00:00:00+09:00")
+                        .param("q", "검토 테스트")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.counts.all").value(3))
+                .andExpect(jsonPath("$.result.counts.dictionary").value(1));
+
+        assertThat(server.lastPath).isEqualTo("/changes");
+        // 처리자 이름 검색: 표시 이름이 맞은 계정 userId를 q_actor로 같이 보냄
+        assertThat(server.lastQuery.split("&")).contains(
+                "limit=50", "source=review", "source=dictionary", "action=approve", "actor=jev",
+                "since=2026-12-03T00%3A00%3A00%2B09%3A00",
+                "q=%EA%B2%80%ED%86%A0%20%ED%85%8C%EC%8A%A4%ED%8A%B8",
+                "q_actor=" + admin.getUserId());
+
+        // LIKE 특수문자는 글자로 봄: '%'로 모든 계정이 걸리지 않음
+        mockMvc.perform(get("/api/v1/admin/changes").param("q", "%")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+        assertThat(server.lastQuery).doesNotContain("q_actor=" + admin.getUserId());
+
+        // 공백뿐인 q는 안 보냄
+        mockMvc.perform(get("/api/v1/admin/changes").param("q", "   ")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+        assertThat(server.lastQuery).isEqualTo("limit=50");
+
+        // 모르는 출처, 시간 형식이 다른 since는 업스트림 호출 없이 400
+        server.lastPath = null;
+        mockMvc.perform(get("/api/v1/admin/changes").param("source", "master")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/v1/admin/changes").param("since", "어제")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isBadRequest());
+        assertThat(server.lastPath).isNull();
+    }
+
+    @Test
+    void 검토_목록_갈래와_확신도_조건을_넘긴다() throws Exception {
+        server.respond(200, "[" + CARD + "]", "1");
+        mockMvc.perform(get("/api/v1/admin/reviews")
+                        .param("branch", "tech", "role")
+                        .param("confidence", "low")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.totalCount").value(1));
+        assertThat(server.lastQuery.split("&"))
+                .contains("status=open", "branch=tech", "branch=role", "confidence=low");
+
+        server.lastPath = null;
+        mockMvc.perform(get("/api/v1/admin/reviews").param("confidence", "unknown")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/v1/admin/reviews").param("branch", "project")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isBadRequest());
+        assertThat(server.lastPath).isNull();
+    }
+
+    @Test
     void 처리_내역_권한_검증과_비정상_응답은_거른다() throws Exception {
         // 일반 사용자는 403
         mockMvc.perform(get("/api/v1/admin/changes").header("Authorization", "Bearer " + userToken))

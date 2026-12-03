@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  # PR에서만 돎. 배포 이미지(Dockerfile)는 -x test로 빌드하니 테스트는 여기서 막음
+  pull_request:
+    branches: [main]
+    # 코드, 빌드 설정, 테스트가 바뀐 PR만 (문서만 바뀐 PR은 안 돎)
+    paths:
+      - 'src/**'
+      - 'build.gradle'
+      - 'settings.gradle'
+      - 'gradle/**'
+      - 'gradlew'
+      - '.github/workflows/ci.yml'
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # 테스트가 로컬 DB·Redis에 붙음 (docker-compose.yml과 같은 버전)
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: jeve
+          POSTGRES_USER: jeve
+          POSTGRES_PASSWORD: jeve
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U jeve -d jeve"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7.2
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    # .env.example의 로컬 값. CI 전용 DB라 비밀값 아님
+    env:
+      SPRING_PROFILES_ACTIVE: local
+      DB_URL: jdbc:postgresql://localhost:5432/jeve
+      DB_USERNAME: jeve
+      DB_PASSWORD: jeve
+      REDIS_HOST: localhost
+      REDIS_PORT: '6379'
+      JWT_SECRET: ci-only-jwt-secret-not-used-anywhere-32bytes
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - run: ./gradlew test --no-daemon

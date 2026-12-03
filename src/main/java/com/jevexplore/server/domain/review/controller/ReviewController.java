@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 import java.util.Map;
 
 /** /api/v1/admin/** 이라 ADMIN(User2)만. 정규화 서버 검토 API를 내부로 부름 */
@@ -38,6 +39,8 @@ public class ReviewController {
             description = "result.totalCount는 status·personId 조건 기준 전체 건수(limit·offset 무관, 정규화 서버 헤더가 없으면 null). "
                     + "카드마다 personName(identity.person, 없으면 null), lastDecision이 있으면 actorName(auth.app_user, 없으면 null). "
                     + "status: open(기본), resolved, changes_requested, superseded. limit 1~200(기본 50). "
+                    + "branch(client_project·tech·role), confidence(high 0.7 이상·medium 0.5~0.7·low 그 밖)는 여러 번 주면 OR, "
+                    + "totalCount도 이 조건 기준. "
                     + "실패: 400 COMMON400, 502 REVIEW5021")
     @GetMapping
     public ApiResponse<ReviewListResponse> list(
@@ -45,8 +48,12 @@ public class ReviewController {
             @RequestParam(defaultValue = "open") @Pattern(regexp = "^(open|resolved|changes_requested|superseded)$")
             String status,
             @RequestParam(defaultValue = "50") @Min(1) @Max(200) int limit,
-            @RequestParam(defaultValue = "0") @Min(0) int offset) {
-        return ApiResponse.onSuccess(reviewService.list(personId, status, limit, offset));
+            @RequestParam(defaultValue = "0") @Min(0) int offset,
+            @RequestParam(required = false) @Size(max = 3)
+            List<@Pattern(regexp = "^(client_project|tech|role)$") String> branch,
+            @RequestParam(required = false) @Size(max = 3)
+            List<@Pattern(regexp = "^(high|medium|low)$") String> confidence) {
+        return ApiResponse.onSuccess(reviewService.list(personId, status, limit, offset, branch, confidence));
     }
 
     @Operation(summary = "검토 카드 열기",

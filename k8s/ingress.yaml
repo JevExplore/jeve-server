@@ -5,6 +5,7 @@ metadata:
   namespace: p2-3
   annotations:
     # SKALA skala-pg 클러스터 정책 필수값 (미지정 시 Ingress 생성 거부됨)
+    # 교육장 IP 목록은 jeve-client k8s/ingress.yaml에도 똑같이 있음. 바꿀 때 두 레포 같이 고침
     nginx.ingress.kubernetes.io/whitelist-source-range: "211.45.60.1/32,211.45.60.2/32,211.45.60.3/32,211.45.60.4/32,211.45.60.5/32"
     nginx.ingress.kubernetes.io/proxy-read-timeout: "120"
     nginx.ingress.kubernetes.io/proxy-send-timeout: "120"

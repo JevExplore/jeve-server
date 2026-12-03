@@ -1,6 +1,6 @@
 # 후속 작업 목록
 
-2026-12-02 기준. 클러스터 접근이 필요해서 남은 일과 머지·적재 순서. 위에서부터 차례로. 끝낸 항목은 체크하고, 다 끝나면 이 문서를 지우거나 다음 작업으로 갈아 씀.
+2026-12-03 기준. 클러스터 접근이 필요해서 남은 일과 머지·적재 순서. 위에서부터 차례로. 끝낸 항목은 체크하고, 다 끝나면 이 문서를 지우거나 다음 작업으로 갈아 씀.
 
 처음 보는 사람이 알아야 할 것
 - 레포: `jeve-server`(이 레포, Spring), `jeve-client`(React), `jeve-jev`(정규화 서버, FastAPI), `jeve-agent`(검색 에이전트 배포용, 실제 에이전트 코드는 `jeve-graphdb/agent/`), `jeve-graphdb`(Neo4j·검색 에이전트). 이슈 번호는 따로 말 안 하면 이 레포 것
@@ -13,12 +13,12 @@
 지금 상태
 - 머지·배포 끝남:
   - `jeve-server`: 내 정보, 마스터 조회, 고객사 필터, Swagger 정리, 마스터·사전 원칙 문서, 이 문서. 12/01에 #82 질문 기록(V5), #107 별칭 사전 조회(V6), #111 dev 칼럼 타입을 ERD에 맞춤(V7), #95 access token 버전 확인 켜기, #115 기간 개월 수 채우기(V8), #116 검토 카드 보낸 사람 이름(#108), #118 검색 되묻기 제거(#117), #120 Swagger 보강(#119), #92 질문 기록 전용 풀 분리(6+2=8), #109 검토 목록 전체 건수(`totalCount`), #123 그래프 명세·`programCode` ERD 통일, #125 관리자 홈 요약·처리 내역 중계 API, #127 별칭 사전 편집 API(추가·끄기)
-  - `jeve-jev`: #46(#47·#48 RDS 전환·`main` 배포 통일), #49(#50 `X-Total-Count`), #51(#52 갈래별 대시보드·`alias_deactivate`·전체 revision 이력·`dict:catalog` 선잠금 교착 방지)
+  - `jeve-jev`: #46(#47·#48 RDS 전환·`main` 배포 통일), #49(#50 `X-Total-Count`), #51(#52 갈래별 대시보드·`alias_deactivate`·전체 revision 이력·`dict:catalog` 선잠금 교착 방지), 12/02에 #56 초기 200명 적재 후 `JEVE_SYNC_FINAL_RDS` 켬, #59 `final.person_tech` 재계산·`ops.outbox` 발행, #61 `ops.refresh_job`(`RULE_CHANGE`) 재판정 워커, #63 S3 `n_raw` 자동 감지·수동 스캔 API, #65 S3 스캔 켬·`JEVE_AS_OF=20261201` 기준일 고정 (전부 PR 번호)
   - `jeve-client`: #91(#105 관리자 홈·처리 내역 실서버 연동), #106(#107 내 정보·별칭 사전 조회/편집·질문 기록 실서버 연동), #116(#117 미사용 대시보드·변경 이력 목업 제거)
 - dev RDS: Flyway V8까지 성공. 구조(칸·타입·NULL·기본값·PK·UNIQUE·FK)가 `docs/erd.md`(빈 DB V1~V8)와 같음. 기간 개월 수 빈 줄 0. 기존 별칭 781건 `dictionary.rule_version.alias_text` 백필 완료(12/02, `781/781` 매칭, `NULL` 0건)
-- dev 파드: server 2, client 2, 검색 기록 Redis(`jeve-search-history-redis`), 로그인 Redis, Neo4j(`jev-neo4j`, 테스트용 `jev-neo4j-test`). server 두 개 다 `ACCESS_VERSION_CHECK_ENABLED=true`, `SEARCH_HISTORY_REDIS_HOST=jeve-search-history-redis`, `SEARCH_AGENT_BASE_URL=http://jeve-search-agent:8000`(#135). `jeve-jev`는 `main`(#52 포함) 배포(`JEVE_SYNC_FINAL_RDS="false"`, `jev_api` 비어 있음 → 초기 200명 재접수 대기). 검색 에이전트 파드는 아직 없음(`jeve-graphdb#55` 진행 중, graphdb에서 `jeve-search-agent` 이름으로 배포. `jeve-agent` 레포 deploy와 이름이 겹치지 않게)
+- dev 파드: server 2, client 2, 검색 기록 Redis(`jeve-search-history-redis`), 로그인 Redis, Neo4j(`jev-neo4j`, 테스트용 `jev-neo4j-test`). server 두 개 다 `ACCESS_VERSION_CHECK_ENABLED=true`, `SEARCH_HISTORY_REDIS_HOST=jeve-search-history-redis`, `SEARCH_AGENT_BASE_URL=http://jeve-search-agent:8000`(#135). `jeve-jev`는 `main`(#65 포함) 배포(`JEVE_SYNC_FINAL_RDS="true"`, S3 주기 스캔·재판정 워커 동작). 검색 에이전트 파드는 아직 없음(`jeve-graphdb#55` 진행 중, graphdb에서 `jeve-search-agent` 이름으로 배포. `jeve-agent` 레포 deploy와 이름이 겹치지 않게)
 - 적재 테스트 사본 `talent_v2`: 12/01 V8 기준으로 정식 스키마에서 복사 (`scripts/talent_v2/refresh.sql`, 테이블 16개 + 뷰 2개). 예전 구조는 `talent_v2_bak_20261201`
-- 남은 것: `jeve-jev` 초기 200명 재접수 → 건수 대조 → `JEVE_SYNC_FINAL_RDS="true"` 전환, `jeve-jev` 재판정 작업(`ops.refresh_job`, `RULE_CHANGE`) 소비 구현, 검색 에이전트 배포(`jeve-graphdb#55`, `#72`는 12/01 머지 완료) 및 그래프·재열기 API 구현(`jeve-graphdb#77`, 백엔드 연동 조건 코멘트 공유 완료) → `jeve-client#91` 마지막 검색·그래프 연동, Neo4j 적재(`jeve-graphdb#31`), 3절 마스터·사전 원본 `n_data` 대조 및 6절 확인 항목
+- 남은 것: 서버 기간 계산 기준일을 `jeve-jev` `JEVE_AS_OF`와 맞추기(#139), 검색 에이전트 배포(`jeve-graphdb#55`, `#72`는 12/01 머지 완료) 및 그래프·재열기 API 구현(`jeve-graphdb#77`, 백엔드 연동 조건 코멘트 공유 완료) → `jeve-client#91` 마지막 검색·그래프 연동, Neo4j 적재(`jeve-graphdb#31`), 3절 마스터·사전 원본 `n_data` 대조 및 6절 확인 항목
 
 ## 0. 준비
 
@@ -210,7 +210,6 @@ kubectl --context p2-3 -n p2-3 run "$candidate" --image=postgres:18 --restart=Ne
       exec env -i HOME="$HOME" PATH="$PATH" JAVA_HOME="$JAVA_HOME" REDIS_PASSWORD= \
         DB_USERNAME="$DB_USERNAME" DB_PASSWORD="$DB_PASSWORD" SPRING_FLYWAY_USER="$DB_USERNAME" SPRING_FLYWAY_PASSWORD="$DB_PASSWORD" \
         REDIS_HOST="${REDIS_HOST:-localhost}" REDIS_PORT="${REDIS_PORT:-6379}" \
-        NEO4J_URI="${NEO4J_URI:-bolt://localhost:7687}" NEO4J_USERNAME="${NEO4J_USERNAME:-neo4j}" NEO4J_PASSWORD="${NEO4J_PASSWORD:-}" \
         ./gradlew --no-daemon bootRun --args="--spring.profiles.active=dev \
         --spring.datasource.url=$1 --spring.flyway.url=$1 --server.address=127.0.0.1"' sh "$check_url"
     ```
@@ -342,7 +341,7 @@ main 머지가 곧 배포. #86, #89, #91, #94는 11/29에 머지·배포 끝남
 - [ ] count를 로컬 결과와 비교
 - [ ] `GET /api/v1/admin/masters`에서 종류별 개수, `aliasCount`가 나오는지
 - [ ] 별칭 개수 쿼리 `EXPLAIN ANALYZE`. 느리면 `rule_version` 인덱스는 따로 이슈 (#84에서 미룬 것)
-- [x] `jeve-jev`가 RDS(`master.*`, `dictionary.rule_version`)를 직접 읽도록 전환·배포 완료 (`jeve-jev#46` / PR `#47`·`#48`, 12/01). 단, 초기 200명 재접수(`jev_api.row_results` 적재) → 건수 대조 → `JEVE_SYNC_FINAL_RDS="true"` 전환과 `ops.refresh_job` 재판정 처리는 6절에서 이어서 진행
+- [x] `jeve-jev`가 RDS(`master.*`, `dictionary.rule_version`)를 직접 읽도록 전환·배포 완료 (`jeve-jev#46` / PR `#47`·`#48`, 12/01). 초기 200명 재접수 → `JEVE_SYNC_FINAL_RDS="true"` 전환(`jeve-jev` PR #56), `ops.refresh_job` 재판정 워커(PR #61)까지 12/02 완료
 
 ## 4. 별칭 사전 API
 
@@ -377,7 +376,7 @@ main 머지가 곧 배포. #86, #89, #91, #94는 11/29에 머지·배포 끝남
 - [ ] 배포 OIDC 역할 신뢰 정책의 `sub`가 `main` 브랜치로 한정돼 있는지
 - [x] #92 질문 기록 DB 커넥션 대기 시간 (공용 6 + 질문 기록 전용 2 = Pod당 8, 대기 1.5초로 분리)
 - [x] 검색 에이전트 연동 조건 및 결과 다시 열기 명세 전달 (`jeve-graphdb#77` 코멘트로 `http://jeve-agent:8000`, `X-Internal-Token`, 5개 경로·오류 키 매핑, `attrs`·`total` 호환, `neighbors` `offset` 확인 사항 공유 완료, 12/02)
-- [ ] `jeve-jev` 초기 200명 재접수(`jev_api.row_results` 적재) → 기존 `final` 건수 대조 → `JEVE_SYNC_FINAL_RDS="true"` 전환
-- [ ] `jeve-jev` `ops.refresh_job`(`RULE_CHANGE`) 소비 재판정 구현
+- [x] `jeve-jev` 초기 200명 재접수(`jev_api.row_results` 적재) → 기존 `final` 건수 대조 → `JEVE_SYNC_FINAL_RDS="true"` 전환 (`jeve-jev` PR #56, 12/02)
+- [x] `jeve-jev` `ops.refresh_job`(`RULE_CHANGE`) 소비 재판정 구현 (`jeve-jev` PR #61, 12/02)
 - [ ] 검색 에이전트 배포(`jeve-graphdb#55`) 및 그래프·재열기 API 구현(`jeve-graphdb#77`) 완료 후 `jeve-client#91` 마지막 검색·그래프 실서버 연동 (`neighbors` `offset` 확정 시 `SearchGraphController`·`docs/search-agent-api.md` 동기화)
 - [ ] Neo4j 정규화 결과 적재 (`jeve-graphdb#31`, `talent_v2` 테스트 사본 준비 완료)
