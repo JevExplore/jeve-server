@@ -88,6 +88,10 @@ spec:
           securityContext:
             runAsNonRoot: true
             allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
           resources:
             requests: { cpu: 300m, memory: 768Mi }
             limits:   { cpu: "1",  memory: 1Gi }
