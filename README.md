@@ -6,7 +6,7 @@
 > DB 테이블 구조와 변경 이력은 [`docs/erd.md`](docs/erd.md). 그림은 [`docs/erd.dbml`](docs/erd.dbml)을 dbdiagram.io에 붙여 넣음
 
 ## Stack
-Java 21, Spring Boot 4.1, PostgreSQL 18, Neo4j 5, Redis 7, Flyway
+Java 21, Spring Boot 4.1, PostgreSQL 18, Redis 7, Flyway
 
 ## 로컬 실행
 ```bash
