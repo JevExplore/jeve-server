@@ -85,6 +85,9 @@ spec:
             - configMapRef: { name: s3-config }
             - secretRef: { name: rds-credentials }
             - secretRef: { name: app-secrets }
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
           resources:
             requests: { cpu: 300m, memory: 768Mi }
             limits:   { cpu: "1",  memory: 1Gi }
