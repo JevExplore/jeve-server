@@ -1,5 +1,6 @@
 package com.jevexplore.server.domain.review.client;
 
+import com.jevexplore.server.domain.review.dto.ChangeFilter;
 import com.jevexplore.server.global.exception.ApiException;
 import com.jevexplore.server.global.exception.ErrorStatus;
 import lombok.extern.slf4j.Slf4j;
@@ -16,6 +17,7 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
 import java.net.http.HttpClient;
+import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -65,8 +67,12 @@ public class NormalizationApiClient {
         this.restClient = builder.build();
     }
 
-    /** GET /reviews. personId가 비면 안 보냄. X-Total-Count 헤더가 있으면 전체 건수로 함께 반환(#109) */
-    public ReviewPage listReviews(String personId, String status, int limit, int offset) {
+    /**
+     * GET /reviews. personId가 비면 안 보냄. X-Total-Count 헤더가 있으면 전체 건수로 함께 반환(#109).
+     * branches(갈래)·confidences(확신도 구간)는 값마다 같은 이름으로 반복해서 보냄(#139)
+     */
+    public ReviewPage listReviews(String personId, String status, int limit, int offset,
+                                  List<String> branches, List<String> confidences) {
         ResponseEntity<List<Map<String, Object>>> entity = call(() -> restClient.get()
                 .uri(uri -> {
                     Map<String, Object> variables = new HashMap<>();
@@ -81,6 +87,8 @@ public class NormalizationApiClient {
                         uri.queryParam("person_id", "{personId}");
                         variables.put("personId", personId);
                     }
+                    addRepeated(uri, variables, "branch", branches);
+                    addRepeated(uri, variables, "confidence", confidences);
                     return uri.build(variables);
                 })
                 .retrieve()
@@ -144,8 +152,11 @@ public class NormalizationApiClient {
                 .body(MAP));
     }
 
-    /** GET /changes (jeve-jev #38). before가 비거나 공백뿐이면 안 보냄 */
-    public Map<String, Object> listChanges(int limit, String before) {
+    /**
+     * GET /changes (jeve-jev #38). before가 비거나 공백뿐이면 안 보냄.
+     * 조건(#139)은 있는 것만 보냄. 목록 값은 같은 이름으로 반복, since는 ISO-8601(시간대 포함)
+     */
+    public Map<String, Object> listChanges(int limit, String before, ChangeFilter filter) {
         return requireChanges(call(() -> restClient.get()
                 .uri(uri -> {
                     Map<String, Object> variables = new HashMap<>();
@@ -155,10 +166,36 @@ public class NormalizationApiClient {
                         uri.queryParam("before", "{before}");
                         variables.put("before", before);
                     }
+                    addRepeated(uri, variables, "source", filter.sources());
+                    addRepeated(uri, variables, "action", filter.actions());
+                    addRepeated(uri, variables, "actor", filter.actors());
+                    if (filter.since() != null) {
+                        uri.queryParam("since", "{since}");
+                        // toString()은 0초를 빼서(T00:00+09:00) 초까지 찍는 ISO 형식으로
+                        variables.put("since", filter.since().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME));
+                    }
+                    if (filter.q() != null) {
+                        uri.queryParam("q", "{q}");
+                        variables.put("q", filter.q());
+                        addRepeated(uri, variables, "q_actor", filter.qActors());
+                    }
                     return uri.build(variables);
                 })
                 .retrieve()
                 .body(MAP)));
+    }
+
+    /** 값을 URI 변수로 바인딩해서 같은 이름으로 반복 (값의 {, &를 템플릿·구분자로 읽지 않게) */
+    private static void addRepeated(org.springframework.web.util.UriBuilder uri, Map<String, Object> variables,
+                                    String name, List<String> values) {
+        if (values == null) {
+            return;
+        }
+        for (int i = 0; i < values.size(); i++) {
+            String key = name + i;
+            uri.queryParam(name, "{" + key + "}");
+            variables.put(key, values.get(i));
+        }
     }
 
     private static Map<String, Object> requireChanges(Map<String, Object> response) {

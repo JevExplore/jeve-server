@@ -1,6 +1,7 @@
 package com.jevexplore.server.domain.review.service;
 
 import com.jevexplore.server.domain.review.client.NormalizationApiClient;
+import com.jevexplore.server.domain.review.dto.ChangeFilter;
 import com.jevexplore.server.domain.review.dto.ReviewDecisionRequest;
 import com.jevexplore.server.domain.review.dto.ReviewListResponse;
 import com.jevexplore.server.domain.review.dto.ReviewOpenRequest;
@@ -34,8 +35,13 @@ public class ReviewService {
     private final PersonNameRepository personNameRepository;
     private final ActorNameRepository actorNameRepository;
 
-    public ReviewListResponse list(String personId, String status, int limit, int offset) {
-        NormalizationApiClient.ReviewPage page = normalizationApiClient.listReviews(personId, status, limit, offset);
+    /** q로 찾는 처리자 수 상한. 정규화 서버 q_actor 상한(50)과 같음 */
+    private static final int QUERY_ACTOR_LIMIT = 50;
+
+    public ReviewListResponse list(String personId, String status, int limit, int offset,
+                                   List<String> branches, List<String> confidences) {
+        NormalizationApiClient.ReviewPage page =
+                normalizationApiClient.listReviews(personId, status, limit, offset, branches, confidences);
         return new ReviewListResponse(withNames(CamelCaseKeys.convertList(page.reviews())), page.totalCount());
     }
 
@@ -80,10 +86,16 @@ public class ReviewService {
         return CamelCaseKeys.convertMap(normalizationApiClient.dashboardSummary(top));
     }
 
-    /** 관리자 처리 내역 중계 (#125). changes 항목마다 personName·actorName을 한 번에 조회해 붙임 */
+    /**
+     * 관리자 처리 내역 중계 (#125). changes 항목마다 personName·actorName을 한 번에 조회해 붙임.
+     * 검색어가 있으면 처리자 이름도 찾을 수 있게 이름이 맞은 계정 userId를 같이 넘김 (#139)
+     */
     @SuppressWarnings("unchecked")
-    public Map<String, Object> listChanges(int limit, String before) {
-        Map<String, Object> body = CamelCaseKeys.convertMap(normalizationApiClient.listChanges(limit, before));
+    public Map<String, Object> listChanges(int limit, String before, ChangeFilter filter) {
+        if (filter.q() != null) {
+            filter = filter.withQueryActors(findActorIdsOrEmpty(filter.q()));
+        }
+        Map<String, Object> body = CamelCaseKeys.convertMap(normalizationApiClient.listChanges(limit, before, filter));
         List<Map<String, Object>> changes = (List<Map<String, Object>>) body.get("changes");
         Set<String> personIds = changes.stream()
                 .map(entry -> entry.get("personId"))
@@ -130,6 +142,16 @@ public class ReviewService {
         UUID actorId = extractActorId(review);
         Map<UUID, String> actorNames = actorId != null ? findActorNamesOrEmpty(List.of(actorId)) : Map.of();
         return withName(review, personNames, actorNames);
+    }
+
+    /** 처리자 이름 검색은 보조라 조회가 실패하면 표기·코드 검색만 함 */
+    private List<String> findActorIdsOrEmpty(String query) {
+        try {
+            return actorNameRepository.findIdsByName(query, QUERY_ACTOR_LIMIT);
+        } catch (DataAccessException e) {
+            log.warn("처리 내역 처리자 이름 검색 실패: {}", e.getClass().getSimpleName());
+            return List.of();
+        }
     }
 
     /** 이름은 보조 정보라 조회가 실패해도 카드는 그대로 주고 personName만 null. 메시지에 SQL이 들어가서 종류만 남김 */

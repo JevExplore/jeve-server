@@ -8,6 +8,7 @@ import org.springframework.stereotype.Repository;
 import javax.sql.DataSource;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -49,5 +50,19 @@ public class ActorNameRepository {
                     names.put(rs.getObject("user_id", UUID.class), rs.getString("display_name"));
                 });
         return names;
+    }
+
+    /**
+     * 처리 내역 검색어로 처리자 찾기 (#139). 표시 이름·로그인 아이디에 검색어가 들어간 계정 userId, 최대 limit개.
+     * LIKE 특수문자(%, _, \)는 글자로 봄
+     */
+    public List<String> findIdsByName(String query, int limit) {
+        String escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+        return jdbcTemplate.queryForList(
+                "SELECT user_id::text FROM auth.app_user "
+                        + "WHERE display_name ILIKE :pattern ESCAPE '\\' OR login_id ILIKE :pattern ESCAPE '\\' "
+                        + "ORDER BY user_id LIMIT :limit",
+                Map.of("pattern", "%" + escaped + "%", "limit", limit),
+                String.class);
     }
 }
