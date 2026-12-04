@@ -38,24 +38,21 @@ public class MasterEditRepository {
      * 숫자 자릿수는 9자리까지만 봄 (varchar(10)에 머리글자 1자)
      */
     public long nextNumber(MasterType type, String prefix) {
-        Table table = Table.of(type);
         Long max = jdbc.queryForObject(
                 "SELECT MAX(CAST(substring(%1$s FROM 2) AS bigint)) FROM master.%2$s WHERE %1$s ~ :pattern"
-                        .formatted(table.idColumn(), table.name()),
+                        .formatted(idColumn(type), type.value()),
                 Map.of("pattern", "^" + prefix + "[0-9]{1,9}$"), Long.class);
         return (max == null ? 0 : max) + 1;
     }
 
-    /** 이름 칸 (고객사: 정식·표시 이름·약어, 역할: 이름·전체 이름·한글 이름, 나머지: 이름). name은 목록에 보이는 이름 */
-    public List<NamedMaster> findNames(MasterType type) {
-        String sql = switch (type) {
-            case CLIENT -> "SELECT client_id AS code, display_name AS name, ARRAY[name, display_name, abbr] AS fields FROM master.client";
-            case PROJECT -> "SELECT project_id AS code, name, ARRAY[name] AS fields FROM master.project";
-            case TECH -> "SELECT tech_id AS code, name, ARRAY[name] AS fields FROM master.tech";
-            case ROLE -> "SELECT role_id AS code, name, ARRAY[name, full_name, ko_name] AS fields FROM master.role";
-            default -> throw new IllegalArgumentException("추가할 수 없는 종류: " + type);
-        };
-        return jdbc.query(sql + " ORDER BY code", Map.of(), (rs, i) -> {
+    /**
+     * 코드 순으로 코드, 목록에 보이는 이름(displayColumn), 이름 칸들(nameColumns, NULL 뺌).
+     * 칸 이름은 MasterSpec 상수에서만 와서 SQL에 그대로 넣음
+     */
+    public List<NamedMaster> findNames(MasterType type, String displayColumn, List<String> nameColumns) {
+        String sql = "SELECT %s AS code, %s AS name, ARRAY[%s]::text[] AS fields FROM master.%s ORDER BY code"
+                .formatted(idColumn(type), displayColumn, String.join(", ", nameColumns), type.value());
+        return jdbc.query(sql, Map.of(), (rs, i) -> {
             java.sql.Array array = rs.getArray("fields");
             try {
                 List<String> fields = Arrays.stream((String[]) array.getArray()).filter(Objects::nonNull).toList();
@@ -67,9 +64,8 @@ public class MasterEditRepository {
     }
 
     public boolean exists(MasterType type, String code) {
-        Table table = Table.of(type);
         Boolean exists = jdbc.queryForObject(
-                "SELECT EXISTS (SELECT 1 FROM master.%s WHERE %s = :code)".formatted(table.name(), table.idColumn()),
+                "SELECT EXISTS (SELECT 1 FROM master.%s WHERE %s = :code)".formatted(type.value(), idColumn(type)),
                 Map.of("code", code), Boolean.class);
         return Boolean.TRUE.equals(exists);
     }
@@ -83,7 +79,7 @@ public class MasterEditRepository {
         String values = String.join(", ", columns.keySet().stream().map(column -> ":" + column).toList());
         return jdbc.queryForObject(
                 "INSERT INTO master.%s AS inserted (%s) VALUES (%s) RETURNING to_jsonb(inserted)::text"
-                        .formatted(Table.of(type).name(), names, values),
+                        .formatted(type.value(), names, values),
                 new MapSqlParameterSource(columns), String.class);
     }
 
@@ -108,17 +104,8 @@ public class MasterEditRepository {
     public record NamedMaster(String code, String name, List<String> fields) {
     }
 
-    /** 종류 → 테이블. SQL에 이름을 그대로 넣으니 여기 정한 값만 씀 */
-    private record Table(String name, String idColumn) {
-        static Table of(MasterType type) {
-            return switch (type) {
-                case CLIENT -> new Table("client", "client_id");
-                case PROJECT -> new Table("project", "project_id");
-                case TECH -> new Table("tech", "tech_id");
-                case ROLE -> new Table("role", "role_id");
-                case DOMAIN -> new Table("domain", "domain_id");
-                case PROGRAM -> new Table("program", "program_id");
-            };
-        }
+    /** 테이블은 master.{type}, 코드 칸은 {type}_id (여섯 종류 모두 같은 규칙) */
+    private static String idColumn(MasterType type) {
+        return type.value() + "_id";
     }
 }
