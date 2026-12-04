@@ -24,7 +24,10 @@ public class MasterEditRepository {
         this.jdbc = jdbc;
     }
 
-    /** 트랜잭션이 끝날 때까지 같은 종류 추가를 막음. 사전 잠금(dict:*)보다 먼저 잡고 사전 쪽은 이 잠금을 안 잡아서 교착 없음 */
+    /**
+     * 트랜잭션이 끝날 때까지 같은 종류 추가를 막음. 잠금 순서는 master:{type} → dict:catalog(공유, 별칭 조회 때).
+     * 사전 쓰기는 master 잠금을 안 잡아서 교착 없음
+     */
     public void lockType(MasterType type) {
         jdbc.queryForObject("SELECT pg_advisory_xact_lock(hashtext(:lockKey))",
                 Map.of("lockKey", "master:" + type.value()), Object.class);

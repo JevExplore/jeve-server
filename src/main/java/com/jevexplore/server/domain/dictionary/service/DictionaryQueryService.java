@@ -39,7 +39,7 @@ public class DictionaryQueryService {
 
     /**
      * 표기들을 사전 조회 키로 바꿔서 활성 별칭이 가리키는 코드(코드 순 첫 번째)를 찾음 (새 마스터 중복 확인, #150).
-     * 부르는 쪽 트랜잭션에 그대로 참여함 (마스터 추가 잠금 안에서 읽게)
+     * 부르는 쪽 트랜잭션에 그대로 참여하고, 사전 쓰기 잠금(dict:catalog)을 공유로 잡아 그 트랜잭션이 끝날 때까지 사전 쓰기를 기다리게 함
      */
     public Optional<String> findActiveAliasCode(String entityType, Collection<String> texts) {
         List<String> keys = texts.stream().map(AliasKeyNormalizer::normalize).filter(key -> !key.isEmpty()).distinct().toList();

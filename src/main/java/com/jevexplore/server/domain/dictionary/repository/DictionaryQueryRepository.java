@@ -114,6 +114,10 @@ public class DictionaryQueryRepository {
         if (aliasKeys.isEmpty()) {
             return Optional.empty();
         }
+        // 사전 쓰기(DictionaryEditRepository, jeve-jev register_alias)가 잡는 dict:catalog를 공유로 잡아서
+        // 여기서 읽은 뒤 커밋할 때까지 별칭이 안 바뀌게 함. 마스터 추가끼리는 막지 않음.
+        // 별칭 추가가 마스터 이름을 보는 쪽은 #152
+        jdbc.queryForObject("SELECT pg_advisory_xact_lock_shared(hashtext('dict:catalog'))", Map.of(), Object.class);
         return jdbc.queryForList("""
                         SELECT code FROM (
                             SELECT CASE v.entity_type WHEN 'client' THEN v.client_id WHEN 'project' THEN v.project_id
