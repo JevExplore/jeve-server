@@ -8,8 +8,16 @@ public class ApiException extends RuntimeException {
 
     private final ErrorStatus errorStatus;
 
+    /** 실패 응답 result에 같이 줄 값 (겹친 마스터 등). 대부분 null */
+    private final transient Object result;
+
     public ApiException(ErrorStatus errorStatus) {
+        this(errorStatus, null);
+    }
+
+    public ApiException(ErrorStatus errorStatus, Object result) {
         super(errorStatus.getMessage());
         this.errorStatus = errorStatus;
+        this.result = result;
     }
 }
