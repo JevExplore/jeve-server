@@ -92,9 +92,10 @@ spec:
               drop: ["ALL"]
             seccompProfile:
               type: RuntimeDefault
+          # 팀 team-quota의 limits.cpu가 8코어라 limits를 1코어로 두면 롤링 배포(maxSurge 1) 때 추가분이 커서 배포가 막힌다(#148)
           resources:
             requests: { cpu: 300m, memory: 768Mi }
-            limits:   { cpu: "1",  memory: 1Gi }
+            limits:   { cpu: 500m, memory: 1Gi }
           startupProbe:
             httpGet: { path: /actuator/health, port: 8080 }
             periodSeconds: 10
