@@ -1,6 +1,5 @@
 package com.jevexplore.server.domain.dictionary.repository;
 
-import com.jevexplore.server.domain.dictionary.dto.DictionaryAliasOwner;
 import com.jevexplore.server.domain.dictionary.dto.DictionaryEntryResponse;
 import com.jevexplore.server.domain.dictionary.dto.DictionaryType;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -14,6 +13,7 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * dictionary.rule_version을 (종류, 마스터 코드)별 활성 별칭으로 묶어 읽음. 읽기만.
@@ -107,17 +107,16 @@ public class DictionaryQueryRepository {
     }
 
     /**
-     * 조회 키(alias_key)가 이 중 하나인 활성 별칭과 그 대상 코드 (#150). 규칙마다 최신 revision이 active인 것만, 코드 순.
+     * 조회 키(alias_key)가 이 중 하나인 활성 별칭이 가리키는 코드 중 가장 앞의 것 (#150). 규칙마다 최신 revision이 active인 것만.
      * entityType은 rule_version.entity_type 값 그대로 (화면 사전에 없는 project도 받음)
      */
-    public List<DictionaryAliasOwner> findActiveAliasOwners(String entityType, Collection<String> aliasKeys) {
+    public Optional<String> findActiveAliasCode(String entityType, Collection<String> aliasKeys) {
         if (aliasKeys.isEmpty()) {
-            return List.of();
+            return Optional.empty();
         }
-        return jdbc.query("""
-                        SELECT alias_key, code FROM (
-                            SELECT v.alias_key,
-                                   CASE v.entity_type WHEN 'client' THEN v.client_id WHEN 'project' THEN v.project_id
+        return jdbc.queryForList("""
+                        SELECT code FROM (
+                            SELECT CASE v.entity_type WHEN 'client' THEN v.client_id WHEN 'project' THEN v.project_id
                                                       WHEN 'tech' THEN v.tech_id WHEN 'role' THEN v.role_id END AS code
                               FROM dictionary.rule_version v
                              WHERE v.entity_type = :type
@@ -127,10 +126,11 @@ public class DictionaryQueryRepository {
                                                 WHERE newer.rule_id = v.rule_id AND newer.revision > v.revision)
                         ) owners
                          WHERE code IS NOT NULL
-                         ORDER BY code, alias_key
+                         ORDER BY code
+                         LIMIT 1
                         """,
                 new MapSqlParameterSource().addValue("type", entityType).addValue("keys", aliasKeys),
-                (rs, i) -> new DictionaryAliasOwner(rs.getString("alias_key"), rs.getString("code")));
+                String.class).stream().findFirst();
     }
 
     /** 사전 버전. catalog 행이 아직 없으면 null */

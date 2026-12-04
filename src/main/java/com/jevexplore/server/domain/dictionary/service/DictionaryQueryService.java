@@ -1,6 +1,5 @@
 package com.jevexplore.server.domain.dictionary.service;
 
-import com.jevexplore.server.domain.dictionary.dto.DictionaryAliasOwner;
 import com.jevexplore.server.domain.dictionary.dto.DictionaryEntryResponse;
 import com.jevexplore.server.domain.dictionary.dto.DictionaryListResponse;
 import com.jevexplore.server.domain.dictionary.dto.DictionaryType;
@@ -13,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
@@ -38,11 +38,11 @@ public class DictionaryQueryService {
     }
 
     /**
-     * 표기들을 사전 조회 키로 바꿔서 활성 별칭이 가리키는 코드를 찾음 (새 마스터 중복 확인, #150).
+     * 표기들을 사전 조회 키로 바꿔서 활성 별칭이 가리키는 코드(코드 순 첫 번째)를 찾음 (새 마스터 중복 확인, #150).
      * 부르는 쪽 트랜잭션에 그대로 참여함 (마스터 추가 잠금 안에서 읽게)
      */
-    public List<DictionaryAliasOwner> findActiveAliasOwners(String entityType, Collection<String> texts) {
+    public Optional<String> findActiveAliasCode(String entityType, Collection<String> texts) {
         List<String> keys = texts.stream().map(AliasKeyNormalizer::normalize).filter(key -> !key.isEmpty()).distinct().toList();
-        return repository.findActiveAliasOwners(entityType, keys);
+        return repository.findActiveAliasCode(entityType, keys);
     }
 }

@@ -1,6 +1,5 @@
 package com.jevexplore.server.domain.master.service;
 
-import com.jevexplore.server.domain.dictionary.dto.DictionaryAliasOwner;
 import com.jevexplore.server.domain.dictionary.service.AliasKeyNormalizer;
 import com.jevexplore.server.domain.dictionary.service.DictionaryQueryService;
 import com.jevexplore.server.domain.master.dto.MasterConflictResponse;
@@ -161,9 +160,8 @@ public class MasterEditService {
                 throw conflict(type, master.code(), master.name(), "name");
             }
         }
-        List<DictionaryAliasOwner> owners = dictionaryQueryService.findActiveAliasOwners(type.value(), names);
-        if (!owners.isEmpty()) {
-            String code = owners.getFirst().code();
+        String code = dictionaryQueryService.findActiveAliasCode(type.value(), names).orElse(null);
+        if (code != null) {
             String name = existing.stream().filter(master -> master.code().equals(code))
                     .map(NamedMaster::name).findFirst().orElse(null);
             throw conflict(type, code, name, "alias");
