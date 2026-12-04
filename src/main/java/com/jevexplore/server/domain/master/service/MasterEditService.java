@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -43,6 +44,8 @@ public class MasterEditService {
             MasterType.TECH, "S",
             MasterType.ROLE, "R"
     );
+
+    private static final Pattern DATE = Pattern.compile("[0-9]{4}-[0-9]{2}-[0-9]{2}");
 
     private final MasterEditRepository repository;
     private final MasterQueryRepository queryRepository;
@@ -197,13 +200,17 @@ public class MasterEditService {
         return text.isEmpty() ? null : text;
     }
 
-    /** YYYY-MM-DD. 없거나 형식이 틀리면 400 */
+    /**
+     * YYYY-MM-DD. 없거나 형식이 틀리면 400.
+     * LocalDate.parse는 +6000000-01-01 같은 확장 연도도 받아서 PostgreSQL date 범위를 넘으면 500이 되니 네 자리 연도(0001~)만
+     */
     private static LocalDate date(String value) {
-        if (value == null) {
+        String text = value == null ? "" : value.strip();
+        if (!DATE.matcher(text).matches() || text.startsWith("0000-")) {
             throw new ApiException(ErrorStatus.BAD_REQUEST);
         }
         try {
-            return LocalDate.parse(value.strip());
+            return LocalDate.parse(text);
         } catch (DateTimeParseException e) {
             throw new ApiException(ErrorStatus.BAD_REQUEST);
         }

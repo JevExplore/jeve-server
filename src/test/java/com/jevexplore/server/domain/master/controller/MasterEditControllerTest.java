@@ -231,6 +231,13 @@ class MasterEditControllerTest {
         create("{\"type\": \"project\", \"name\": \"ZM 날짜\", \"clientId\": \"CZM1\", \"domainId\": \"DZM1\", "
                 + "\"contractStart\": \"2026-13-01\", \"contractEnd\": \"2026-12-31\"}")
                 .andExpect(status().isBadRequest());
+        // 확장 연도(LocalDate는 받지만 PostgreSQL date 범위 밖), 0년
+        for (String date : java.util.List.of("+6000000-01-01", "0000-01-01")) {
+            create("{\"type\": \"project\", \"name\": \"ZM 날짜 범위\", \"clientId\": \"CZM1\", \"domainId\": \"DZM1\", "
+                    + "\"contractStart\": \"" + date + "\", \"contractEnd\": \"" + date + "\"}")
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("COMMON400"));
+        }
 
         // 없는 고객사·도메인·사업 묶음
         create("""
