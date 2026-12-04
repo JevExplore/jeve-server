@@ -151,7 +151,8 @@ class MasterEditControllerTest {
         assertThat(jdbc.queryForObject("SELECT abbr FROM master.client WHERE name = 'ZM 약어 주식회사'", String.class))
                 .isEqualTo("Z".repeat(30));
 
-        create("{\"type\": \"tech\", \"name\": \"ZM Cloud\", \"category\": \"ZM 분류\"}")
+        // 그 종류에 없는 칸은 형식이 틀려도 무시 (tech에 날짜)
+        create("{\"type\": \"tech\", \"name\": \"ZM Cloud\", \"category\": \"ZM 분류\", \"contractStart\": \"미정\"}")
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.result.code").value(lastCode("tech", "S")))
                 .andExpect(jsonPath("$.result.category").value("ZM 분류"));

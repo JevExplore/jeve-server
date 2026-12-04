@@ -18,6 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -83,9 +84,9 @@ public class MasterEditService {
                 String clientId = required(request.clientId(), 10);
                 String domainId = required(request.domainId(), 10);
                 String programId = optional(request.programId(), 10);
-                LocalDate start = request.contractStart();
-                LocalDate end = request.contractEnd();
-                if (start == null || end == null || end.isBefore(start)) {
+                LocalDate start = date(request.contractStart());
+                LocalDate end = date(request.contractEnd());
+                if (end.isBefore(start)) {
                     throw new ApiException(ErrorStatus.BAD_REQUEST);
                 }
                 columns.put("name", name);
@@ -194,6 +195,18 @@ public class MasterEditService {
             throw new ApiException(ErrorStatus.BAD_REQUEST);
         }
         return text.isEmpty() ? null : text;
+    }
+
+    /** YYYY-MM-DD. 없거나 형식이 틀리면 400 */
+    private static LocalDate date(String value) {
+        if (value == null) {
+            throw new ApiException(ErrorStatus.BAD_REQUEST);
+        }
+        try {
+            return LocalDate.parse(value.strip());
+        } catch (DateTimeParseException e) {
+            throw new ApiException(ErrorStatus.BAD_REQUEST);
+        }
     }
 
     private static String idColumn(MasterType type) {
