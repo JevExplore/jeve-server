@@ -22,6 +22,7 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -64,7 +65,8 @@ public class MasterEditService {
         checkDuplicate(type, master.names());
 
         String prefix = PREFIX.get(type);
-        String code = prefix + "%04d".formatted(repository.nextNumber(type, prefix));
+        // 9999를 넘으면 자릿수가 늘어남(P10000). 숫자는 로캘과 상관없이 ASCII로
+        String code = prefix + String.format(Locale.ROOT, "%04d", repository.nextNumber(type, prefix));
         Map<String, Object> columns = new LinkedHashMap<>();
         columns.put(idColumn(type), code);
         columns.putAll(master.columns());
