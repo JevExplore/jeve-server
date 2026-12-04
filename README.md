@@ -111,7 +111,7 @@ curl -X POST localhost:8080/api/v1/admin/users \
 - aliasCount: 고객사·기술·역할만, 현재 활성 별칭 수 (`dictionary.rule_version` 최신 revision 기준)
 - `POST /api/v1/admin/masters` (#150): 고객사·프로젝트·기술·역할 추가. 요청·승인 없이 바로 반영하고 같은 트랜잭션에서 `master.change_log`(`applied`, `create`, `after_value` = 넣은 행)를 남김. 응답은 201, `result`는 목록 한 줄과 같은 `{type, code, name, category, aliasCount}` + `changeId`
   - 필수 칸: project = `name`·`clientId`·`domainId`·`contractStart`·`contractEnd`(`programId` 선택), client = `name`·`displayName`·`domainId`(`abbr` 선택), tech = `name`·`category`, role = `name`·`roleGroup`(`fullName`·`koName` 선택). domain·program은 아직 안 받음
-  - 코드는 서버가 종류별 다음 번호로 매김 (`C`·`P`·`S`·`R` + 4자리, 꼴이 같은 코드 중 가장 큰 숫자 + 1). 종류별 트랜잭션 자문 잠금(`master:{type}`)으로 동시 추가가 번호·이름 확인에서 엇갈리지 않게 함
+  - 코드는 서버가 종류별 다음 번호로 매김 (`C`·`P`·`S`·`R` + 4자리, 꼴이 같은 코드 중 가장 큰 숫자 + 1. 9999를 넘으면 `P10000`처럼 자릿수가 늘어남). 종류별 트랜잭션 자문 잠금(`master:{type}`)으로 동시 추가가 번호·이름 확인에서 엇갈리지 않게 하고, 별칭을 읽을 때 `dict:catalog`를 공유로 잡아 커밋까지 사전 쓰기를 기다리게 함
   - 같은 종류 이름 칸(고객사 정식·표시 이름, 역할 이름·전체 이름·한글 이름)과 같거나(별칭 조회 키와 같은 정규화: 대소문자·공백 무시), 같은 표기가 활성 별칭이면 409 `MASTER4091`. 실패지만 `result`에 겹친 마스터 `{type, code, name, matchedBy: name | alias}`를 줌
   - 고른 고객사·도메인·사업 묶음 코드가 없으면 404 `MASTER4041`, 칸이 비거나 길거나 종료일이 시작일보다 앞이면 400 `COMMON400`
   - 정규화 워커가 새 마스터를 다시 읽는 건 jeve-jev#76. 그 전까지는 같은 이름이 또 검토로 올 수 있음
@@ -164,7 +164,7 @@ kubectl -n p2-3 rollout restart deployment/jeve-server
 - 같은 아이디의 계정(비활성 ADMIN, USER)이 이미 있으면 안 만들고 `계정이 이미 있어 ... 초기 관리자를 만들지 않음` 경고만 남겨요. 다른 아이디로 Secret을 다시 만들어 주세요
 
 ## 응답 형식
-모든 API가 같은 형식으로 응답함. `result` 키는 항상 있고, 실패나 데이터 없는 성공이면 `null`
+모든 API가 같은 형식으로 응답함. `result` 키는 항상 있고, 실패나 데이터 없는 성공이면 `null`. 실패 중 `MASTER4091`만 `result`에 겹친 마스터 `{type, code, name, matchedBy}`를 줌
 
 ```json
 {"isSuccess": true, "code": "COMMON200", "message": "성공입니다.", "result": {"accessToken": "...", "expiresIn": 3600, "role": "ADMIN", "displayName": "테스트 관리자"}}
