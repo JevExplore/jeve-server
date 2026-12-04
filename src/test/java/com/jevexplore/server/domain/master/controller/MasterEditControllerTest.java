@@ -236,9 +236,15 @@ class MasterEditControllerTest {
                 .andExpect(status().isBadRequest());
         create("{\"type\": \"tech\", \"name\": \"ZM\\u0000NUL\", \"category\": \"ZM 분류\"}")
                 .andExpect(status().isBadRequest());
+        // 짝 없는 서로게이트는 UTF-8로 저장하면 ?로 바뀌어서 거절
+        create("{\"type\": \"tech\", \"name\": \"ZM\\uD800\", \"category\": \"ZM 분류\"}")
+                .andExpect(status().isBadRequest());
         // 긴 결합 문자는 NFC 정규화 전에 거절 (기술 이름 100자 × 4 초과)
         create("{\"type\": \"tech\", \"name\": \"ZM" + "\u0301\u0323".repeat(30_000) + "\", \"category\": \"ZM 분류\"}")
                 .andExpect(status().isBadRequest());
+        // 정상 이모지(서로게이트 쌍)는 받음
+        create("{\"type\": \"tech\", \"name\": \"ZM 🚀\", \"category\": \"ZM 분류\"}")
+                .andExpect(status().isCreated());
         // 앞뒤 공백이 길어도 빼고 나서 한도 안이면 받음
         create("{\"type\": \"tech\", \"name\": \"" + " ".repeat(5_000) + "ZM 긴 공백" + " ".repeat(5_000) + "\", \"category\": \"ZM 분류\"}")
                 .andExpect(status().isCreated());

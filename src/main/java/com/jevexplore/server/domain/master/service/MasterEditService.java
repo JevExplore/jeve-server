@@ -17,6 +17,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -138,7 +139,7 @@ public class MasterEditService {
         return text;
     }
 
-    /** 비었거나 공백뿐이면 null. PostgreSQL text가 못 받는 NUL이나 칸 길이를 넘으면 400 */
+    /** 비었거나 공백뿐이면 null. PostgreSQL text가 못 받는 NUL, UTF-8로 못 바꾸는 글자, 칸 길이를 넘으면 400 */
     private static String optional(String value, int maxLength) {
         if (value == null) {
             return null;
@@ -148,7 +149,9 @@ public class MasterEditService {
         }
         // NFC는 긴 입력에서 비싸서, 앞뒤 공백만 뺀 길이가 NFC로 줄어들 수 있는 폭(4배)보다 길면 정규화 전에 거절
         String trimmed = AliasKeyNormalizer.trimWhitespace(value);
-        if (trimmed.codePointCount(0, trimmed.length()) > maxLength * 4) {
+        // 짝 없는 서로게이트(\uD800 등)는 JDBC가 UTF-8로 보낼 때 ?로 바뀌어서 중복 검사한 값과 저장된 값이 달라짐
+        if (trimmed.codePointCount(0, trimmed.length()) > maxLength * 4
+                || !StandardCharsets.UTF_8.newEncoder().canEncode(trimmed)) {
             throw new ApiException(ErrorStatus.BAD_REQUEST);
         }
         String text = AliasKeyNormalizer.trimText(trimmed);
