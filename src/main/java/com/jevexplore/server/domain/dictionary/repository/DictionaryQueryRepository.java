@@ -1,5 +1,6 @@
 package com.jevexplore.server.domain.dictionary.repository;
 
+import com.jevexplore.server.domain.dictionary.dto.DictionaryAliasOwner;
 import com.jevexplore.server.domain.dictionary.dto.DictionaryEntryResponse;
 import com.jevexplore.server.domain.dictionary.dto.DictionaryType;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -9,6 +10,7 @@ import org.springframework.stereotype.Repository;
 import java.sql.Array;
 import java.sql.SQLException;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -102,6 +104,33 @@ public class DictionaryQueryRepository {
                     counts.put(rs.getString("type"), rs.getLong("n"));
                 });
         return counts;
+    }
+
+    /**
+     * 조회 키(alias_key)가 이 중 하나인 활성 별칭과 그 대상 코드 (#150). 규칙마다 최신 revision이 active인 것만, 코드 순.
+     * entityType은 rule_version.entity_type 값 그대로 (화면 사전에 없는 project도 받음)
+     */
+    public List<DictionaryAliasOwner> findActiveAliasOwners(String entityType, Collection<String> aliasKeys) {
+        if (aliasKeys.isEmpty()) {
+            return List.of();
+        }
+        return jdbc.query("""
+                        SELECT alias_key, code FROM (
+                            SELECT v.alias_key,
+                                   CASE v.entity_type WHEN 'client' THEN v.client_id WHEN 'project' THEN v.project_id
+                                                      WHEN 'tech' THEN v.tech_id WHEN 'role' THEN v.role_id END AS code
+                              FROM dictionary.rule_version v
+                             WHERE v.entity_type = :type
+                               AND v.alias_key IN (:keys)
+                               AND v.status = 'active'
+                               AND NOT EXISTS (SELECT 1 FROM dictionary.rule_version newer
+                                                WHERE newer.rule_id = v.rule_id AND newer.revision > v.revision)
+                        ) owners
+                         WHERE code IS NOT NULL
+                         ORDER BY code, alias_key
+                        """,
+                new MapSqlParameterSource().addValue("type", entityType).addValue("keys", aliasKeys),
+                (rs, i) -> new DictionaryAliasOwner(rs.getString("alias_key"), rs.getString("code")));
     }
 
     /** 사전 버전. catalog 행이 아직 없으면 null */
