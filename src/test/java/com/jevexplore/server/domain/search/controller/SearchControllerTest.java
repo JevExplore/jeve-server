@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -709,7 +710,8 @@ class SearchControllerTest {
                 {"status": "ready", "session_id": "%s", "notes": [], "shape": {"type": "find"}, "total": 1, "rows": [],
                  "cypher": "MATCH (p:Person) WHERE p.id IN $ids RETURN p", "cypher_params": {"ids": ["V0067"]}}
                 """.formatted(first));
-        String historyId = historyIdOf(askQuestion("{\"question\": \"SOFA 사업 PM\", \"previousSessionId\": null}"));
+        String historyId = historyIdOf(askQuestion("{\"question\": \"SOFA 사업 PM\", \"previousSessionId\": null}")
+                .andExpect(jsonPath("$.result.questions").doesNotExist()));
 
         String reopened = UUID.randomUUID().toString();
         agent.respond(200, ready(reopened, 1));
@@ -718,6 +720,7 @@ class SearchControllerTest {
                 .andExpect(jsonPath("$.result.status").value("ready"))
                 .andExpect(jsonPath("$.result.sessionId").value(reopened))
                 .andExpect(jsonPath("$.result.historyId").value(historyId))
+                .andExpect(jsonPath("$.result.questions").value(contains("SOFA 사업 PM")))
                 .andExpect(jsonPath("$.result.cypher").doesNotExist());
 
         assertThat(agent.lastPath()).isEqualTo("/search/replay");
@@ -728,6 +731,32 @@ class SearchControllerTest {
                 .contains("\"user_id\":\"" + user.getUserId() + "\"");
         // 다시 연 결과에서 이어 물으면 같은 기록에 붙음
         assertThat(sessionHistory.find(reopened, user.getUserId())).contains(new HistoryLink(UUID.fromString(historyId), 1));
+    }
+
+    @Test
+    void 이어_물은_기록을_다시_열면_질문을_처음부터_순서대로_준다() throws Exception {
+        String first = UUID.randomUUID().toString();
+        agent.respond(200, readyWithQuery(first));
+        String historyId = historyIdOf(askQuestion("{\"question\": \"KEPLA 같이 한 사람\", \"previousSessionId\": null}"));
+        String second = UUID.randomUUID().toString();
+        agent.respond(200, readyWithQuery(second));
+        askQuestion("{\"question\": \"이 중 Java 쓴 사람\", \"previousSessionId\": \"" + first + "\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.questions").doesNotExist());
+        agent.respond(200, readyWithQuery(UUID.randomUUID().toString()));
+        askQuestion("{\"question\": \"그중 DBA\", \"previousSessionId\": \"" + second + "\"}").andExpect(status().isOk());
+
+        agent.respond(200, ready(UUID.randomUUID().toString(), 1));
+        mockMvc.perform(get("/api/v1/search/histories/" + historyId + "/result").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.questions").value(contains("KEPLA 같이 한 사람", "이 중 Java 쓴 사람", "그중 DBA")));
+    }
+
+    private static String readyWithQuery(String sessionId) {
+        return """
+                {"status": "ready", "session_id": "%s", "notes": [], "shape": {"type": "find"}, "total": 1, "rows": [],
+                 "cypher": "MATCH (p) RETURN p", "cypher_params": {}}
+                """.formatted(sessionId);
     }
 
     @Test

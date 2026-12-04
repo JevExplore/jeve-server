@@ -84,7 +84,8 @@ public class SearchService {
     /**
      * 저장된 기록의 결과 다시 열기 (#81). 저장된 쿼리로 에이전트가 결과를 다시 만들고 새 sessionId를 줌.
      * 그 세션도 이 기록의 마지막 단계에 이어 둬서, 다시 연 결과에서 이어 물으면 같은 기록에 붙음.
-     * ready에 새 sessionId가 없으면 이어 물을 수 없는 응답이라 502, 세션 연결을 못 남기면 503
+     * ready에 새 sessionId가 없으면 이어 물을 수 없는 응답이라 502, 세션 연결을 못 남기면 503.
+     * questions는 처음 질문부터 이어 물은 순서 (#145). 화면이 질문 기록 상자를 채우고 마지막 질문을 결과 제목으로 씀
      */
     public SearchResponse reopen(String userId, UUID historyId) {
         UUID user = UUID.fromString(userId);
@@ -99,7 +100,7 @@ public class SearchService {
         if (!sessionHistory.save(response.sessionId(), user, new HistoryLink(historyId, stored.lastStep()))) {
             throw new ApiException(ErrorStatus.SEARCH_HISTORY_LINK_UNAVAILABLE);
         }
-        return response.withHistoryId(historyId);
+        return response.withHistoryId(historyId).withQuestions(stored.questions());
     }
 
     /** 결과를 만든 쿼리 (에이전트가 안 주면 둘 다 null → '' 저장, 다시 열기 불가) */

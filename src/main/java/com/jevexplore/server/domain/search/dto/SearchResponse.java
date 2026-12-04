@@ -20,6 +20,8 @@ import java.util.UUID;
  * Text2Cypher 답(table, value)에만 있음. total이 null(전체 수 모름)이면 칸이 빠짐
  * historyId: 이 질문이 남은 질문 기록 (ready일 때). 결과 화면 주소에 씀 (이어 묻기는 sessionId로).
  * end면 기록 안 남아서 없음. 기록 저장이 실패했을 때도 없으니 프론트는 없을 때도 결과를 보여 줘야 함
+ * questions: 결과 다시 열기(#145)에서만. 처음 질문부터 이어 물은 순서, 마지막이 이 결과의 질문.
+ * 질문 보내기 응답에는 없음 (프론트가 화면에서 이미 앎)
  */
 @Schema(description = "자연어 검색 응답. status(ready | end)에 따라 해당하는 칸만 내려감")
 @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -67,12 +69,22 @@ public record SearchResponse(
         @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
                 description = "질문 기록 ID (결과 화면 주소용). end이거나 기록 저장이 실패했을 때는 없음. "
                         + "없어도 검색 결과는 그대로 보여 주고 주소만 기록 없이 둠")
-        UUID historyId
+        UUID historyId,
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                description = "이 기록의 질문 목록 (결과 다시 열기에서만). 처음 질문부터 이어 물은 순서, 마지막이 이 결과의 질문. "
+                        + "질문 보내기 응답에는 없음",
+                example = "[\"KEPLA 같이 한 사람\", \"이 중 Java 쓴 사람\"]")
+        List<String> questions
 ) {
 
     public SearchResponse withHistoryId(UUID id) {
         return new SearchResponse(status, sessionId, notes, guide, notFound, shape, total, rows, columns, context,
-                people, evidence, followUps, id);
+                people, evidence, followUps, id, questions);
+    }
+
+    public SearchResponse withQuestions(List<String> list) {
+        return new SearchResponse(status, sessionId, notes, guide, notFound, shape, total, rows, columns, context,
+                people, evidence, followUps, historyId, list);
     }
 
     public static SearchResponse from(AgentSearchResponse agent) {
@@ -95,6 +107,7 @@ public record SearchResponse(
                 CamelCaseKeys.convertList(agent.people()),
                 CamelCaseKeys.convertMap(agent.evidence()),
                 agent.followUps(),
+                null,
                 null);
     }
 }
