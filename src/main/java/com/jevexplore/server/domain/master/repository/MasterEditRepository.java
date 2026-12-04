@@ -87,11 +87,14 @@ public class MasterEditRepository {
                 new MapSqlParameterSource(columns), String.class);
     }
 
-    /** 바로 반영한 추가라 status applied, change create. 처리자는 auth.app_user.user_id (FK 없음) */
+    /**
+     * 바로 반영한 추가라 status applied, change create. 처리자는 auth.app_user.user_id (FK 없음).
+     * changed_at은 now()(트랜잭션 시작 시각) 말고 실제 쓰는 시각. 잠금을 기다린 만큼 앞당겨지면 처리 내역 since 조건에서 빠질 수 있음
+     */
     public UUID insertCreateLog(MasterType type, String code, String afterJson, UUID changedBy) {
         return jdbc.queryForObject("""
                         INSERT INTO master.change_log (entity, entity_key, change, status, after_value, changed_by, changed_at)
-                        VALUES (:entity, :code, 'create', 'applied', CAST(:after AS jsonb), :changedBy, now())
+                        VALUES (:entity, :code, 'create', 'applied', CAST(:after AS jsonb), :changedBy, clock_timestamp())
                         RETURNING change_id
                         """,
                 new MapSqlParameterSource()
