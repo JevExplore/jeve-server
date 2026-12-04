@@ -35,7 +35,8 @@ public class MasterEditController {
                     + "같은 표기가 별칭 사전에 활성 별칭으로 있으면 409 MASTER4091이고 result에 겹친 마스터 {type, code, name, matchedBy}를 줌. "
                     + "같은 트랜잭션에서 master.change_log(status applied, change create)를 남김. "
                     + "정규화 워커가 새 마스터를 읽는 건 jeve-jev 쪽 작업이라 반영 전까지는 같은 이름이 또 검토로 올 수 있음. "
-                    + "실패: 400 COMMON400(type·필수 칸·길이·날짜), 404 MASTER4041(고객사·도메인·사업 묶음 코드 없음), 409 MASTER4091")
+                    + "성공은 201(result = MasterCreateResponse). "
+                    + "실패: 400 COMMON400(type·필수 칸·길이·날짜·짝 없는 서로게이트), 404 MASTER4041(고객사·도메인·사업 묶음 코드 없음), 409 MASTER4091")
     @PostMapping
     public ResponseEntity<ApiResponse<MasterCreateResponse>> create(
             @Valid @RequestBody MasterCreateRequest request,
