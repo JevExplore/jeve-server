@@ -115,13 +115,16 @@ class MasterEditControllerTest {
         Map<String, Object> log = jdbc.queryForMap("""
                 SELECT entity, change, status, changed_by, changed_at IS NOT NULL AS changed,
                        after_value->>'project_id' AS after_code, after_value->>'name' AS after_name,
-                       after_value->>'contract_start' AS after_start
+                       after_value->>'contract_start' AS after_start,
+                       after_value->>'revision' AS after_revision, jsonb_exists(after_value, 'created_at') AS has_created
                   FROM master.change_log WHERE entity_key = ?
                 """, expected);
         assertThat(log).containsEntry("entity", "project").containsEntry("change", "create")
                 .containsEntry("status", "applied").containsEntry("changed_by", admin.getUserId())
                 .containsEntry("changed", true).containsEntry("after_code", expected)
-                .containsEntry("after_name", "ZM 보상 시스템 고도화").containsEntry("after_start", "2026-01-01");
+                .containsEntry("after_name", "ZM 보상 시스템 고도화").containsEntry("after_start", "2026-01-01")
+                // DB가 채운 칸까지 넣은 행 그대로
+                .containsEntry("after_revision", "1").containsEntry("has_created", true);
 
         // 마스터 목록에 바로 보임
         mockMvc.perform(get(API).param("type", "project").param("query", expected)
@@ -140,6 +143,13 @@ class MasterEditControllerTest {
                 .andExpect(jsonPath("$.result.aliasCount").value(0));
         // 공백뿐인 선택 칸은 null로 저장
         assertThat(jdbc.queryForObject("SELECT abbr FROM master.client WHERE name = 'ZM 새 주식회사'", String.class)).isNull();
+
+        // 앞뒤 공백을 빼면 칸 길이(약어 30자)에 들어가는 값은 받음
+        create("{\"type\": \"client\", \"name\": \"ZM 약어 주식회사\", \"displayName\": \"ZM약어\", \"domainId\": \"DZM1\", "
+                + "\"abbr\": \"" + "Z".repeat(30) + " \"}")
+                .andExpect(status().isCreated());
+        assertThat(jdbc.queryForObject("SELECT abbr FROM master.client WHERE name = 'ZM 약어 주식회사'", String.class))
+                .isEqualTo("Z".repeat(30));
 
         create("{\"type\": \"tech\", \"name\": \"ZM Cloud\", \"category\": \"ZM 분류\"}")
                 .andExpect(status().isCreated())

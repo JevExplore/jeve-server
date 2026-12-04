@@ -71,12 +71,17 @@ public class MasterEditRepository {
         return Boolean.TRUE.equals(exists);
     }
 
-    /** 칸 이름(테이블 컬럼)과 값. 순서대로 INSERT */
-    public void insert(MasterType type, Map<String, Object> columns) {
+    /**
+     * 칸 이름(테이블 컬럼)과 값. 순서대로 INSERT 하고 DB가 채운 칸(created_at, project revision 등)까지 넣은 행 전체를 JSON으로 돌려줌
+     * (change_log.after_value용)
+     */
+    public String insert(MasterType type, Map<String, Object> columns) {
         String names = String.join(", ", columns.keySet());
         String values = String.join(", ", columns.keySet().stream().map(column -> ":" + column).toList());
-        jdbc.update("INSERT INTO master.%s (%s) VALUES (%s)".formatted(Table.of(type).name(), names, values),
-                new MapSqlParameterSource(columns));
+        return jdbc.queryForObject(
+                "INSERT INTO master.%s AS inserted (%s) VALUES (%s) RETURNING to_jsonb(inserted)::text"
+                        .formatted(Table.of(type).name(), names, values),
+                new MapSqlParameterSource(columns), String.class);
     }
 
     /** 바로 반영한 추가라 status applied, change create. 처리자는 auth.app_user.user_id (FK 없음) */

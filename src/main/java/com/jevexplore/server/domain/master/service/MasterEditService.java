@@ -17,7 +17,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -48,7 +47,6 @@ public class MasterEditService {
     private final MasterEditRepository repository;
     private final MasterQueryRepository queryRepository;
     private final DictionaryQueryService dictionaryQueryService;
-    private final JsonMapper jsonMapper;
 
     @Transactional
     public MasterCreateResponse create(String actorId, MasterCreateRequest request) {
@@ -67,8 +65,8 @@ public class MasterEditService {
         Map<String, Object> columns = new LinkedHashMap<>();
         columns.put(idColumn(type), code);
         columns.putAll(master.columns());
-        repository.insert(type, columns);
-        UUID changeId = repository.insertCreateLog(type, code, toJson(columns), parseUuid(actorId));
+        String afterJson = repository.insert(type, columns);
+        UUID changeId = repository.insertCreateLog(type, code, afterJson, parseUuid(actorId));
         log.info("마스터 추가 actor={} type={} code={}", actorId, type.value(), code);
 
         MasterEntryResponse entry = queryRepository.findEntry(type, code).orElseThrow();
@@ -202,13 +200,6 @@ public class MasterEditService {
 
     private static String idColumn(MasterType type) {
         return type.value() + "_id";
-    }
-
-    /** after_value는 넣은 행 그대로 (테이블 컬럼 이름, 날짜는 YYYY-MM-DD) */
-    private String toJson(Map<String, Object> columns) {
-        Map<String, Object> after = new LinkedHashMap<>();
-        columns.forEach((column, value) -> after.put(column, value instanceof LocalDate date ? date.toString() : value));
-        return jsonMapper.writeValueAsString(after);
     }
 
     /** 토큰 subject는 계정 userId(UUID). 아니면 처리자 없이 남김 */
