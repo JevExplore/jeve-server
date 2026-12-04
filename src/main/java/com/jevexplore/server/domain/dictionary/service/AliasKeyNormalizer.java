@@ -16,7 +16,12 @@ import java.util.regex.Pattern;
 public final class AliasKeyNormalizer {
 
     private static final Pattern UNICODE_WHITESPACE = Pattern.compile("\\s+", Pattern.UNICODE_CHARACTER_CLASS);
-    private static final Pattern EDGE_UNICODE_WHITESPACE = Pattern.compile("^\\s+|\\s+$", Pattern.UNICODE_CHARACTER_CLASS);
+    /**
+     * 앞뒤 공백. 뒤쪽은 공백 구간 시작에서만 끝까지 보게 (?<!\\s)를 붙임.
+     * \\s+$만 쓰면 중간의 긴 공백 구간에서 위치마다 끝까지 다시 훑어서 공백 5만 개에 몇 초가 걸림
+     */
+    private static final Pattern EDGE_UNICODE_WHITESPACE =
+            Pattern.compile("\\A\\s+|(?<!\\s)\\s+\\z", Pattern.UNICODE_CHARACTER_CLASS);
 
     private static final Map<DictionaryType, Set<String>> NEVER_REGISTER = Map.of(
             DictionaryType.ROLE, Set.of("팀장", "architect", "사업관리"),
