@@ -88,7 +88,7 @@ class SearchControllerTest {
         agent.respond(200, """
                 {"status": "ready", "session_id": "s-1", "notes": ["'금융' 후보를 모두 넣었어요"],
                  "shape": {"type": "top_n", "by": "days", "n": 3}, "total": 1,
-                 "rows": [{"person_id": "V0067", "name": "김민수", "value": 2140}]}
+                 "rows": [{"person_id": "V0067", "person_name": "김민수", "value": 2140}]}
                 """);
 
         askQuestion("""
@@ -345,7 +345,7 @@ class SearchControllerTest {
     void ready의_people_evidence_context는_안쪽_키까지_camelCase로_바꾼다() throws Exception {
         agent.respond(200, """
                 {"status": "ready", "session_id": "s-1", "notes": [], "shape": {"type": "find"}, "total": 1,
-                 "rows": [{"person_id": "V0067", "name": "김민수"}],
+                 "rows": [{"person_id": "V0067", "person_name": "김민수"}],
                  "context": {"program": {"code": "B0012", "name": "KEPLA"}, "client": null,
                              "criteria": "program", "period": {"from": "2022-01", "to": "2026-06"}},
                  "people": [{"person_id": "V0067", "name": "김민수", "project_count": 30, "colleague_count": 75,
@@ -652,13 +652,32 @@ class SearchControllerTest {
 
     @Test
     void 결과_인원은_답_모양마다_다르게_읽는다() throws Exception {
-        // count: total은 늘 1, 인원은 rows[0].value
+        // count: total은 늘 1, 인원은 rows[0].count (에이전트 RETURN count(p) AS count)
         agent.respond(200, """
                 {"status": "ready", "session_id": "%s", "notes": [], "shape": {"type": "count"}, "total": 1,
-                 "rows": [{"value": 0}]}
+                 "rows": [{"count": 7}]}
                 """.formatted(UUID.randomUUID()));
-        askQuestion("{\"question\": \"몇 명\", \"previousSessionId\": null}").andExpect(status().isOk());
-        assertThat(questionHistoryRepository.findVisible(user.getUserId(), 10).get(0).resultCount()).isZero();
+        String countId = historyIdOf(askQuestion("{\"question\": \"SKT 프로젝트 몇 명이 했어?\", \"previousSessionId\": null}"));
+        assertThat(questionHistoryRepository.findVisible(UUID.fromString(countId), user.getUserId()).get().resultCount())
+                .isEqualTo(7);
+
+        // 0명도 0으로 남김 (null이면 '결과 인원 모름'과 구분이 안 됨)
+        agent.respond(200, """
+                {"status": "ready", "session_id": "%s", "notes": [], "shape": {"type": "count"}, "total": 1,
+                 "rows": [{"count": 0}]}
+                """.formatted(UUID.randomUUID()));
+        String zeroId = historyIdOf(askQuestion("{\"question\": \"몇 명\", \"previousSessionId\": null}"));
+        assertThat(questionHistoryRepository.findVisible(UUID.fromString(zeroId), user.getUserId()).get().resultCount())
+                .isZero();
+
+        // Text2Cypher가 답한 인원 질문: shape value, 칸 이름은 count
+        agent.respond(200, """
+                {"status": "ready", "session_id": "%s", "notes": [], "shape": {"type": "value"}, "columns": ["count"],
+                 "rows": [{"count": 12}]}
+                """.formatted(UUID.randomUUID()));
+        String valueId = historyIdOf(askQuestion("{\"question\": \"KEPLA 2차와 SOFA를 둘 다 한 사람 몇 명\", \"previousSessionId\": null}"));
+        assertThat(questionHistoryRepository.findVisible(UUID.fromString(valueId), user.getUserId()).get().resultCount())
+                .isEqualTo(12);
 
         // aggregate: rows[0].people
         String aggSession = UUID.randomUUID().toString();
