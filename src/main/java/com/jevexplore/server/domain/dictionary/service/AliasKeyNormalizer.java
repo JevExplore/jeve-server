@@ -40,6 +40,11 @@ public final class AliasKeyNormalizer {
         return EDGE_UNICODE_WHITESPACE.matcher(nfc).replaceAll("");
     }
 
+    /** NFC 없이 앞뒤 유니코드 공백만 제거 (정규화 전에 길이를 먼저 볼 때) */
+    public static String trimWhitespace(String text) {
+        return text == null ? "" : EDGE_UNICODE_WHITESPACE.matcher(text).replaceAll("");
+    }
+
     /** 조회 키(alias_key)용: NFC -> 유니코드 공백을 단일 ASCII 공백으로 -> 앞뒤 제거 -> 소문자 */
     public static String normalize(String text) {
         if (text == null) {

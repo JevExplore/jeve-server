@@ -228,6 +228,12 @@ class MasterEditControllerTest {
                 .andExpect(status().isBadRequest());
         create("{\"type\": \"tech\", \"name\": \"ZM\\u0000NUL\", \"category\": \"ZM 분류\"}")
                 .andExpect(status().isBadRequest());
+        // 긴 결합 문자는 NFC 정규화 전에 거절 (기술 이름 100자 × 4 초과)
+        create("{\"type\": \"tech\", \"name\": \"ZM" + "\u0301\u0323".repeat(30_000) + "\", \"category\": \"ZM 분류\"}")
+                .andExpect(status().isBadRequest());
+        // 앞뒤 공백이 길어도 빼고 나서 한도 안이면 받음
+        create("{\"type\": \"tech\", \"name\": \"" + " ".repeat(5_000) + "ZM 긴 공백" + " ".repeat(5_000) + "\", \"category\": \"ZM 분류\"}")
+                .andExpect(status().isCreated());
         create("{\"type\": \"project\", \"name\": \"ZM 날짜\", \"clientId\": \"CZM1\", \"domainId\": \"DZM1\", "
                 + "\"contractStart\": \"2026-13-01\", \"contractEnd\": \"2026-12-31\"}")
                 .andExpect(status().isBadRequest());

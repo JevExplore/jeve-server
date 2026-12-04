@@ -194,7 +194,12 @@ public class MasterEditService {
         if (value.indexOf('\0') >= 0) {
             throw new ApiException(ErrorStatus.BAD_REQUEST);
         }
-        String text = AliasKeyNormalizer.trimText(value);
+        // NFC는 긴 입력에서 비싸서, 앞뒤 공백만 뺀 길이가 NFC로 줄어들 수 있는 폭(4배)보다 길면 정규화 전에 거절
+        String trimmed = AliasKeyNormalizer.trimWhitespace(value);
+        if (trimmed.codePointCount(0, trimmed.length()) > maxLength * 4) {
+            throw new ApiException(ErrorStatus.BAD_REQUEST);
+        }
+        String text = AliasKeyNormalizer.trimText(trimmed);
         // varchar(n)은 글자 수라 UTF-16 길이 말고 코드 포인트 수로 (이모지 하나가 2로 세지지 않게)
         if (text.codePointCount(0, text.length()) > maxLength) {
             throw new ApiException(ErrorStatus.BAD_REQUEST);
