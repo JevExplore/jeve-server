@@ -31,7 +31,7 @@ public class MasterEditController {
                     + "client = name·displayName·domainId(abbr 선택), tech = name·category, role = name·roleGroup(fullName·koName 선택). "
                     + "그 종류에 없는 칸은 무시. 글자는 앞뒤 공백을 빼고 저장. "
                     + "코드는 서버가 종류별 다음 번호로 매김(C·P·S·R + 4자리, 예: P1065. 9999를 넘으면 P10000처럼 자릿수가 늘어남). 날짜는 YYYY-MM-DD. "
-                    + "같은 종류에 이름 칸(고객사 정식·표시 이름, 역할 이름·전체 이름·한글 이름)이 대소문자·공백 무시하고 같거나, "
+                    + "같은 종류에 이름 칸(고객사 정식·표시 이름·약어, 역할 이름·전체 이름·한글 이름)이 대소문자·공백 무시하고 같거나, "
                     + "같은 표기가 별칭 사전에 활성 별칭으로 있으면 409 MASTER4091이고 result에 겹친 마스터 {type, code, name, matchedBy}를 줌. "
                     + "같은 트랜잭션에서 master.change_log(status applied, change create)를 남김. "
                     + "정규화 워커가 새 마스터를 읽는 건 jeve-jev 쪽 작업이라 반영 전까지는 같은 이름이 또 검토로 올 수 있음. "

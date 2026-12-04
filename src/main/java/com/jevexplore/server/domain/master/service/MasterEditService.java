@@ -113,10 +113,15 @@ public class MasterEditService {
                 String domainId = required(request.domainId(), 10);
                 columns.put("name", name);
                 columns.put("display_name", displayName);
-                columns.put("abbr", optional(request.abbr(), 30));
+                // 정규화 서버가 약어로도 고객사를 찾아서(jeve-jev rds_resources) 이름 칸과 같이 중복을 봄
+                String abbr = optional(request.abbr(), 30);
+                columns.put("abbr", abbr);
                 columns.put("domain_id", domainId);
                 names.add(name);
                 names.add(displayName);
+                if (abbr != null) {
+                    names.add(abbr);
+                }
                 references.put(MasterType.DOMAIN, domainId);
             }
             case TECH -> {

@@ -11,7 +11,7 @@ public record MasterConflictResponse(
         String code,
         @Schema(description = "그 마스터 이름 (고객사는 화면 표시 이름)", example = "KB손해보험 보상 시스템 고도화")
         String name,
-        @Schema(description = "겹친 곳. name = 이름 칸(고객사 정식·표시 이름, 역할 이름·전체 이름·한글 이름), alias = 별칭 사전",
+        @Schema(description = "겹친 곳. name = 이름 칸(고객사 정식·표시 이름·약어, 역할 이름·전체 이름·한글 이름), alias = 별칭 사전",
                 allowableValues = {"name", "alias"}, example = "name")
         String matchedBy
 ) {

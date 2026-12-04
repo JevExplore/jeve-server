@@ -183,6 +183,14 @@ class MasterEditControllerTest {
                 .andExpect(jsonPath("$.result.code").value("CZM1"))
                 .andExpect(jsonPath("$.result.name").value("ZM고객"));
 
+        // 약어도 이름 칸: 새 약어가 기존 표시 이름과, 새 표시 이름이 기존 약어와 겹치면 막음
+        create("{\"type\": \"client\", \"name\": \"ZM 다른 주식회사\", \"displayName\": \"ZM다른\", \"domainId\": \"DZM1\", \"abbr\": \"zm고객\"}")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.result.code").value("CZM1"));
+        create("{\"type\": \"client\", \"name\": \"ZM 다른 주식회사\", \"displayName\": \"zmc\", \"domainId\": \"DZM1\"}")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.result.code").value("CZM1"));
+
         // 역할은 한글 이름과도 맞춰 봄
         create("{\"type\": \"role\", \"name\": \"ZM 프로젝트관리자\", \"roleGroup\": \"관리\"}")
                 .andExpect(status().isConflict())

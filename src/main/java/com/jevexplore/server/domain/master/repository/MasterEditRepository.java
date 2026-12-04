@@ -46,10 +46,10 @@ public class MasterEditRepository {
         return (max == null ? 0 : max) + 1;
     }
 
-    /** 이름 칸 (고객사: 정식·표시 이름, 역할: 이름·전체 이름·한글 이름, 나머지: 이름). name은 목록에 보이는 이름 */
+    /** 이름 칸 (고객사: 정식·표시 이름·약어, 역할: 이름·전체 이름·한글 이름, 나머지: 이름). name은 목록에 보이는 이름 */
     public List<NamedMaster> findNames(MasterType type) {
         String sql = switch (type) {
-            case CLIENT -> "SELECT client_id AS code, display_name AS name, ARRAY[name, display_name] AS fields FROM master.client";
+            case CLIENT -> "SELECT client_id AS code, display_name AS name, ARRAY[name, display_name, abbr] AS fields FROM master.client";
             case PROJECT -> "SELECT project_id AS code, name, ARRAY[name] AS fields FROM master.project";
             case TECH -> "SELECT tech_id AS code, name, ARRAY[name] AS fields FROM master.tech";
             case ROLE -> "SELECT role_id AS code, name, ARRAY[name, full_name, ko_name] AS fields FROM master.role";

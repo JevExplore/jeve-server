@@ -112,7 +112,7 @@ curl -X POST localhost:8080/api/v1/admin/users \
 - `POST /api/v1/admin/masters` (#150): 고객사·프로젝트·기술·역할 추가. 요청·승인 없이 바로 반영하고 같은 트랜잭션에서 `master.change_log`(`applied`, `create`, `after_value` = 넣은 행)를 남김. 응답은 201, `result`는 목록 한 줄과 같은 `{type, code, name, category, aliasCount}` + `changeId`
   - 필수 칸: project = `name`·`clientId`·`domainId`·`contractStart`·`contractEnd`(`programId` 선택), client = `name`·`displayName`·`domainId`(`abbr` 선택), tech = `name`·`category`, role = `name`·`roleGroup`(`fullName`·`koName` 선택). domain·program은 아직 안 받음
   - 코드는 서버가 종류별 다음 번호로 매김 (`C`·`P`·`S`·`R` + 4자리, 꼴이 같은 코드 중 가장 큰 숫자 + 1. 9999를 넘으면 `P10000`처럼 자릿수가 늘어남). 종류별 트랜잭션 자문 잠금(`master:{type}`)으로 동시 추가가 번호·이름 확인에서 엇갈리지 않게 하고, 별칭을 읽을 때 `dict:catalog`를 공유로 잡아 커밋까지 사전 쓰기를 기다리게 함
-  - 같은 종류 이름 칸(고객사 정식·표시 이름, 역할 이름·전체 이름·한글 이름)과 같거나(별칭 조회 키와 같은 정규화: 대소문자·공백 무시), 같은 표기가 활성 별칭이면 409 `MASTER4091`. 실패지만 `result`에 겹친 마스터 `{type, code, name, matchedBy: name | alias}`를 줌
+  - 같은 종류 이름 칸(고객사 정식·표시 이름·약어, 역할 이름·전체 이름·한글 이름)과 같거나(별칭 조회 키와 같은 정규화: 대소문자·공백 무시), 같은 표기가 활성 별칭이면 409 `MASTER4091`. 실패지만 `result`에 겹친 마스터 `{type, code, name, matchedBy: name | alias}`를 줌
   - 고른 고객사·도메인·사업 묶음 코드가 없으면 404 `MASTER4041`, 칸이 비거나 길거나 종료일이 시작일보다 앞이면 400 `COMMON400`
   - 정규화 워커가 새 마스터를 다시 읽는 건 jeve-jev#76. 그 전까지는 같은 이름이 또 검토로 올 수 있음
   - 처리 내역(`GET /api/v1/admin/changes`)에는 출처 `master`, 처리 유형 `master_create`로 나옴. 처리 내역은 정규화 서버가 조립해서 거기서 `master.change_log`를 같이 읽어야 함 (그 전까지 `source=master`는 400 `REVIEW4001`)
