@@ -698,7 +698,7 @@ Neo4j 반영 이벤트 큐 (participation, person_tech)
 | 경우 | 값 |
 |---|---|
 | 날짜(`period_start`, `period_end`)가 있음, 끝남(`period_end_type = 'recorded'`) | 시작일~종료일 개월 수 |
-| 날짜가 있음, 참여 중(`planned`, 종료일이 기준일 뒤) | 시작일~**오늘(서울)** 개월 수. 매일 다시 셈. 예정 종료일을 넘기면 종료일에서 멈춤 |
+| 날짜가 있음, 참여 중(`planned`, 종료일이 기준일 뒤) | 시작일~**기준일** 개월 수 (`jeve.as_of`, 없으면 오늘 서울). 매일 다시 셈. 예정 종료일을 넘기면 종료일에서 멈춤 |
 | 날짜 없이 원천에 "N개월"로만 적힘 | 원천의 N 그대로 (dev 258줄) |
 | 여러 줄을 묶은 참여 | 참여 시작일~끝일 (세그먼트 합이 아님) |
 
@@ -706,7 +706,8 @@ Neo4j 반영 이벤트 큐 (participation, person_tech)
 - DB 함수 (스키마 `work`)
   - `work.round_months(start, end)`: 위 셈법
   - `work.period_months(start, end, end_type, as_of)`: 참여 중이면 `as_of`까지
-  - `work.refresh_planned_durations()`: 참여 중 줄을 오늘 기준으로 다시 셈, 바뀐 줄 수를 돌려줌
+  - `work.as_of_date()`: 기준일. 접속 설정값 `jeve.as_of`(server `APP_AS_OF`, jeve-jev `JEVE_AS_OF`), 없거나 비면 오늘(서울) (#139, V9)
+  - `work.refresh_planned_durations()`: 참여 중 줄을 기준일로 다시 셈, 바뀐 줄 수를 돌려줌
 - 트리거 `trg_fill_duration_months` (세 테이블, `BEFORE INSERT OR UPDATE OF period_start, period_end, period_end_type, duration_months`): 날짜가 있으면 개월 수를 늘 계산값으로 맞춤. 쓰는 쪽(jeve-jev 등)이 넣은 값보다 날짜가 우선이라 jev는 개월 수를 안 채워도 됨
 - 매일 다시 세기: jeve-server `PlannedDurationRefresher`가 매일 0시 5분(서울)과 서버 시작 때 `work.refresh_planned_durations()`를 부름. 바뀐 줄만 고쳐서 Pod 2개가 같이 불러도 결과가 같음. 끄려면 `DURATION_REFRESH_ENABLED=false`
 - 확정 결과(`final.*`)의 개월 수가 바뀌어도 지금은 Neo4j로 자동 반영되지 않음 (outbox 미사용). Neo4j 개월 수가 필요하면 다시 적재
@@ -723,6 +724,7 @@ Neo4j 반영 이벤트 큐 (participation, person_tech)
 | V6 | #106 (PR #107, #82 다음에 머지) | `dictionary.rule_version.alias_text` (별칭 원래 표기) |
 | V7 | #110 (PR #111, #107 다음에 머지) | dev 칼럼 타입 55개를 ERD에 맞춤. 빈 DB에서는 아무것도 안 함. 뷰 2개는 지웠다 같은 정의로 다시 만듦 |
 | V8 | #114 | 날짜가 있는 기간도 `duration_months`를 채움. 계산 함수 3개, 트리거(세 테이블), 기존 행 채우기 (아래 "기간 개월 수") |
+| V9 | #139 | 참여 중 개월 수 기준일을 접속 설정값 `jeve.as_of`로 받음. `work.as_of_date()` 추가, 트리거·`refresh_planned_durations()`가 이 함수 사용. 테이블·칸 변경 없음 |
 
 V2에서 바뀐 것 (dev에 이미 있던 스키마 기준)
 - 로그인 계정을 `identity.app_user` → `auth.app_user`로 옮김. 롤링 배포 동안 예전 파드가 쓰게 `identity.app_user` 호환 뷰를 뒀다가 V3에서 지움 (V3 이후로는 V2 이전 이미지로 롤백 못 함)

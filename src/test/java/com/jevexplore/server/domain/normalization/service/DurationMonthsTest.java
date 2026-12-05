@@ -14,7 +14,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * 기간 개월 수 (#114, V8). 규칙: 다 채운 개월 수(종료일 포함) + 남은 일수 15일 이상이면 올림, 최소 1,
- * 참여 중(planned)은 오늘(서울)까지. 테스트 행은 'ZQ' 코드로 넣고 트랜잭션 롤백
+ * 참여 중(planned)은 기준일(jeve.as_of, 없으면 오늘 서울)까지. 테스트 행은 'ZQ' 코드로 넣고 트랜잭션 롤백
  */
 @SpringBootTest
 @Transactional
@@ -99,6 +99,27 @@ class DurationMonthsTest {
         // 다시 불러도 이 줄은 안 바뀜 (값이 같으면 안 고침)
         refresher.refresh("테스트");
         assertThat(careerMonths("ZQ001-003")).isEqualTo(3);
+    }
+
+    @Test
+    void 기준일_설정값이_있으면_오늘_대신_그날까지() {
+        // server는 APP_AS_OF, jev는 JEVE_AS_OF를 접속 설정값 jeve.as_of로 넘김 (#139, V9). 이 트랜잭션에서만 바꿈
+        jdbc.execute("SET LOCAL jeve.as_of = '20261201'");
+        assertThat(jdbc.queryForObject("SELECT work.as_of_date()", LocalDate.class)).isEqualTo(LocalDate.of(2026, 12, 1));
+
+        // 3/1 시작, 내년 2/28 끝날 예정 → 기준일 12/1까지 9개월 (오늘이 언제든 같음)
+        insertCareer("ZQ001-004", "DATE '2026-03-01'", "DATE '2027-02-28'", null, "planned");
+        assertThat(careerMonths("ZQ001-004")).isEqualTo(9);
+
+        jdbc.execute("ALTER TABLE work.career DISABLE TRIGGER trg_fill_duration_months");
+        jdbc.update("UPDATE work.career SET duration_months = 1 WHERE row_id = 'ZQ001-004'");
+        jdbc.execute("ALTER TABLE work.career ENABLE TRIGGER trg_fill_duration_months");
+        refresher.refresh("테스트");
+        assertThat(careerMonths("ZQ001-004")).isEqualTo(9);
+
+        // 비우면 오늘(서울)
+        jdbc.execute("SET LOCAL jeve.as_of = ''");
+        assertThat(jdbc.queryForObject("SELECT work.as_of_date()", LocalDate.class)).isEqualTo(TODAY);
     }
 
     @Test

@@ -44,6 +44,9 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.name
+            # 참여 중 개월 수 기준일 (#139). jeve-jev JEVE_AS_OF와 같은 값으로 맞춤
+            - name: APP_AS_OF
+              value: "20261201"
             # application-dev.yml(${DB_URL}, ${DB_USERNAME}, ${DB_PASSWORD})와 rds-credentials 키 매핑
             - name: DB_URL
               valueFrom:

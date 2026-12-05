@@ -11,7 +11,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * 참여 중(period_end_type = 'planned')인 경력·참여의 개월 수를 오늘(서울)까지로 다시 셈 (#114).
+ * 참여 중(period_end_type = 'planned')인 경력·참여의 개월 수를 기준일까지로 다시 셈 (#114).
+ * 기준일은 app.as-of(APP_AS_OF)가 접속 설정값 jeve.as_of로 넘어가 DB 함수 work.as_of_date()가 읽음. 비면 오늘(서울) (#139).
  * 계산은 DB 함수 work.refresh_planned_durations()가 함 (V8, 규칙도 거기). 바뀐 줄만 고쳐서 몇 번 불러도 결과가 같음.
  * Pod가 여러 개면 각자 부르지만 같은 값으로 맞추는 것이라 괜찮음.
  * 0시 5분에 Pod가 내려가 있었어도 시작할 때 한 번 더 불러서 하루 넘게 밀리지 않음
