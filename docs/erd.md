@@ -708,6 +708,13 @@ Neo4j 반영 이벤트 큐 (participation, person_tech)
   - `work.period_months(start, end, end_type, as_of)`: 참여 중이면 `as_of`까지
   - `work.as_of_date()`: 기준일. 접속 설정값 `jeve.as_of`(server `APP_AS_OF`, jeve-jev `JEVE_AS_OF`), 없거나 비면 오늘(서울) (#139, V9)
   - `work.refresh_planned_durations()`: 참여 중 줄을 기준일로 다시 셈, 바뀐 줄 수를 돌려줌
+- 기준일 배포 순서: **jeve-jev(`jeve-jev#66`, `JEVE_AS_OF`를 DB 접속에 넘김)를 먼저 배포한 뒤** 이 서버(V9)를 배포. 서버가 먼저 나가면 가동 중인 jev의 S3 스캔·재판정이 V9에서 맞춘 개월 수를 오늘(서울) 기준으로 덮을 수 있음. 서버가 먼저 나갔다면 jev 전환 직후 한 번 다시 셈
+  ```sql
+  BEGIN;
+  SET LOCAL jeve.as_of = '2026-12-01';   -- 두 서비스의 기준일과 같은 값
+  SELECT work.refresh_planned_durations();
+  COMMIT;
+  ```
 - 트리거 `trg_fill_duration_months` (세 테이블, `BEFORE INSERT OR UPDATE OF period_start, period_end, period_end_type, duration_months`): 날짜가 있으면 개월 수를 늘 계산값으로 맞춤. 쓰는 쪽(jeve-jev 등)이 넣은 값보다 날짜가 우선이라 jev는 개월 수를 안 채워도 됨
 - 매일 다시 세기: jeve-server `PlannedDurationRefresher`가 매일 0시 5분(서울)과 서버 시작 때 `work.refresh_planned_durations()`를 부름. 바뀐 줄만 고쳐서 Pod 2개가 같이 불러도 결과가 같음. 끄려면 `DURATION_REFRESH_ENABLED=false`
 - 확정 결과(`final.*`)의 개월 수가 바뀌어도 지금은 Neo4j로 자동 반영되지 않음 (outbox 미사용). Neo4j 개월 수가 필요하면 다시 적재

@@ -26,6 +26,9 @@ spring:
     enabled: true
     schemas: work,final,identity,auth,search   # work 첫 번째 유지(work.flyway_schema_history 기준). master/dictionary/source/ops 는 V2 에서 생성
     create-schemas: true
+    # spring.flyway.url을 따로 주면 Flyway는 Hikari 풀을 안 거쳐서 V9의 기존 행 재계산에도 같은 기준일을 넘김
+    init-sqls:
+      - "SET jeve.as_of = '${app.as-of}'"
 
 springdoc:
   # dev ingress가 /api만 server로 보내서 Swagger도 /api 아래에 둠 (https://p2-3.skala-ai.com/api/swagger-ui.html)
