@@ -81,6 +81,22 @@ class SwaggerConfigTest {
     }
 
     @Test
+    void 마스터_추가는_201과_409_응답이_명세에_있다() throws Exception {
+        mockMvc.perform(get("/api/v3/api-docs"))
+                .andExpect(jsonPath("$.paths['/api/v1/admin/masters'].post.responses['201']").exists())
+                // 실제로는 201만 나가서 기본 200은 명세에 없어야 함
+                .andExpect(jsonPath("$.paths['/api/v1/admin/masters'].post.responses['200']").doesNotExist())
+                .andExpect(jsonPath("$.paths['/api/v1/admin/masters'].post.responses['201'].content['*/*'].schema['$ref']")
+                        .value(org.hamcrest.Matchers.containsString("ApiResponseMasterCreateResponse")))
+                .andExpect(jsonPath("$.paths['/api/v1/admin/masters'].post.responses['409'].description")
+                        .value(org.hamcrest.Matchers.startsWith("MASTER4091")))
+                .andExpect(jsonPath("$.paths['/api/v1/admin/masters'].post.responses['409'].content['application/json'].example.code")
+                        .value("MASTER4091"))
+                .andExpect(jsonPath("$.paths['/api/v1/admin/masters'].post.responses['409'].content['application/json'].example.result.matchedBy")
+                        .value("alias"));
+    }
+
+    @Test
     void 토큰_없이_Swagger_UI가_열린다() throws Exception {
         mockMvc.perform(get("/api/swagger-ui/index.html")).andExpect(status().isOk());
     }

@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-@Tag(name = "마스터 데이터", description = "고객사·프로젝트·기술·역할·도메인·사업 묶음 마스터 (ADMIN, 읽기만)")
+@Tag(name = "마스터 데이터", description = "고객사·프로젝트·기술·역할·도메인·사업 묶음 마스터 조회, 고객사·프로젝트·기술·역할 추가 (ADMIN)")
 @RestController
 @RequestMapping("/api/v1/admin/masters")
 @RequiredArgsConstructor

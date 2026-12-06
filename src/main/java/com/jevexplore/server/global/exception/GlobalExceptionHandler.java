@@ -19,9 +19,9 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(ApiException.class)
-    public ResponseEntity<ApiResponse<Void>> handleApiException(ApiException e) {
+    public ResponseEntity<ApiResponse<Object>> handleApiException(ApiException e) {
         return ResponseEntity.status(e.getErrorStatus().getHttpStatus())
-                .body(ApiResponse.onFailure(e.getErrorStatus()));
+                .body(ApiResponse.onFailure(e.getErrorStatus(), e.getResult()));
     }
 
     @ExceptionHandler(Exception.class)

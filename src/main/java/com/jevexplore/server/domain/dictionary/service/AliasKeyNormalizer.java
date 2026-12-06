@@ -16,7 +16,12 @@ import java.util.regex.Pattern;
 public final class AliasKeyNormalizer {
 
     private static final Pattern UNICODE_WHITESPACE = Pattern.compile("\\s+", Pattern.UNICODE_CHARACTER_CLASS);
-    private static final Pattern EDGE_UNICODE_WHITESPACE = Pattern.compile("^\\s+|\\s+$", Pattern.UNICODE_CHARACTER_CLASS);
+    /**
+     * 앞뒤 공백. 뒤쪽은 공백 구간 시작에서만 끝까지 보게 (?<!\\s)를 붙임.
+     * \\s+$만 쓰면 중간의 긴 공백 구간에서 위치마다 끝까지 다시 훑어서 공백 5만 개에 몇 초가 걸림
+     */
+    private static final Pattern EDGE_UNICODE_WHITESPACE =
+            Pattern.compile("\\A\\s+|(?<!\\s)\\s+\\z", Pattern.UNICODE_CHARACTER_CLASS);
 
     private static final Map<DictionaryType, Set<String>> NEVER_REGISTER = Map.of(
             DictionaryType.ROLE, Set.of("팀장", "architect", "사업관리"),
@@ -33,6 +38,11 @@ public final class AliasKeyNormalizer {
         }
         String nfc = Normalizer.normalize(text, Normalizer.Form.NFC);
         return EDGE_UNICODE_WHITESPACE.matcher(nfc).replaceAll("");
+    }
+
+    /** NFC 없이 앞뒤 유니코드 공백만 제거 (정규화 전에 길이를 먼저 볼 때) */
+    public static String trimWhitespace(String text) {
+        return text == null ? "" : EDGE_UNICODE_WHITESPACE.matcher(text).replaceAll("");
     }
 
     /** 조회 키(alias_key)용: NFC -> 유니코드 공백을 단일 ASCII 공백으로 -> 앞뒤 제거 -> 소문자 */

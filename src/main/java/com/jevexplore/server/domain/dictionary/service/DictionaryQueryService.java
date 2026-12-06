@@ -9,8 +9,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
@@ -33,5 +35,14 @@ public class DictionaryQueryService {
         long offset = (long) page * size;
         List<DictionaryEntryResponse> entries = offset >= total ? List.of() : repository.find(type, keyword, offset, size);
         return new DictionaryListResponse(repository.findVersion(), entries, total, counts, page, size);
+    }
+
+    /**
+     * 표기들을 사전 조회 키로 바꿔서 활성 별칭이 가리키는 코드(코드 순 첫 번째)를 찾음 (새 마스터 중복 확인, #150).
+     * 부르는 쪽 트랜잭션에 그대로 참여하고, 사전 쓰기 잠금(dict:catalog)을 공유로 잡아 그 트랜잭션이 끝날 때까지 사전 쓰기를 기다리게 함
+     */
+    public Optional<String> findActiveAliasCode(String entityType, Collection<String> texts) {
+        List<String> keys = texts.stream().map(AliasKeyNormalizer::normalize).filter(key -> !key.isEmpty()).distinct().toList();
+        return repository.findActiveAliasCode(entityType, keys);
     }
 }

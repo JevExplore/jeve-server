@@ -41,20 +41,21 @@ public class AdminDashboardController {
     }
 
     @Operation(summary = "처리 내역 목록",
-            description = "User2 결정(review), 자동 확정(auto), 사전 등록·막음(dictionary)을 최신 순으로 반환(branch 값은 client_project/tech/role). "
+            description = "User2 결정(review), 자동 확정(auto), 사전 등록·막음(dictionary), 마스터 추가(master)를 최신 순으로 반환(branch 값은 client_project/tech/role). "
                     + "각 항목에 personName(identity.person)과 actorName(auth.app_user, UUID인 경우)을 붙여 줌(없으면 null). "
                     + "조건은 정규화 서버가 먼저 걸고 그 결과 기준으로 nextBefore를 줌. 다음 페이지는 같은 조건에 nextBefore를 before로 전달. "
-                    + "source(review·auto·dictionary), action(approve, changes_requested, auto_confirm, alias_add, alias_deactivate, alias_block), "
+                    + "source(review·auto·dictionary·master), action(approve, changes_requested, auto_confirm, alias_add, alias_deactivate, alias_block, master_create), "
                     + "actor(처리자 userId 또는 jev 같은 값)는 여러 번 주면 OR. since는 이 시각 이후(ISO-8601, 예: 2026-12-03T00:00:00+09:00). "
                     + "q는 표기·결과 코드·이름·처리자(표시 이름, 로그인 아이디 포함)·사람 ID 검색. "
-                    + "counts({all, review, auto, dictionary})는 source만 빼고 나머지 조건을 건 출처별 건수(탭 옆 숫자). "
+                    + "counts({all, review, auto, dictionary, master})는 source만 빼고 나머지 조건을 건 출처별 건수(탭 옆 숫자). "
+                    + "master(master.change_log의 추가 기록)는 정규화 서버가 같이 읽어 줘야 나옴. 정규화 서버가 아직 master를 모르면 source=master는 400 REVIEW4001이고 counts에 master가 없음. "
                     + "실패: 400 COMMON400, 502 REVIEW5021")
     @GetMapping("/changes")
     public ApiResponse<Map<String, Object>> listChanges(
             @RequestParam(defaultValue = "50") @Min(1) @Max(200) int limit,
             @RequestParam(defaultValue = "") @Size(max = 100) String before,
-            @RequestParam(required = false) @Size(max = 3)
-            List<@Pattern(regexp = "^(review|auto|dictionary)$") String> source,
+            @RequestParam(required = false) @Size(max = 4)
+            List<@Pattern(regexp = "^(review|auto|dictionary|master)$") String> source,
             @RequestParam(required = false) @Size(max = 10) List<@Size(max = 40) String> action,
             @RequestParam(required = false) @Size(max = 20) List<@Size(max = 100) String> actor,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime since,
