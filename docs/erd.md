@@ -708,8 +708,11 @@ Neo4j 반영 이벤트 큐 (participation, person_tech)
   - `work.period_months(start, end, end_type, as_of)`: 참여 중이면 `as_of`까지
   - `work.as_of_date()`: 기준일. 접속 설정값 `jeve.as_of`(server `APP_AS_OF`, jeve-jev `JEVE_AS_OF`), 없거나 비면 오늘(서울) (#139, V9)
   - `work.refresh_planned_durations()`: 참여 중 줄을 기준일로 다시 셈, 바뀐 줄 수를 돌려줌
-- 기준일 배포 순서: **jeve-jev(`jeve-jev#66`, `JEVE_AS_OF`를 DB 접속에 넘김)를 먼저 배포한 뒤** 이 서버(V9)를 배포. 서버가 먼저 나가면 가동 중인 jev의 S3 스캔·재판정이 V9에서 맞춘 개월 수를 오늘(서울) 기준으로 덮을 수 있음. 서버가 먼저 나갔다면 jev 전환 직후 한 번 다시 셈
+- 기준일 배포 순서: **jeve-jev(`jeve-jev#66`, `JEVE_AS_OF`를 DB 접속에 넘김)를 먼저 배포한 뒤** 이 서버(V9)를 배포. 서버가 먼저 나가면 가동 중인 jev의 S3 스캔·재판정이 V9에서 맞춘 개월 수를 오늘(서울) 기준으로 덮을 수 있음
+  - 서버 롤링 배포 중에는 `jeve.as_of`가 없는 기존 파드가 재계산을 부를 수 있어서, 다시 세기는 **jeve-jev와 jeve-server 롤아웃이 모두 끝난 뒤** 한 번 실행
+  - V9 적용 뒤 이전 서버 이미지로 롤백할 때는 롤백 매니페스트에 `DURATION_REFRESH_ENABLED=false`를 함께 적용 (이전 이미지의 시작·0시 5분 작업이 개월 수를 오늘 기준으로 덮음)
   ```sql
+  -- jeve-jev와 jeve-server의 롤아웃이 모두 끝난 뒤 실행
   BEGIN;
   SET LOCAL jeve.as_of = '2026-12-01';   -- 두 서비스의 기준일과 같은 값
   SELECT work.refresh_planned_durations();
