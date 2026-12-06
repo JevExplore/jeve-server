@@ -5,6 +5,9 @@ import com.jevexplore.server.domain.master.dto.MasterCreateResponse;
 import com.jevexplore.server.domain.master.service.MasterEditService;
 import com.jevexplore.server.global.response.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -37,6 +40,17 @@ public class MasterEditController {
                     + "정규화 워커가 새 마스터를 읽는 건 jeve-jev 쪽 작업이라 반영 전까지는 같은 이름이 또 검토로 올 수 있음. "
                     + "성공은 201(result = MasterCreateResponse). "
                     + "실패: 400 COMMON400(type·필수 칸·길이·날짜·짝 없는 서로게이트), 404 MASTER4041(고객사·도메인·사업 묶음 코드 없음), 409 MASTER4091")
+    // Springdoc은 ResponseEntity로 정한 201을 못 읽어 200으로 적으니 성공과 충돌 응답을 직접 선언 (이름 충돌은 swagger ApiResponse를 풀네임으로)
+    @ApiResponses({
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                    responseCode = "201", description = "마스터 추가 완료", useReturnTypeSchema = true),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                    responseCode = "409", description = "MASTER4091: 같은 이름 또는 활성 별칭의 마스터가 이미 있음",
+                    content = @Content(mediaType = "application/json", examples = @ExampleObject(value = """
+                            {"isSuccess":false,"code":"MASTER4091","message":"같은 이름이나 별칭의 마스터가 이미 있습니다.",
+                             "result":{"type":"tech","code":"S0012","name":"Spring Boot","matchedBy":"alias"}}
+                            """)))
+    })
     @PostMapping
     public ResponseEntity<ApiResponse<MasterCreateResponse>> create(
             @Valid @RequestBody MasterCreateRequest request,
