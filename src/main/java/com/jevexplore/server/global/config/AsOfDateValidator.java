@@ -3,12 +3,15 @@ package com.jevexplore.server.global.config;
 import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.context.EnvironmentAware;
+import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.Environment;
+import org.springframework.core.env.MapPropertySource;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
@@ -32,7 +35,12 @@ public class AsOfDateValidator implements BeanFactoryPostProcessor, EnvironmentA
 
     @Override
     public void postProcessBeanFactory(ConfigurableListableBeanFactory beanFactory) {
-        parse(environment.getProperty(PROPERTY, ""));
+        LocalDate date = parse(environment.getProperty(PROPERTY, ""));
+        // 공백만 들어오거나 앞뒤 공백이 있는 값을 표준 형식("" 또는 YYYY-MM-DD)으로 덮어써 Hikari init-sql이 안전하게 전달하게 함
+        if (environment instanceof ConfigurableEnvironment configurable) {
+            configurable.getPropertySources().addFirst(new MapPropertySource(
+                    "validatedAsOfDate", Map.of(PROPERTY, date == null ? "" : date.toString())));
+        }
     }
 
     /** 비면 null(오늘). YYYYMMDD(jeve-jev JEVE_AS_OF 형식) 또는 YYYY-MM-DD, 그 밖은 시작 실패 */
@@ -42,11 +50,17 @@ public class AsOfDateValidator implements BeanFactoryPostProcessor, EnvironmentA
             return null;
         }
         try {
+            LocalDate parsed = null;
             if (BASIC.matcher(text).matches()) {
-                return LocalDate.parse(text, DateTimeFormatter.BASIC_ISO_DATE);
+                parsed = LocalDate.parse(text, DateTimeFormatter.BASIC_ISO_DATE);
+            } else if (ISO.matcher(text).matches()) {
+                parsed = LocalDate.parse(text);
             }
-            if (ISO.matcher(text).matches()) {
-                return LocalDate.parse(text);
+            if (parsed != null) {
+                if (parsed.getYear() < 1) {
+                    throw new IllegalStateException(PROPERTY + "(APP_AS_OF)의 연도는 0001 이상이어야 합니다");
+                }
+                return parsed;
             }
         } catch (DateTimeParseException e) {
             // 아래에서 같은 메시지로 실패

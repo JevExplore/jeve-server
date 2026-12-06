@@ -85,6 +85,7 @@ class DurationMonthsTest {
 
     @Test
     void 참여_중_줄은_매일_다시_세서_오늘까지로_맞춤() {
+        jdbc.execute("SET LOCAL jeve.as_of = ''");
         // 3개월 전 시작, 1년 뒤 끝날 예정 → 오늘까지 3개월
         insertCareer("ZQ001-003", "DATE '" + TODAY.minusMonths(3) + "'", "DATE '" + TODAY.plusYears(1) + "'", null, "planned");
         assertThat(careerMonths("ZQ001-003")).isEqualTo(3);

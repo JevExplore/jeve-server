@@ -12,7 +12,7 @@ CREATE OR REPLACE FUNCTION work.as_of_date()
     LANGUAGE sql
     STABLE
 AS $$
-    SELECT coalesce(nullif(current_setting('jeve.as_of', true), '')::date,
+    SELECT coalesce(nullif(btrim(current_setting('jeve.as_of', true)), '')::date,
                     (now() AT TIME ZONE 'Asia/Seoul')::date)
 $$;
 

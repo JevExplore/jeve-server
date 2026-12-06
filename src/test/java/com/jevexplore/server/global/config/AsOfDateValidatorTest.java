@@ -24,8 +24,23 @@ class AsOfDateValidatorTest {
 
     @Test
     void 틀린_형식이나_없는_날짜는_시작_실패() {
-        for (String value : new String[]{"2026/12/01", "20261301", "2026-02-30", "x';DROP", "202612011"}) {
+        for (String value : new String[]{"2026/12/01", "20261301", "2026-02-30", "0000-01-01", "00000101", "x';DROP", "202612011"}) {
             assertThatThrownBy(() -> AsOfDateValidator.parse(value)).isInstanceOf(IllegalStateException.class);
         }
+    }
+
+    @Test
+    void 검증_뒤_공백이나_8자리_날짜를_표준_형식으로_정규화() {
+        var blankEnv = new org.springframework.mock.env.MockEnvironment().withProperty(AsOfDateValidator.PROPERTY, "   ");
+        var v1 = new AsOfDateValidator();
+        v1.setEnvironment(blankEnv);
+        v1.postProcessBeanFactory(null);
+        assertThat(blankEnv.getProperty(AsOfDateValidator.PROPERTY)).isEqualTo("");
+
+        var dateEnv = new org.springframework.mock.env.MockEnvironment().withProperty(AsOfDateValidator.PROPERTY, " 20261201 ");
+        var v2 = new AsOfDateValidator();
+        v2.setEnvironment(dateEnv);
+        v2.postProcessBeanFactory(null);
+        assertThat(dateEnv.getProperty(AsOfDateValidator.PROPERTY)).isEqualTo("2026-12-01");
     }
 }
