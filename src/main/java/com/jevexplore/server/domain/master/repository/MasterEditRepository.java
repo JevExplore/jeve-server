@@ -12,7 +12,7 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * 마스터 추가 쓰기 저장소 (#150). client · project · tech · role만.
+ * 마스터 추가 쓰기 저장소 (#150). client · project · tech · program만.
  * 같은 종류 추가는 트랜잭션 자문 잠금(master:{type})으로 줄 세워서 번호와 이름 확인이 겹치지 않게 함
  */
 @Repository
@@ -49,10 +49,14 @@ public class MasterEditRepository {
      * 코드 순으로 코드, 목록에 보이는 이름(displayColumn), 이름 칸들(nameColumns, NULL 뺌).
      * 칸 이름은 MasterSpec 상수에서만 와서 SQL에 그대로 넣음
      */
-    public List<NamedMaster> findNames(MasterType type, String displayColumn, List<String> nameColumns) {
-        String sql = "SELECT %s AS code, %s AS name, ARRAY[%s]::text[] AS fields FROM master.%s ORDER BY code"
-                .formatted(idColumn(type), displayColumn, String.join(", ", nameColumns), type.value());
-        return jdbc.query(sql, Map.of(), (rs, i) -> {
+    public List<NamedMaster> findNames(MasterType type, String displayColumn, List<String> nameColumns,
+                                       String scopeColumn, String scopeValue) {
+        // scopeColumn이 있으면 그 칸이 scopeValue인 행만 (사업 묶음의 고객사). 칸 이름은 MasterSpec 상수에서만 옴
+        String where = scopeColumn == null ? "" : " WHERE " + scopeColumn + " = :scope";
+        String sql = "SELECT %s AS code, %s AS name, ARRAY[%s]::text[] AS fields FROM master.%s%s ORDER BY code"
+                .formatted(idColumn(type), displayColumn, String.join(", ", nameColumns), type.value(), where);
+        Map<String, Object> params = scopeColumn == null ? Map.of() : Map.of("scope", scopeValue);
+        return jdbc.query(sql, params, (rs, i) -> {
             java.sql.Array array = rs.getArray("fields");
             try {
                 List<String> fields = Arrays.stream((String[]) array.getArray()).filter(Objects::nonNull).toList();
@@ -67,6 +71,18 @@ public class MasterEditRepository {
         Boolean exists = jdbc.queryForObject(
                 "SELECT EXISTS (SELECT 1 FROM master.%s WHERE %s = :code)".formatted(type.value(), idColumn(type)),
                 Map.of("code", code), Boolean.class);
+        return Boolean.TRUE.equals(exists);
+    }
+
+    /** 사업 묶음이 해당 고객사 소속으로 존재하는지 확인 (프로젝트에 다른 고객사 사업 묶음 연결 방지) */
+    public boolean existsProgramForClient(String programId, String clientId) {
+        Boolean exists = jdbc.queryForObject("""
+                        SELECT EXISTS (
+                            SELECT 1 FROM master.program
+                             WHERE program_id = :programId AND client_id = :clientId
+                        )
+                        """,
+                Map.of("programId", programId, "clientId", clientId), Boolean.class);
         return Boolean.TRUE.equals(exists);
     }
 

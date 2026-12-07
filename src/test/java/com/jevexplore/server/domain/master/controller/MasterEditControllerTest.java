@@ -134,7 +134,7 @@ class MasterEditControllerTest {
     }
 
     @Test
-    void 고객사_기술_역할을_추가한다() throws Exception {
+    void 고객사_기술_사업묶음을_추가한다() throws Exception {
         create("{\"type\": \"client\", \"name\": \"ZM 새 주식회사\", \"displayName\": \"ZM새고객\", \"domainId\": \"DZM1\", \"abbr\": \" \"}")
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.result.code").value(lastCode("client", "C")))
@@ -157,12 +157,23 @@ class MasterEditControllerTest {
                 .andExpect(jsonPath("$.result.code").value(lastCode("tech", "S")))
                 .andExpect(jsonPath("$.result.category").value("ZM 분류"));
 
-        create("{\"type\": \"role\", \"name\": \"ZMQA\", \"roleGroup\": \"품질\", \"koName\": \"ZM 품질관리자\"}")
+        create("""
+                {"type":"program","name":"ZM 새 사업","clientId":"CZM1","programType":"단계형"}
+                """)
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.result.code").value(lastCode("role", "R")))
-                .andExpect(jsonPath("$.result.category").value("품질"));
-        assertThat(jdbc.queryForObject("SELECT ko_name FROM master.role WHERE name = 'ZMQA'", String.class))
-                .isEqualTo("ZM 품질관리자");
+                .andExpect(jsonPath("$.result.code").value(lastCode("program", "B")))
+                .andExpect(jsonPath("$.result.category").value("ZM고객 · 단계형"));
+        String code = lastCode("program", "B");
+        assertThat(jdbc.queryForMap("""
+                SELECT change, status, after_value->>'client_id' AS client, after_value->>'type' AS type
+                  FROM master.change_log WHERE entity = 'program' AND entity_key = ?
+                """, code)).containsEntry("change", "create").containsEntry("status", "applied")
+                .containsEntry("client", "CZM1").containsEntry("type", "단계형");
+        mockMvc.perform(get(API).param("type", "program").param("query", code)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.entries[0].code").value(code))
+                .andExpect(jsonPath("$.result.entries[0].name").value("ZM 새 사업"));
     }
 
     @Test
@@ -191,14 +202,30 @@ class MasterEditControllerTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.result.code").value("CZM1"));
 
-        // 역할은 한글 이름과도 맞춰 봄
-        create("{\"type\": \"role\", \"name\": \"ZM 프로젝트관리자\", \"roleGroup\": \"관리\"}")
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.result.code").value("RZM1"));
+        create("""
+                {"type":"program","name":"ZM 사업 묶음","clientId":"CZM1","programType":"일반"}
+                """).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.result.code").value("BZM1"));
+        create("""
+                {"type":"program","name":"ZM Boot","clientId":"CZM1","programType":"일반"}
+                """).andExpect(status().isCreated());
 
-        // 다른 종류의 같은 이름은 괜찮음
-        create("{\"type\": \"role\", \"name\": \"ZM Boot\", \"roleGroup\": \"실무\"}")
-                .andExpect(status().isCreated());
+        // 사업 묶음은 같은 고객사 안에서만 이름을 비교함: 다른 고객사의 같은 이름은 별개 사업
+        jdbc.update("""
+                INSERT INTO master.client (client_id, name, display_name, abbr, domain_id)
+                VALUES ('CZM2', 'ZM 두번째 주식회사', 'ZM두번째', 'ZM2', 'DZM1')
+                """);
+        create("""
+                {"type":"program","name":" zm  사업 묶음 ","clientId":"CZM2","programType":"대형"}
+                """).andExpect(status().isCreated());
+        create("""
+                {"type":"program","name":"ZM 사업 묶음","clientId":"CZM2","programType":"일반"}
+                """).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.result.code").value(lastCode("program", "B")));
+        create("""
+                {"type":"program","name":"ZM 사업 묶음","clientId":"CZM1","programType":"일반"}
+                """).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.result.code").value("BZM1"));
 
         // 활성 별칭과 같은 표기는 막고, 끈 별칭(최신 revision inactive)은 괜찮음
         alias("tech", "zm spring", "SZM1", "active", 1);
@@ -225,15 +252,25 @@ class MasterEditControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("COMMON400"))
                 .andExpect(jsonPath("$.result").value(nullValue()));
-        // 필수 칸 없음, 공백뿐인 이름, 종료일이 시작일보다 앞, 칸 길이 초과(역할 이름 50자), NUL
+        // 필수 칸 없음, 공백뿐인 이름, 종료일이 시작일보다 앞, 칸 길이 초과(사업 묶음 이름 300자), NUL
         create("{\"type\": \"tech\", \"name\": \"ZM 분류 없음\"}").andExpect(status().isBadRequest());
         create("{\"type\": \"tech\", \"name\": \"   \", \"category\": \"ZM 분류\"}").andExpect(status().isBadRequest());
         create("""
                 {"type": "project", "name": "ZM 거꾸로", "clientId": "CZM1", "domainId": "DZM1",
                  "contractStart": "2026-12-31", "contractEnd": "2026-01-01"}
                 """).andExpect(status().isBadRequest());
-        create("{\"type\": \"role\", \"name\": \"" + "가".repeat(51) + "\", \"roleGroup\": \"관리\"}")
-                .andExpect(status().isBadRequest());
+        create("""
+                {"type":"role","name":"ZM 역할","roleGroup":"관리"}
+                """).andExpect(status().isBadRequest());
+        create("""
+                {"type":"program","name":"ZM 유형 오류","clientId":"CZM1","programType":"기타"}
+                """).andExpect(status().isBadRequest());
+        create("""
+                {"type":"program","name":"ZM 고객사 누락","programType":"일반"}
+                """).andExpect(status().isBadRequest());
+        create("""
+                {"type":"program","name":"ZM 긴 이름","clientId":"CZM1","programType":"일반"}
+                """.replace("ZM 긴 이름", "가".repeat(301))).andExpect(status().isBadRequest());
         create("{\"type\": \"tech\", \"name\": \"ZM\\u0000NUL\", \"category\": \"ZM 분류\"}")
                 .andExpect(status().isBadRequest());
         // 짝 없는 서로게이트는 UTF-8로 저장하면 ?로 바뀌어서 거절
@@ -273,6 +310,42 @@ class MasterEditControllerTest {
                 .andExpect(status().isNotFound());
         create("{\"type\": \"client\", \"name\": \"ZM 없는 도메인\", \"displayName\": \"ZM없는\", \"domainId\": \"D9999X\"}")
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void 프로젝트_생성_시_같은_고객사의_사업묶음만_연결할_수_있다() throws Exception {
+        jdbc.update("""
+                INSERT INTO master.client (client_id, name, display_name, abbr, domain_id)
+                VALUES ('CZM2', 'ZM 두번째 주식회사', 'ZM두번째', 'ZM2', 'DZM1')
+                """);
+        create("""
+                {"type":"program","name":"ZM 사업 묶음","clientId":"CZM2","programType":"일반"}
+                """).andExpect(status().isCreated());
+        String client2Program = lastCode("program", "B");
+
+        // 같은 고객사의 사업 묶음은 201
+        create("""
+                {"type":"project","name":"ZM 고객1 프로젝트","clientId":"CZM1","domainId":"DZM1",
+                 "programId":"BZM1","contractStart":"2026-01-01","contractEnd":"2026-12-31"}
+                """).andExpect(status().isCreated());
+        create("""
+                {"type":"project","name":"ZM 고객2 프로젝트","clientId":"CZM2","domainId":"DZM1",
+                 "programId":"%s","contractStart":"2026-01-01","contractEnd":"2026-12-31"}
+                """.formatted(client2Program)).andExpect(status().isCreated());
+
+        // 다른 고객사의 동명 사업 묶음 코드는 404 MASTER4041
+        create("""
+                {"type":"project","name":"ZM 잘못된 묶음1","clientId":"CZM1","domainId":"DZM1",
+                 "programId":"%s","contractStart":"2026-01-01","contractEnd":"2026-12-31"}
+                """.formatted(client2Program))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("MASTER4041"));
+        create("""
+                {"type":"project","name":"ZM 잘못된 묶음2","clientId":"CZM2","domainId":"DZM1",
+                 "programId":"BZM1","contractStart":"2026-01-01","contractEnd":"2026-12-31"}
+                """)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("MASTER4041"));
     }
 
     private ResultActions create(String body) throws Exception {

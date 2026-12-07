@@ -48,7 +48,7 @@ public class AdminDashboardController {
                     + "actor(처리자 userId 또는 jev 같은 값)는 여러 번 주면 OR. since는 이 시각 이후(ISO-8601, 예: 2026-12-03T00:00:00+09:00). "
                     + "q는 표기·결과 코드·이름·처리자(표시 이름, 로그인 아이디 포함)·사람 ID 검색. "
                     + "counts({all, review, auto, dictionary, master})는 source만 빼고 나머지 조건을 건 출처별 건수(탭 옆 숫자). "
-                    + "master(master.change_log의 추가 기록)는 정규화 서버가 같이 읽어 줘야 나옴. 정규화 서버가 아직 master를 모르면 source=master는 400 REVIEW4001이고 counts에 master가 없음. "
+                    + "master(master.change_log의 추가 기록)는 정규화 서버가 같이 읽어 줘야 나옴. 사업 묶음(B 코드)은 jeve-jev#87 배포부터 포함. 정규화 서버가 아직 master를 모르면 source=master는 400 REVIEW4001이고 counts에 master가 없음. "
                     + "실패: 400 COMMON400, 502 REVIEW5021")
     @GetMapping("/changes")
     public ApiResponse<Map<String, Object>> listChanges(

@@ -56,7 +56,7 @@ public class MasterEditService {
         // 번호 매기기와 이름 확인이 같은 종류의 다른 추가와 엇갈리지 않게 커밋까지 잠금
         repository.lockType(type);
         checkReferences(master.references());
-        checkDuplicate(spec, master.names());
+        checkDuplicate(spec, master.names(), master.references().get(MasterType.CLIENT));
 
         // 9999를 넘으면 자릿수가 늘어남(P10000). 숫자는 로캘과 상관없이 ASCII로
         String code = spec.prefix() + String.format(Locale.ROOT, "%04d", repository.nextNumber(type, spec.prefix()));
@@ -90,6 +90,9 @@ public class MasterEditService {
                 references.put(field.reference(), code);
             }
         }
+        if (spec == MasterSpec.PROGRAM && !MasterSpec.PROGRAM_TYPES.contains(columns.get("type"))) {
+            throw new ApiException(ErrorStatus.BAD_REQUEST);
+        }
         // 계약 기간이 있는 종류(project)는 종료일이 시작일과 같거나 뒤
         if (columns.get("contract_start") instanceof LocalDate start && columns.get("contract_end") instanceof LocalDate end
                 && end.isBefore(start)) {
@@ -100,7 +103,10 @@ public class MasterEditService {
 
     private void checkReferences(Map<MasterType, String> references) {
         for (Map.Entry<MasterType, String> reference : references.entrySet()) {
-            if (!repository.exists(reference.getKey(), reference.getValue())) {
+            boolean exists = reference.getKey() == MasterType.PROGRAM && references.containsKey(MasterType.CLIENT)
+                    ? repository.existsProgramForClient(reference.getValue(), references.get(MasterType.CLIENT))
+                    : repository.exists(reference.getKey(), reference.getValue());
+            if (!exists) {
                 throw new ApiException(ErrorStatus.MASTER_REFERENCE_NOT_FOUND);
             }
         }
@@ -108,17 +114,22 @@ public class MasterEditService {
 
     /**
      * 같은 종류 이름 칸과 같거나(대소문자·공백 무시), 같은 표기가 활성 별칭으로 있으면 409.
-     * 비교는 별칭 사전 조회 키와 같은 정규화(AliasKeyNormalizer)로 함. 이름이 먼저, 그다음 별칭, 각각 코드 순으로 첫 번째를 알려 줌
+     * 비교는 별칭 사전 조회 키와 같은 정규화(AliasKeyNormalizer)로 함. 이름이 먼저, 그다음 별칭, 각각 코드 순으로 첫 번째를 알려 줌.
+     * 사업 묶음은 고객사에 속해서 같은 고객사 안에서만 이름을 비교함 (다른 고객사의 같은 이름은 별개 사업)
      */
-    private void checkDuplicate(MasterSpec spec, List<String> names) {
+    private void checkDuplicate(MasterSpec spec, List<String> names, String clientId) {
         MasterType type = spec.type();
         Set<String> keys = names.stream().map(AliasKeyNormalizer::normalize).collect(Collectors.toSet());
-        List<NamedMaster> existing = repository.findNames(type, spec.displayColumn(), spec.nameColumns());
+        List<NamedMaster> existing = type == MasterType.PROGRAM
+                ? repository.findNames(type, spec.displayColumn(), spec.nameColumns(), "client_id", clientId)
+                : repository.findNames(type, spec.displayColumn(), spec.nameColumns(), null, null);
         for (NamedMaster master : existing) {
             if (master.fields().stream().map(AliasKeyNormalizer::normalize).anyMatch(keys::contains)) {
                 throw conflict(type, master.code(), master.name(), "name");
             }
         }
+        // rule_version은 client · tech · role · project 별칭만 허용한다.
+        if (type == MasterType.PROGRAM) return;
         String code = dictionaryQueryService.findActiveAliasCode(type.value(), names).orElse(null);
         if (code != null) {
             String name = existing.stream().filter(master -> master.code().equals(code))
