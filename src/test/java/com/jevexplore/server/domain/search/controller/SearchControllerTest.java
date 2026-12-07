@@ -833,6 +833,46 @@ class SearchControllerTest {
     }
 
     @Test
+    void 긴_조건_블록은_재생성하고_원문이_필요한_긴_쿼리는_열_수_있는_다른_단계를_준다() throws Exception {
+        UUID userId = user.getUserId();
+        String boundaryCypher = "RETURN '" + "🙂".repeat(9_991) + "'";
+        String oversizedCypher = boundaryCypher + " ";
+        UUID historyId = questionHistoryRepository.create(userId, "경계 길이", 1,
+                new ResultQuery(boundaryCypher, Map.of()));
+        Map<String, Object> structured = JsonPath.parse("""
+                {"result":{"fallback":null,"blocks":[],"answer_shape":{"type":"find"}},
+                 "session":{"question":"조건 블록","decomposed":{}}}
+                """).json();
+        Map<String, Object> fallback = Map.of(
+                "result", Map.of("fallback", Map.of("reason", "complex"), "blocks", List.of()),
+                "session", Map.of("question", "원문 실행", "decomposed", Map.of()));
+        assertThat(questionHistoryRepository.appendFollowup(historyId, userId, 1, "조건 블록", 2,
+                new ResultQuery(oversizedCypher, structured))).contains(2);
+        assertThat(questionHistoryRepository.appendFollowup(historyId, userId, 2, "원문 실행", 3,
+                new ResultQuery(oversizedCypher, fallback))).contains(3);
+        String path = "/api/v1/search/histories/" + historyId + "/result";
+
+        agent.reset();
+        mockMvc.perform(get(path).header("Authorization", "Bearer " + token))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SEARCH4091"))
+                .andExpect(jsonPath("$.result.steps[*].replayable").value(contains(true, true, false)));
+        assertThat(agent.lastPath()).isNull();
+
+        agent.respond(200, ready(UUID.randomUUID().toString(), 2));
+        mockMvc.perform(get(path).param("step", "2").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.selectedStep").value(2));
+        assertThat(JsonPath.<String>read(agent.lastBody(), "$.cypher")).isEmpty();
+        assertThat(JsonPath.<String>read(agent.lastBody(), "$.cypher_params.session.question")).isEqualTo("조건 블록");
+
+        agent.respond(200, ready(UUID.randomUUID().toString(), 1));
+        mockMvc.perform(get(path).param("step", "1").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+        assertThat(JsonPath.<String>read(agent.lastBody(), "$.cypher")).isEqualTo(boundaryCypher);
+    }
+
+    @Test
     void 마지막_단계가_재현_불가면_409에_열_수_있는_앞_단계를_준다() throws Exception {
         String first = UUID.randomUUID().toString();
         agent.respond(200, """

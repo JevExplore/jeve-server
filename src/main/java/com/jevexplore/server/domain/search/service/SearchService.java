@@ -2,14 +2,13 @@ package com.jevexplore.server.domain.search.service;
 
 import com.jevexplore.server.domain.search.client.SearchAgentClient;
 import com.jevexplore.server.domain.search.dto.AgentSearchResponse;
+import com.jevexplore.server.domain.search.dto.HistoryStepResponse;
 import com.jevexplore.server.domain.search.dto.SearchQuestionRequest;
 import com.jevexplore.server.domain.search.dto.SearchResponse;
 import com.jevexplore.server.domain.search.repository.HistoryLink;
 import com.jevexplore.server.domain.search.repository.QuestionHistoryRepository.ResultQuery;
-import com.jevexplore.server.domain.search.repository.QuestionHistoryRepository.StoredQuery;
 import com.jevexplore.server.domain.search.repository.QuestionHistoryRepository.SavedStep;
-import com.jevexplore.server.domain.search.dto.HistoryStepResponse;
-import java.util.stream.IntStream;
+import com.jevexplore.server.domain.search.repository.QuestionHistoryRepository.StoredQuery;
 import com.jevexplore.server.domain.search.repository.SearchSessionHistoryRepository;
 import com.jevexplore.server.global.exception.ApiException;
 import com.jevexplore.server.global.exception.ErrorStatus;
@@ -22,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 /**
  * userId를 같이 넘겨서 에이전트가 세션 주인을 확인함 (남의 sessionId로 이어서 검색 못 하게).
@@ -99,14 +99,15 @@ public class SearchService {
             throw new ApiException(ErrorStatus.BAD_REQUEST);
         }
         SavedStep saved = stored.step(step);
+        Optional<String> cypher = replayCypher(saved);
         ErrorStatus notReplayable = ErrorStatus.SEARCH_HISTORY_NOT_REPLAYABLE;
-        if (saved == null || !saved.replayable()) {
+        if (cypher.isEmpty()) {
             throw new ApiException(notReplayable, Map.of("selectedStep", step, "steps", describeSteps(stored, step)));
         }
         List<String> questions = stored.questions().subList(0, step);
         SearchResponse response;
         try {
-            response = SearchResponse.from(searchAgentClient.replay(questions, saved.cypher(), saved.cypherParams(), userId));
+            response = SearchResponse.from(searchAgentClient.replay(questions, cypher.get(), saved.cypherParams(), userId));
         } catch (ApiException error) {
             if (error.getErrorStatus() != notReplayable) throw error;
             throw new ApiException(notReplayable, Map.of("selectedStep", step, "steps", describeSteps(stored, step)));
@@ -128,8 +129,12 @@ public class SearchService {
             return new HistoryStepResponse(number, stored.questions().get(number - 1),
                     details == null ? null : details.resultCount(),
                     details == null ? (number == 1 ? stored.createdAt() : null) : details.askedAt(),
-                    number != failedStep && details != null && details.replayable());
+                    number != failedStep && replayCypher(details).isPresent());
         }).toList();
+    }
+
+    private static Optional<String> replayCypher(SavedStep step) {
+        return step == null ? Optional.empty() : SearchAgentClient.replayCypher(step.cypher(), step.cypherParams());
     }
 
     /** 결과를 만든 쿼리 (에이전트가 안 주면 둘 다 null → '' 저장, 다시 열기 불가) */

@@ -203,9 +203,6 @@ public class QuestionHistoryRepository {
     }
 
     public record SavedStep(String cypher, Map<String, Object> cypherParams, Integer resultCount, Instant askedAt) {
-        public boolean replayable() {
-            return cypher != null && !cypher.isBlank();
-        }
     }
 
     /** ready 결과를 만든 쿼리 (에이전트 명세 2절 [요청]). 둘 다 null일 수 있음 */
