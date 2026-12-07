@@ -35,10 +35,11 @@ public class MasterEditController {
                     + "(단계형·일반·연도별 운영·연도별 용역·대형 중 하나). role · domain은 만들 수 없어서 400 COMMON400. "
                     + "그 종류에 없는 칸은 무시. 글자는 앞뒤 공백을 빼고 저장. "
                     + "코드는 서버가 종류별 다음 번호로 매김(C·P·S·B + 4자리, 예: P1065. 9999를 넘으면 P10000처럼 자릿수가 늘어남). 날짜는 YYYY-MM-DD. "
-                    + "같은 종류에 이름 칸(고객사 정식·표시 이름·약어 포함)이 대소문자·공백 무시하고 같거나, "
-                    + "같은 표기가 별칭 사전에 활성 별칭으로 있으면 409 MASTER4091이고 result에 겹친 마스터 {type, code, name, matchedBy}를 줌. "
+                    + "사업 묶음은 같은 고객사 안에서만 이름을 비교하며, 다른 고객사의 같은 이름은 허용. "
+                    + "같은 범위에서 이름 칸(고객사 정식·표시 이름·약어 포함)이 대소문자·공백 무시하고 같거나, "
+                    + "별칭을 지원하는 종류에서 같은 표기가 활성 별칭이면 409 MASTER4091이고 result에 겹친 마스터 {type, code, name, matchedBy}를 줌. "
                     + "같은 트랜잭션에서 master.change_log(status applied, change create)를 남김. "
-                    + "정규화 워커가 새 마스터를 읽는 건 jeve-jev 쪽 작업이라 반영 전까지는 같은 이름이 또 검토로 올 수 있음. "
+                    + "정규화 워커는 변경 이력과 마스터 행 수 변화를 감지해 새 마스터를 다시 읽음(jeve-jev#76). "
                     + "성공은 201(result = MasterCreateResponse). "
                     + "실패: 400 COMMON400(type·필수 칸·길이·날짜·짝 없는 서로게이트), 404 MASTER4041(고객사·도메인·사업 묶음 코드 없음), 409 MASTER4091")
     // Springdoc은 ResponseEntity로 정한 201을 못 읽어 200으로 적으니 성공과 충돌 응답을 직접 선언 (이름 충돌은 swagger ApiResponse를 풀네임으로)
