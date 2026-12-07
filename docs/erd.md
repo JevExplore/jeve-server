@@ -713,17 +713,25 @@ Neo4j 반영 이벤트 큐 (participation, person_tech)
   - **배포 체크리스트** (이 변경을 처음 배포할 때. 머지가 곧 배포라 순서를 지킴)
     - [ ] 머지 전: jeve-jev에서 기준일을 DB 접속에 넘기는 변경(`jeve-jev#82`)이 배포돼 롤아웃이 끝났고 이전 jev 파드가 없는지, `JEVE_AS_OF`가 `20261201`인지 확인
     - [ ] 머지 후: `deploy` 워크플로의 롤아웃이 성공했고 jeve-server 이전 파드가 모두 종료됐는지 확인 (`kubectl -n p2-3 get pods -l app=jeve-server`가 모두 새 이미지)
-    - [ ] 각 서비스(jeve-jev·jeve-server)가 연 실제 DB 접속에서 별도 `SET` 없이 아래 확인 SQL이 `true`인지 확인 (수동 보정 SQL은 `SET LOCAL`을 직접 넣으므로 파드 접속 설정 누락을 따로 확인해야 함)
+    - [ ] 두 서비스의 앱 접속이 기준일을 실제로 받는지 확인 (`psql`로 새로 연 세션은 앱 접속과 별개라 `current_setting`이 비어 보이므로 앱 쪽에서 확인. 아래 "접속 기준일 확인" 명령)
     - [ ] 아래 보정 SQL 실행. 바뀐 줄 수를 돌려주고, 한 번 더 실행해서 `0`이면 기준일과 맞은 것
-    - [ ] 배포 기록(PR 댓글)에 접속 기준일 확인 결과(`true`), 첫 실행의 바뀐 줄 수, 두 번째 실행의 `0`을 남김
+    - [ ] 배포 기록(PR 댓글)에 접속 기준일 확인 결과(서버 로그의 `접속 기준일=2026-12-01`, jev 명령의 `20261201`), 첫 실행의 바뀐 줄 수, 두 번째 실행의 `0`을 남김
   - 이 SQL을 빼먹어도 다음 0시 5분(서울)에 새 파드의 `PlannedDurationRefresher`가 맞추지만, 그 전까지 일부 값이 오늘 기준으로 남을 수 있음
   - V9 적용 뒤 이전 서버 이미지로 롤백할 때는 롤백 매니페스트에 `DURATION_REFRESH_ENABLED=false`를 함께 적용 (이전 이미지의 시작·0시 5분 작업이 개월 수를 오늘 기준으로 덮음)
+  - 접속 기준일 확인 (수동 SQL의 `SET LOCAL`과 달리 앱이 실제로 받은 값을 봄)
+    ```bash
+    # jeve-server: 새 파드마다 시작할 때 로그가 남음. 접속 기준일과 적용 기준일이 둘 다 2026-12-01이어야 함
+    kubectl -n p2-3 logs -l app=jeve-server --all-containers --prefix | grep "참여 중 개월 수 다시 셈"
+    # jeve-jev: 앱이 쓰는 접속 설정(app.db.Database)으로 새로 열어 확인. 20261201이 나와야 하고 None이면 JEVE_AS_OF가 접속에 안 들어간 것
+    kubectl -n p2-3 exec deploy/jeve-jev -c jeve-jev -- python -c "
+    from app.db import Database, dsn_from_env
+    db = Database(dsn_from_env(), min_size=1, max_size=1)
+    with db.transaction(write=False) as c:
+        print(c.execute(\"SELECT current_setting('jeve.as_of', true) AS as_of\").fetchone())
+    "
+    ```
   ```sql
-  -- 1) 각 서비스(jeve-jev·jeve-server)가 연 DB 접속에서 별도 SET 없이 실행 (V9 적용 전에도 실행 가능)
-  SELECT NULLIF(current_setting('jeve.as_of', true), '')::date
-         IS NOT DISTINCT FROM DATE '2026-12-01' AS as_of_ok;
-
-  -- 2) jeve-jev와 jeve-server의 롤아웃이 모두 끝난 뒤 실행
+  -- 두 서비스의 롤아웃이 모두 끝나고 위 확인이 끝난 뒤 실행
   BEGIN;
   SET LOCAL jeve.as_of = '2026-12-01';   -- 두 서비스의 기준일과 같은 값
   SELECT work.refresh_planned_durations();

@@ -2,8 +2,11 @@ package com.jevexplore.server.domain.normalization.service;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -17,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @SpringBootTest
 @Transactional
+@ExtendWith(OutputCaptureExtension.class)
 class DurationMonthsTest {
 
 
@@ -140,6 +144,18 @@ class DurationMonthsTest {
         jdbc.queryForObject("SELECT set_config('jeve.as_of', ?, true)", String.class, asOf);
         assertThat(refresher.refresh("테스트")).isGreaterThanOrEqualTo(1);
         assertThat(careerMonths("ZQ001-004")).isEqualTo(3);
+    }
+
+    @Test
+    void 다시_세기_로그에_접속_기준일과_적용_기준일이_남음(CapturedOutput output) {
+        // 앱 접속에 기준일이 실제로 들어갔는지는 psql로는 못 보고(세션이 따로임) 이 로그로 확인한다
+        jdbc.queryForObject("SELECT set_config('jeve.as_of', '2026-12-01', true)", String.class);
+        refresher.refresh("테스트");
+        assertThat(output.getOut()).contains("접속 기준일=2026-12-01 적용 기준일=2026-12-01");
+
+        jdbc.queryForObject("SELECT set_config('jeve.as_of', '', true)", String.class);
+        refresher.refresh("테스트");  // 비면 접속 기준일은 비고 적용 기준일은 오늘(서울)
+        assertThat(output.getOut()).contains("접속 기준일= 적용 기준일=" + today());
     }
 
     @Test
