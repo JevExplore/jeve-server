@@ -10,6 +10,7 @@ import com.jevexplore.server.global.response.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.UUID;
@@ -41,9 +43,9 @@ public class QuestionHistoryController {
 
     @Operation(summary = "결과 다시 열기",
             description = "사이드바에서 기록을 눌렀을 때. 저장된 쿼리로 결과를 다시 만들어서 질문 보내기의 ready와 같은 모양으로 줌. "
-                    + "새 sessionId가 오고, 그걸 previousSessionId로 이어 물으면 같은 기록에 붙음. "
+                    + "step(1부터)을 생략하면 마지막 단계를 열고, 범위를 벗어나면 400. 마지막 단계에서만 같은 기록에 이어 물을 수 있음. "
                     + "questions는 이 기록의 질문 목록으로 처음 질문부터 이어 물은 순서이고 마지막이 지금 결과의 질문 "
-                    + "(예: [\"KEPLA 같이 한 사람\", \"이 중 Java 쓴 사람\"]). 결과는 마지막 단계 것만 옴. "
+                    + "(예: [\"KEPLA 같이 한 사람\", \"이 중 Java 쓴 사람\"]). steps는 전체 단계의 질문·인원·시각·재현 가능 여부, selectedStep은 연 단계, canFollowUp은 마지막 단계 여부. "
                     + "결과는 지금 그래프 기준이라 처음 봤을 때와 다를 수 있음. "
                     + "409 SEARCH4091: 저장된 쿼리가 없거나(쿼리 없는 ready였던 기록), "
                     + "에이전트가 지금 그래프로 다시 만들 수 없다고 할 때(기록 손상, 저장 쿼리 검사 실패, 결과 모양 불일치). "
@@ -52,8 +54,10 @@ public class QuestionHistoryController {
                     + "없거나 남의 기록이면 404 SEARCH4043, 에이전트 실패는 502 SEARCH5021, "
                     + "이어 물을 연결을 못 남기면(Redis 장애) 503 SEARCH5031 → 잠시 뒤 다시 열기")
     @GetMapping("/{historyId}/result")
-    public ApiResponse<SearchResponse> reopen(@PathVariable UUID historyId, Authentication authentication) {
-        return ApiResponse.onSuccess(searchService.reopen(authentication.getName(), historyId));
+    public ApiResponse<SearchResponse> reopen(@PathVariable UUID historyId,
+                                              @RequestParam(required = false) @Min(1) Integer step,
+                                              Authentication authentication) {
+        return ApiResponse.onSuccess(searchService.reopen(authentication.getName(), historyId, step));
     }
 
     @Operation(summary = "이름 변경·고정",

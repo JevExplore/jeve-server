@@ -126,11 +126,12 @@ class SearchServiceTest {
     @Test
     void 다시_열기_응답이_ready가_아니거나_세션이_없으면_502() {
         UUID historyId = UUID.randomUUID();
-        when(histories.replayableQuery(user, historyId)).thenReturn(
-                new QuestionHistoryRepository.StoredQuery(List.of("질문"), "MATCH (p) RETURN p", Map.of(), 1));
+        when(histories.storedQuery(user, historyId)).thenReturn(
+                new QuestionHistoryRepository.StoredQuery(List.of("질문"), 1,
+                        new QuestionHistoryRepository.SavedStep("MATCH (p) RETURN p", Map.of(), null, null), Map.of(), null));
         when(agent.replay(any(), any(), any(), eq(user.toString()))).thenReturn(ready(null));
 
-        assertThatThrownBy(() -> service.reopen(user.toString(), historyId))
+        assertThatThrownBy(() -> service.reopen(user.toString(), historyId, null))
                 .isInstanceOf(ApiException.class)
                 .extracting(e -> ((ApiException) e).getErrorStatus())
                 .isEqualTo(ErrorStatus.SEARCH_UPSTREAM_FAILED);
@@ -140,12 +141,13 @@ class SearchServiceTest {
     @Test
     void 다시_열기에서_세션_연결을_못_남기면_503() {
         UUID historyId = UUID.randomUUID();
-        when(histories.replayableQuery(user, historyId)).thenReturn(
-                new QuestionHistoryRepository.StoredQuery(List.of("질문"), "MATCH (p) RETURN p", Map.of(), 3));
+        when(histories.storedQuery(user, historyId)).thenReturn(
+                new QuestionHistoryRepository.StoredQuery(List.of("질문", "질문2", "질문3"), 3,
+                        new QuestionHistoryRepository.SavedStep("MATCH (p) RETURN p", Map.of(), null, null), Map.of(), null));
         when(agent.replay(any(), any(), any(), eq(user.toString()))).thenReturn(ready("s-9"));
         when(sessions.save("s-9", user, new HistoryLink(historyId, 3))).thenReturn(false);
 
-        assertThatThrownBy(() -> service.reopen(user.toString(), historyId))
+        assertThatThrownBy(() -> service.reopen(user.toString(), historyId, null))
                 .isInstanceOf(ApiException.class)
                 .extracting(e -> ((ApiException) e).getErrorStatus())
                 .isEqualTo(ErrorStatus.SEARCH_HISTORY_LINK_UNAVAILABLE);

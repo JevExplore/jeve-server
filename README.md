@@ -99,7 +99,7 @@ curl -X POST localhost:8080/api/v1/admin/users \
 - `GET /api/v1/search/histories`: 내 기록 `{histories: [{historyId, title, question, pinned, resultCount, askedAt, updatedAt}]}`. 최근 순, 최대 100건
 - `PATCH /api/v1/search/histories/{historyId}`: `{"title": "..."}`, `{"pinned": true}` 처럼 바꿀 칸만. title `""`이면 처음 질문으로 되돌림. 순서는 안 바뀜
 - `DELETE /api/v1/search/histories/{historyId}`: 목록에서 숨김
-- `GET /api/v1/search/histories/{historyId}/result`: 결과 다시 열기. 저장된 쿼리(ERD `cypher`, `cypher_params`)로 에이전트가 다시 만듦. 저장된 쿼리가 없거나 에이전트가 지금 그래프로 다시 만들 수 없으면(`NOT_REPLAYABLE`) 409 `SEARCH4091`. 409면 자동으로 다시 검색하지 말고 "다시 열 수 없음"을 보여 주고 사용자가 고를 때만 새 검색 (자동이면 열 때마다 새 기록이 쌓임)
+- `GET /api/v1/search/histories/{historyId}/result?step=2`: 결과 다시 열기. 1부터 세는 단계 번호를 생략하면 마지막 단계를 열고, 응답의 `steps`에 전체 단계 메타데이터를 포함함. 선택한 단계의 저장 쿼리로 에이전트가 다시 만듦. 저장된 쿼리가 없거나 에이전트가 지금 그래프로 다시 만들 수 없으면(`NOT_REPLAYABLE`) 409 `SEARCH4091`. 409면 자동으로 다시 검색하지 말고 "다시 열 수 없음"을 보여 주고 사용자가 고를 때만 새 검색 (자동이면 열 때마다 새 기록이 쌓임)
 - 없거나 남의 기록이면 404 `SEARCH4043`
 
 ## 마스터 데이터 (ADMIN)

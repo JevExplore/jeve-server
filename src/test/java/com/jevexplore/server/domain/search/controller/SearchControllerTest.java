@@ -6,6 +6,7 @@ import com.jevexplore.server.domain.auth.repository.AppUserRepository;
 import com.jevexplore.server.domain.search.repository.HistoryLink;
 import com.jevexplore.server.domain.search.repository.QuestionHistoryRepository;
 import com.jevexplore.server.domain.search.repository.QuestionHistoryRepository.QuestionHistoryRow;
+import com.jevexplore.server.domain.search.repository.QuestionHistoryRepository.ResultQuery;
 import com.jevexplore.server.global.security.JwtProvider;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterAll;
@@ -17,6 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -28,6 +30,7 @@ import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -67,6 +70,9 @@ class SearchControllerTest {
 
     @Autowired
     private JwtProvider jwtProvider;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     @Autowired
     private QuestionHistoryRepository questionHistoryRepository;
@@ -739,7 +745,10 @@ class SearchControllerTest {
         agent.respond(200, readyWithQuery(first));
         String historyId = historyIdOf(askQuestion("{\"question\": \"KEPLA 같이 한 사람\", \"previousSessionId\": null}"));
         String second = UUID.randomUUID().toString();
-        agent.respond(200, readyWithQuery(second));
+        agent.respond(200, """
+                {"status":"ready","session_id":"%s","shape":{"type":"find"},"total":7,"rows":[],
+                 "cypher":"MATCH (m) RETURN m","cypher_params":{"kind":"second"}}
+                """.formatted(second));
         askQuestion("{\"question\": \"이 중 Java 쓴 사람\", \"previousSessionId\": \"" + first + "\"}")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result.questions").doesNotExist());
@@ -749,7 +758,36 @@ class SearchControllerTest {
         agent.respond(200, ready(UUID.randomUUID().toString(), 1));
         mockMvc.perform(get("/api/v1/search/histories/" + historyId + "/result").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result.questions").value(contains("KEPLA 같이 한 사람", "이 중 Java 쓴 사람", "그중 DBA")));
+                .andExpect(jsonPath("$.result.questions").value(contains("KEPLA 같이 한 사람", "이 중 Java 쓴 사람", "그중 DBA")))
+                .andExpect(jsonPath("$.result.selectedStep").value(3))
+                .andExpect(jsonPath("$.result.canFollowUp").value(true))
+                .andExpect(jsonPath("$.result.steps[1].resultCount").value(7))
+                .andExpect(jsonPath("$.result.steps[1].askedAt").isNotEmpty());
+
+        String reopened = UUID.randomUUID().toString();
+        agent.respond(200, ready(reopened, 7));
+        String path = "/api/v1/search/histories/" + historyId + "/result";
+        mockMvc.perform(get(path).param("step", "2").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.selectedStep").value(2))
+                .andExpect(jsonPath("$.result.canFollowUp").value(false))
+                .andExpect(jsonPath("$.result.questions").value(contains("KEPLA 같이 한 사람", "이 중 Java 쓴 사람")))
+                .andExpect(jsonPath("$.result.steps[2].question").value("그중 DBA"));
+        assertThat(agent.lastBody()).contains("\"cypher\":\"MATCH (m) RETURN m\"", "\"kind\":\"second\"")
+                .doesNotContain("그중 DBA");
+        assertThat(sessionHistory.find(reopened, user.getUserId())).contains(new HistoryLink(UUID.fromString(historyId), 2));
+
+        agent.respond(200, readyWithQuery(UUID.randomUUID().toString()));
+        askQuestion("{\"question\":\"과거 분기\",\"previousSessionId\":\"" + reopened + "\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.historyId").doesNotExist());
+        assertThat(questionHistoryRepository.findVisible(UUID.fromString(historyId), user.getUserId()).orElseThrow().lastStep())
+                .isEqualTo(3);
+
+        agent.reset();
+        mockMvc.perform(get(path).param("step", "4").header("Authorization", "Bearer " + token))
+                .andExpect(status().isBadRequest());
+        assertThat(agent.lastPath()).isNull();
     }
 
     private static String readyWithQuery(String sessionId) {
@@ -775,6 +813,27 @@ class SearchControllerTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("SEARCH4091"));
         assertThat(agent.lastPath()).isNull();
+    }
+
+    @Test
+    void 단계_보관_전_기록은_마지막_결과만_다시_열린다() throws Exception {
+        UUID historyId = questionHistoryRepository.create(user.getUserId(), "이전 첫 질문", 1,
+                new ResultQuery("MATCH (p) RETURN p", Map.of()));
+        jdbcTemplate.update("""
+                UPDATE search.query_history SET followups = '["이전 마지막 질문"]', last_step = 2
+                 WHERE history_id = ?
+                """, historyId);
+        String path = "/api/v1/search/histories/" + historyId + "/result";
+        mockMvc.perform(get(path).param("step", "1").header("Authorization", "Bearer " + token))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SEARCH4091"));
+        assertThat(agent.lastPath()).isNull();
+        agent.respond(200, ready(UUID.randomUUID().toString(), 1));
+        mockMvc.perform(get(path).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.steps[0].replayable").value(false))
+                .andExpect(jsonPath("$.result.steps[1].replayable").value(true))
+                .andExpect(jsonPath("$.result.selectedStep").value(2));
     }
 
     @Test

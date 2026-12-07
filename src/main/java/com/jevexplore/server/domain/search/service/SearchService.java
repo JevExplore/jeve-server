@@ -7,6 +7,9 @@ import com.jevexplore.server.domain.search.dto.SearchResponse;
 import com.jevexplore.server.domain.search.repository.HistoryLink;
 import com.jevexplore.server.domain.search.repository.QuestionHistoryRepository.ResultQuery;
 import com.jevexplore.server.domain.search.repository.QuestionHistoryRepository.StoredQuery;
+import com.jevexplore.server.domain.search.repository.QuestionHistoryRepository.SavedStep;
+import com.jevexplore.server.domain.search.dto.HistoryStepResponse;
+import java.util.stream.IntStream;
 import com.jevexplore.server.domain.search.repository.SearchSessionHistoryRepository;
 import com.jevexplore.server.global.exception.ApiException;
 import com.jevexplore.server.global.exception.ErrorStatus;
@@ -15,6 +18,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -83,24 +87,40 @@ public class SearchService {
 
     /**
      * 저장된 기록의 결과 다시 열기 (#81). 저장된 쿼리로 에이전트가 결과를 다시 만들고 새 sessionId를 줌.
-     * 그 세션도 이 기록의 마지막 단계에 이어 둬서, 다시 연 결과에서 이어 물으면 같은 기록에 붙음.
+     * 다시 연 단계에 세션을 연결한다. 기록의 마지막 단계와 일치할 때만 이어 묻기가 이 기록에 붙는다.
      * ready에 새 sessionId가 없으면 이어 물을 수 없는 응답이라 502, 세션 연결을 못 남기면 503.
      * questions는 처음 질문부터 이어 물은 순서 (#145). 화면이 질문 기록 상자를 채우고 마지막 질문을 결과 제목으로 씀
      */
-    public SearchResponse reopen(String userId, UUID historyId) {
+    public SearchResponse reopen(String userId, UUID historyId, Integer requestedStep) {
         UUID user = UUID.fromString(userId);
-        StoredQuery stored = questionHistoryService.replayableQuery(user, historyId);
+        StoredQuery stored = questionHistoryService.storedQuery(user, historyId);
+        int step = requestedStep == null ? stored.lastStep() : requestedStep;
+        if (step < 1 || step > stored.lastStep()) {
+            throw new ApiException(ErrorStatus.BAD_REQUEST);
+        }
+        SavedStep saved = stored.step(step);
+        if (saved == null || !saved.replayable()) {
+            throw new ApiException(ErrorStatus.SEARCH_HISTORY_NOT_REPLAYABLE);
+        }
+        List<String> questions = stored.questions().subList(0, step);
         SearchResponse response = SearchResponse.from(
-                searchAgentClient.replay(stored.questions(), stored.cypher(), stored.cypherParams(), userId));
+                searchAgentClient.replay(questions, saved.cypher(), saved.cypherParams(), userId));
         if (!READY.equals(response.status()) || response.sessionId() == null || response.sessionId().isBlank()) {
             log.warn("검색 에이전트 다시 열기 응답이 ready·session_id 형식이 아님");
             throw new ApiException(ErrorStatus.SEARCH_UPSTREAM_FAILED);
         }
         // 연결을 못 남기면 이 화면에서 이어 물을 때 새 기록이 생겨서, 다시 연 결과를 주지 않고 다시 시도하게 함
-        if (!sessionHistory.save(response.sessionId(), user, new HistoryLink(historyId, stored.lastStep()))) {
+        if (!sessionHistory.save(response.sessionId(), user, new HistoryLink(historyId, step))) {
             throw new ApiException(ErrorStatus.SEARCH_HISTORY_LINK_UNAVAILABLE);
         }
-        return response.withHistoryId(historyId).withQuestions(stored.questions());
+        List<HistoryStepResponse> steps = IntStream.rangeClosed(1, stored.lastStep()).mapToObj(number -> {
+            SavedStep details = stored.step(number);
+            return new HistoryStepResponse(number, stored.questions().get(number - 1),
+                    details == null ? null : details.resultCount(),
+                    details == null ? (number == 1 ? stored.createdAt() : null) : details.askedAt(),
+                    details != null && details.replayable());
+        }).toList();
+        return response.withHistoryId(historyId).withReplay(questions, steps, step, step == stored.lastStep());
     }
 
     /** 결과를 만든 쿼리 (에이전트가 안 주면 둘 다 null → '' 저장, 다시 열기 불가) */
