@@ -113,6 +113,7 @@ curl -X POST localhost:8080/api/v1/admin/users \
   - 필수 칸: project = `name`·`clientId`·`domainId`·`contractStart`·`contractEnd`(`programId` 선택), client = `name`·`displayName`·`domainId`(`abbr` 선택), tech = `name`·`category`, program = `name`·`clientId`·`programType`. 사업 묶음 유형은 단계형·일반·연도별 운영·연도별 용역·대형 중 하나. role·domain 생성은 400 `COMMON400`
   - 코드는 서버가 종류별 다음 번호로 매김 (`C`·`P`·`S`·`B` + 4자리, 꼴이 같은 코드 중 가장 큰 숫자 + 1. 9999를 넘으면 `P10000`처럼 자릿수가 늘어남). 종류별 트랜잭션 자문 잠금(`master:{type}`)으로 동시 추가가 번호·이름 확인에서 엇갈리지 않게 하고, 별칭을 읽을 때 `dict:catalog`를 공유로 잡아 커밋까지 사전 쓰기를 기다리게 함
   - 같은 종류 이름 칸(고객사 정식·표시 이름·약어 포함)과 같거나(별칭 조회 키와 같은 정규화: 대소문자·공백 무시), 별칭을 지원하는 종류에서 같은 표기가 활성 별칭이면 409 `MASTER4091`. 실패지만 `result`에 겹친 마스터 `{type, code, name, matchedBy: name | alias}`를 줌
+  - 사업 묶음은 고객사에 속해서 같은 `clientId` 안에서만 이름을 비교함. 다른 고객사의 같은 이름은 201
   - 고른 고객사·도메인·사업 묶음 코드가 없으면 404 `MASTER4041`, 칸이 비거나 길거나 종료일이 시작일보다 앞이면 400 `COMMON400`
   - 정규화 워커는 변경 이력과 마스터 행 수 변화를 감지해 마스터를 다시 읽음 (jeve-jev#76)
   - 처리 내역(`GET /api/v1/admin/changes`)에는 출처 `master`, 처리 유형 `master_create`로 나옴. 정규화 서버가 `master.change_log`에서 처리 내역을 조립함. 사업 묶음 이력은 JevExplore/jeve-jev#87(12/07 배포)부터 `GET /api/v1/admin/changes?source=master&action=master_create`에서 B 코드로 조회됨. 그 전 버전(기존 마스터 이력만 지원)에서는 200이지만 사업 묶음이 빠짐. `source=master` 자체를 지원하기 전 버전은 400 `REVIEW4001`을 반환함

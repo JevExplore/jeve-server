@@ -210,6 +210,23 @@ class MasterEditControllerTest {
                 {"type":"program","name":"ZM Boot","clientId":"CZM1","programType":"일반"}
                 """).andExpect(status().isCreated());
 
+        // 사업 묶음은 같은 고객사 안에서만 이름을 비교함: 다른 고객사의 같은 이름은 별개 사업
+        jdbc.update("""
+                INSERT INTO master.client (client_id, name, display_name, abbr, domain_id)
+                VALUES ('CZM2', 'ZM 두번째 주식회사', 'ZM두번째', 'ZM2', 'DZM1')
+                """);
+        create("""
+                {"type":"program","name":" zm  사업 묶음 ","clientId":"CZM2","programType":"대형"}
+                """).andExpect(status().isCreated());
+        create("""
+                {"type":"program","name":"ZM 사업 묶음","clientId":"CZM2","programType":"일반"}
+                """).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.result.code").value(lastCode("program", "B")));
+        create("""
+                {"type":"program","name":"ZM 사업 묶음","clientId":"CZM1","programType":"일반"}
+                """).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.result.code").value("BZM1"));
+
         // 활성 별칭과 같은 표기는 막고, 끈 별칭(최신 revision inactive)은 괜찮음
         alias("tech", "zm spring", "SZM1", "active", 1);
         UUID retired = alias("tech", "zm legacy", "SZM1", "active", 1);

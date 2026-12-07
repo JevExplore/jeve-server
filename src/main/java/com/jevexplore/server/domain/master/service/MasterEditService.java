@@ -56,7 +56,7 @@ public class MasterEditService {
         // 번호 매기기와 이름 확인이 같은 종류의 다른 추가와 엇갈리지 않게 커밋까지 잠금
         repository.lockType(type);
         checkReferences(master.references());
-        checkDuplicate(spec, master.names());
+        checkDuplicate(spec, master.names(), master.references().get(MasterType.CLIENT));
 
         // 9999를 넘으면 자릿수가 늘어남(P10000). 숫자는 로캘과 상관없이 ASCII로
         String code = spec.prefix() + String.format(Locale.ROOT, "%04d", repository.nextNumber(type, spec.prefix()));
@@ -111,12 +111,15 @@ public class MasterEditService {
 
     /**
      * 같은 종류 이름 칸과 같거나(대소문자·공백 무시), 같은 표기가 활성 별칭으로 있으면 409.
-     * 비교는 별칭 사전 조회 키와 같은 정규화(AliasKeyNormalizer)로 함. 이름이 먼저, 그다음 별칭, 각각 코드 순으로 첫 번째를 알려 줌
+     * 비교는 별칭 사전 조회 키와 같은 정규화(AliasKeyNormalizer)로 함. 이름이 먼저, 그다음 별칭, 각각 코드 순으로 첫 번째를 알려 줌.
+     * 사업 묶음은 고객사에 속해서 같은 고객사 안에서만 이름을 비교함 (다른 고객사의 같은 이름은 별개 사업)
      */
-    private void checkDuplicate(MasterSpec spec, List<String> names) {
+    private void checkDuplicate(MasterSpec spec, List<String> names, String clientId) {
         MasterType type = spec.type();
         Set<String> keys = names.stream().map(AliasKeyNormalizer::normalize).collect(Collectors.toSet());
-        List<NamedMaster> existing = repository.findNames(type, spec.displayColumn(), spec.nameColumns());
+        List<NamedMaster> existing = type == MasterType.PROGRAM
+                ? repository.findNames(type, spec.displayColumn(), spec.nameColumns(), "client_id", clientId)
+                : repository.findNames(type, spec.displayColumn(), spec.nameColumns(), null, null);
         for (NamedMaster master : existing) {
             if (master.fields().stream().map(AliasKeyNormalizer::normalize).anyMatch(keys::contains)) {
                 throw conflict(type, master.code(), master.name(), "name");

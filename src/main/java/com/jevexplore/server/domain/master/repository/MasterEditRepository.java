@@ -49,10 +49,14 @@ public class MasterEditRepository {
      * 코드 순으로 코드, 목록에 보이는 이름(displayColumn), 이름 칸들(nameColumns, NULL 뺌).
      * 칸 이름은 MasterSpec 상수에서만 와서 SQL에 그대로 넣음
      */
-    public List<NamedMaster> findNames(MasterType type, String displayColumn, List<String> nameColumns) {
-        String sql = "SELECT %s AS code, %s AS name, ARRAY[%s]::text[] AS fields FROM master.%s ORDER BY code"
-                .formatted(idColumn(type), displayColumn, String.join(", ", nameColumns), type.value());
-        return jdbc.query(sql, Map.of(), (rs, i) -> {
+    public List<NamedMaster> findNames(MasterType type, String displayColumn, List<String> nameColumns,
+                                       String scopeColumn, String scopeValue) {
+        // scopeColumn이 있으면 그 칸이 scopeValue인 행만 (사업 묶음의 고객사). 칸 이름은 MasterSpec 상수에서만 옴
+        String where = scopeColumn == null ? "" : " WHERE " + scopeColumn + " = :scope";
+        String sql = "SELECT %s AS code, %s AS name, ARRAY[%s]::text[] AS fields FROM master.%s%s ORDER BY code"
+                .formatted(idColumn(type), displayColumn, String.join(", ", nameColumns), type.value(), where);
+        Map<String, Object> params = scopeColumn == null ? Map.of() : Map.of("scope", scopeValue);
+        return jdbc.query(sql, params, (rs, i) -> {
             java.sql.Array array = rs.getArray("fields");
             try {
                 List<String> fields = Arrays.stream((String[]) array.getArray()).filter(Objects::nonNull).toList();
