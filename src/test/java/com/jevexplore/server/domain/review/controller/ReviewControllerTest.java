@@ -361,6 +361,12 @@ class ReviewControllerTest {
                 // 정규화 서버 내부 문구는 화면에 안 내보냄
                 .andExpect(jsonPath("$.message").value("검토 카드가 바뀌었습니다. 최신 카드를 다시 열어 주세요."));
 
+        server.respond(409, "{\"detail\":{\"code\":\"ALIAS_CONFLICT\",\"message\":\"내부 표현\"}}");
+        decide("{\"action\":\"approve\",\"decisionRevision\":3,\"registerAlias\":true}")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("REVIEW4092"))
+                .andExpect(jsonPath("$.message").value("별칭을 등록할 수 없어요. 사전 추가를 해제한 뒤 승인해 주세요."));
+
         server.respond(422, "{\"detail\": \"수정 요청에는 작성자에게 전달할 note를 입력하세요.\"}");
         decide("{\"action\": \"changes_requested\", \"decisionRevision\": 3}")
                 .andExpect(status().isBadRequest())

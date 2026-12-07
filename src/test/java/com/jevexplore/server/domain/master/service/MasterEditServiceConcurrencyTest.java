@@ -53,6 +53,9 @@ class MasterEditServiceConcurrencyTest {
     void 별칭과_마스터_추가를_겹쳐_실행하면_먼저_커밋한_한쪽만_성공한다() throws Exception {
         String actor = UUID.randomUUID().toString();
         String existingCode = "SZMC1";
+        var catalogBefore = jdbc.queryForList("""
+                SELECT revision, updated_at FROM dictionary.catalog WHERE catalog_id = 1
+                """);
         jdbc.update("INSERT INTO master.tech (tech_id, name, category) VALUES (?, 'ZMC 별칭 대상', '분류')", existingCode);
         var transaction = new TransactionTemplate(transactionManager);
         try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
@@ -85,15 +88,29 @@ class MasterEditServiceConcurrencyTest {
                                         ? ErrorStatus.DICTIONARY_ALIAS_CONFLICT : ErrorStatus.MASTER_DUPLICATED));
             }
         } finally {
-            jdbc.update("""
-                    DELETE FROM ops.refresh_job WHERE rule_id IN
-                    (SELECT rule_id FROM dictionary.rule_version WHERE tech_id = ?)
-                    """, existingCode);
-            jdbc.query("""
-                    DELETE FROM dictionary.rule_version WHERE tech_id = ? RETURNING rule_id
-                    """, (rs, i) -> rs.getObject(1, UUID.class), existingCode)
-                    .forEach(id -> jdbc.update("DELETE FROM dictionary.rule WHERE rule_id = ?", id));
-            jdbc.update("DELETE FROM master.tech WHERE tech_id = ?", existingCode);
+            transaction.executeWithoutResult(status -> {
+                jdbc.query("SELECT pg_advisory_xact_lock(hashtext('dict:catalog'))", (rs, row) -> null);
+                jdbc.update("""
+                        DELETE FROM ops.refresh_job WHERE rule_id IN
+                        (SELECT rule_id FROM dictionary.rule_version WHERE tech_id = ?)
+                        """, existingCode);
+                List<UUID> createdRules = jdbc.query("""
+                        DELETE FROM dictionary.rule_version WHERE tech_id = ? RETURNING rule_id
+                        """, (rs, i) -> rs.getObject(1, UUID.class), existingCode);
+                createdRules.forEach(id -> jdbc.update("DELETE FROM dictionary.rule WHERE rule_id = ?", id));
+                jdbc.update("DELETE FROM master.tech WHERE tech_id = ?", existingCode);
+                if (!createdRules.isEmpty()) {
+                    if (catalogBefore.isEmpty()) {
+                        jdbc.update("DELETE FROM dictionary.catalog WHERE catalog_id = 1 AND revision = 1");
+                    } else {
+                        var before = catalogBefore.getFirst();
+                        jdbc.update("""
+                                UPDATE dictionary.catalog SET revision = ?, updated_at = ?
+                                 WHERE catalog_id = 1 AND revision = CAST(? AS bigint) + 1
+                                """, before.get("revision"), before.get("updated_at"), before.get("revision"));
+                    }
+                }
+            });
         }
     }
 

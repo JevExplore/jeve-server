@@ -16,6 +16,8 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
+import tools.jackson.databind.JsonNode;
+
 import java.net.http.HttpClient;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
@@ -249,7 +251,9 @@ public class NormalizationApiClient {
             }
             return body;
         } catch (RestClientResponseException e) {
-            throw new ApiException(toErrorStatus(e.getStatusCode().value()));
+            throw new ApiException(isAliasConflict(e)
+                    ? ErrorStatus.REVIEW_ALIAS_CONFLICT
+                    : toErrorStatus(e.getStatusCode().value()));
         } catch (ResourceAccessException e) {
             // 메시지에 요청 경로, 쿼리(person_id)가 들어가서 원인 종류만 남김
             log.warn("정규화 서버 호출 실패: {}", e.getMostSpecificCause().getClass().getSimpleName());
@@ -258,6 +262,20 @@ public class NormalizationApiClient {
             log.warn("정규화 서버 응답을 읽지 못함: {}", e.getClass().getSimpleName());
             throw new ApiException(ErrorStatus.REVIEW_UPSTREAM_FAILED);
         }
+    }
+
+    private static boolean isAliasConflict(RestClientResponseException error) {
+        if (error.getStatusCode().value() != 409) return false;
+        try {
+            UpstreamError body = error.getResponseBodyAs(UpstreamError.class);
+            return body != null && body.detail() != null && "ALIAS_CONFLICT".equals(body.detail().path("code").asString());
+        } catch (RuntimeException ignored) {
+            // 이전 정규화 서버와 형식이 다른 오류는 기존 HTTP 상태 변환을 사용한다.
+            return false;
+        }
+    }
+
+    private record UpstreamError(JsonNode detail) {
     }
 
     /**
