@@ -12,7 +12,7 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * 마스터 추가 쓰기 저장소 (#150). client · project · tech · role만.
+ * 마스터 추가 쓰기 저장소 (#150). client · project · tech · program만.
  * 같은 종류 추가는 트랜잭션 자문 잠금(master:{type})으로 줄 세워서 번호와 이름 확인이 겹치지 않게 함
  */
 @Repository

@@ -10,7 +10,7 @@ import java.util.function.Function;
 
 /**
  * 추가할 수 있는 마스터 종류별 규칙 (#150). 칸 이름·길이는 master.* 테이블(V2)과 같아야 하고 MasterSpecSchemaTest가 DB와 맞춰 봄.
- * 테이블은 master.{type}, 코드 칸은 {type}_id. domain · program을 추가할 때는 여기에 한 줄씩 더함
+ * 테이블은 master.{type}, 코드 칸은 {type}_id
  */
 public enum MasterSpec {
 
@@ -33,11 +33,10 @@ public enum MasterSpec {
             Field.text(MasterCreateRequest::name, "name", 100, true, true),
             Field.text(MasterCreateRequest::category, "category", 100, true, false)
     )),
-    ROLE(MasterType.ROLE, "R", "name", List.of(
-            Field.text(MasterCreateRequest::name, "name", 50, true, true),
-            Field.text(MasterCreateRequest::roleGroup, "role_group", 10, true, false),
-            Field.text(MasterCreateRequest::fullName, "full_name", 100, false, true),
-            Field.text(MasterCreateRequest::koName, "ko_name", 100, false, true)
+    PROGRAM(MasterType.PROGRAM, "B", "name", List.of(
+            Field.text(MasterCreateRequest::name, "name", 300, true, true),
+            Field.code(MasterCreateRequest::clientId, "client_id", MasterType.CLIENT, true),
+            Field.text(MasterCreateRequest::programType, "type", 20, true, false)
     ));
 
     private final MasterType type;

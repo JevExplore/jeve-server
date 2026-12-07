@@ -61,7 +61,7 @@ class MasterEditServiceConcurrencyTest {
                 results.add(pool.submit(() -> {
                     start.await();
                     return masterEditService.create(UUID.randomUUID().toString(), new MasterCreateRequest(
-                            "tech", name, null, null, null, null, null, null, null, "ZMC 분류", null, null, null));
+                            "tech", name, null, null, null, null, null, null, null, "ZMC 분류", null));
                 }));
             }
             start.countDown();
