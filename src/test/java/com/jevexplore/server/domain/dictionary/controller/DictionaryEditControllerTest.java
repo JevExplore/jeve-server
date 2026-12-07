@@ -73,6 +73,31 @@ class DictionaryEditControllerTest {
     }
 
     @Test
+    void 다른_코드의_이름과_겹치면_거절하고_같은_코드의_이름은_허용한다() throws Exception {
+        jdbc.update("INSERT INTO master.tech (tech_id, name, category) VALUES ('SZE2', 'ZE Boot', 'ZE 분류')");
+        jdbc.update("""
+                INSERT INTO master.role (role_id, name, role_group, full_name, ko_name)
+                VALUES ('RZE2', 'ZE QA', 'ZE그룹', 'ZE Quality', 'ZE 품질관리자')
+                """);
+        for (String body : java.util.List.of(
+                "{\"type\":\"client\",\"code\":\"CZE1\",\"alias\":\"ZE   고객사2\"}",
+                "{\"type\":\"client\",\"code\":\"CZE1\",\"alias\":\"ze고객2\"}",
+                "{\"type\":\"client\",\"code\":\"CZE1\",\"alias\":\"ze2\"}",
+                "{\"type\":\"tech\",\"code\":\"SZE1\",\"alias\":\"ze boot\"}",
+                "{\"type\":\"role\",\"code\":\"RZE1\",\"alias\":\"ze quality\"}",
+                "{\"type\":\"role\",\"code\":\"RZE1\",\"alias\":\"ZE 품질관리자\"}")) {
+            mockMvc.perform(post(ALIASES_API).header("Authorization", "Bearer " + adminToken)
+                            .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("DICTIONARY4091"));
+        }
+        mockMvc.perform(post(ALIASES_API).header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"tech\",\"code\":\"SZE1\",\"alias\":\"ze spring\"}"))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
     void 관리자만_별칭을_추가하거나_끌_수_있다() throws Exception {
         String body = """
                 {"type": "client", "code": "CZE1", "alias": "ZE 텔레콤"}

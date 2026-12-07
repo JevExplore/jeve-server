@@ -55,6 +55,14 @@ public class DictionaryEditService {
             }
         }
 
+        // 마스터 추가와 공유하는 catalog 잠금 안에서 최신 이름을 확인한다.
+        boolean nameConflict = repository.findOtherMasterNames(input.type(), input.code()).stream()
+                .map(AliasKeyNormalizer::normalize)
+                .anyMatch(input.aliasKey()::equals);
+        if (nameConflict) {
+            throw new ApiException(ErrorStatus.DICTIONARY_ALIAS_CONFLICT);
+        }
+
         String conditionsJson = buildConditions(actorId);
         UUID ruleId;
         long nextRevision;

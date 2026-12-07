@@ -33,7 +33,7 @@ public class DictionaryEditController {
                     + "저장 시 dictionary.catalog.revision을 +1 하고 ops.refresh_job(RULE_CHANGE, pending)을 생성함 "
                     + "(신규 행은 즉시 최신 규칙이 반영되며, 기존 판정 행 재판정은 jeve-jev가 refresh_job을 처리하기 시작한 뒤 적용). "
                     + "실패: 400 COMMON400, 404 DICTIONARY4041(마스터 코드 없음), "
-                    + "409 DICTIONARY4091(금지/막힌 표기 또는 다른 코드에 등록됨), 409 DICTIONARY4092(같은 코드에 이미 등록됨)")
+                    + "409 DICTIONARY4091(금지/막힌 표기, 다른 코드의 활성 별칭 또는 마스터 이름과 겹침), 409 DICTIONARY4092(같은 코드에 이미 등록됨)")
     @PostMapping
     public ResponseEntity<ApiResponse<DictionaryAliasChangeResponse>> addAlias(
             @Valid @RequestBody DictionaryAliasRequest request,
