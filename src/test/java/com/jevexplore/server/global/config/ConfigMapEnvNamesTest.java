@@ -1,13 +1,12 @@
 package com.jevexplore.server.global.config;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.config.YamlPropertiesFactoryBean;
+import org.springframework.core.io.FileSystemResource;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.Objects;
+import java.util.Properties;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -20,24 +19,23 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class ConfigMapEnvNamesTest {
 
-    private static final Pattern KEY = Pattern.compile("^\\s{2}(SPRING_DATASOURCE_HIKARI_[A-Z0-9_]+):", Pattern.MULTILINE);
+    private static final String PREFIX = "data.SPRING_DATASOURCE_HIKARI_";
 
     @Test
-    void Hikari_환경변수_이름에_단어_사이_밑줄이_없음() throws IOException {
-        String yaml = Files.readString(Path.of("k8s/configmap.yaml"));
-        Matcher matcher = KEY.matcher(yaml);
-        List<String> withUnderscore = new java.util.ArrayList<>();
-        int found = 0;
-        while (matcher.find()) {
-            found++;
-            String suffix = matcher.group(1).substring("SPRING_DATASOURCE_HIKARI_".length());
-            if (suffix.contains("_")) {
-                withUnderscore.add(matcher.group(1));
-            }
-        }
-        assertThat(found).as("configmap.yaml에 Hikari 환경변수가 있어야 함").isGreaterThan(0);
-        assertThat(withUnderscore)
-                .as("밑줄 없는 이름(MAXIMUMPOOLSIZE 등)으로 바꿔야 함. 이 이름들은 HikariDataSource.getConnection()을 먼저 불러 기동이 실패함")
-                .isEmpty();
+    void Hikari_환경변수_이름에_단어_사이_밑줄이_없음() {
+        YamlPropertiesFactoryBean yaml = new YamlPropertiesFactoryBean();
+        yaml.setResources(new FileSystemResource("k8s/configmap.yaml"));
+        Properties props = Objects.requireNonNull(yaml.getObject(), "k8s/configmap.yaml 파싱 결과가 비어 있음");
+
+        List<String> keys = props.stringPropertyNames().stream()
+                .filter(key -> key.startsWith(PREFIX))
+                .sorted()
+                .toList();
+
+        assertThat(keys).as("configmap.yaml에 Hikari 환경변수가 있어야 함").isNotEmpty();
+        assertThat(keys).allSatisfy(key ->
+                assertThat(key.substring(PREFIX.length()))
+                        .as("밑줄 없는 이름(MAXIMUMPOOLSIZE 등)으로 바꿔야 함: %s", key.substring("data.".length()))
+                        .doesNotContain("_"));
     }
 }

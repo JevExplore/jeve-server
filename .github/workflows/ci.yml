@@ -11,6 +11,7 @@ on:
       - 'settings.gradle'
       - 'gradle/**'
       - 'gradlew'
+      - 'k8s/configmap.yaml'
       - '.github/workflows/ci.yml'
 
 concurrency:
