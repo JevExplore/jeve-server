@@ -527,11 +527,19 @@ class ReviewControllerTest {
                 .andExpect(status().isOk());
         assertThat(server.lastQuery).isEqualTo("limit=50");
 
-        // 마스터 추가(#150)는 출처 master로 넘김
-        mockMvc.perform(get("/api/v1/admin/changes").param("source", "master")
+        // jeve-jev#87의 사업 묶음 처리 기록이 필터·코드·이름과 함께 클라이언트까지 전달된다.
+        server.respond(200, """
+                {"changes":[{"id":"master:1","source":"master","action":"master_create","branch":"client_project",
+                             "at":"2026-12-07T00:00:00Z","target":"새 사업","results":[{"id":"B0001","name":"새 사업"}]}],
+                 "next_before":null,"counts":{"all":1,"review":0,"auto":0,"dictionary":0,"master":1}}
+                """);
+        mockMvc.perform(get("/api/v1/admin/changes").param("source", "master").param("action", "master_create")
                         .header("Authorization", "Bearer " + adminToken))
-                .andExpect(status().isOk());
-        assertThat(server.lastQuery.split("&")).contains("source=master");
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.counts.master").value(1))
+                .andExpect(jsonPath("$.result.changes[0].results[0].id").value("B0001"))
+                .andExpect(jsonPath("$.result.changes[0].results[0].name").value("새 사업"));
+        assertThat(server.lastQuery.split("&")).contains("source=master", "action=master_create");
 
         // 정규화 서버가 아직 master를 모르면(배포 전) 422를 400 REVIEW4001로 바꿔 줌
         server.respond(422, "{\"detail\":\"지원하지 않는 출처\"}");
