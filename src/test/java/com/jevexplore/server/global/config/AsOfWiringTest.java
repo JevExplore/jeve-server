@@ -10,8 +10,9 @@ import java.time.LocalDate;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** APP_AS_OF(app.as-of)가 Hikari 접속 설정값 jeve.as_of로 DB까지 가는지 (#139). SET LOCAL로 직접 넣지 않고 설정만으로 확인.
- * Flyway가 같은 풀을 쓰면 init-sqls로 맞춘 세션 값이 풀에 남아 가려지므로 비워서 Hikari 경로만 본다 */
-@SpringBootTest(properties = {"app.as-of=20260401", "spring.flyway.init-sqls="})
+ * Flyway가 같은 풀을 쓰면 init-sqls로 맞춘 세션 값이 풀에 남아 가려지므로 비워서 Hikari 경로만 본다.
+ * 다시 세기 작업은 끈다. 켜 두면 컨텍스트가 뜰 때 로컬 DB의 참여 중 줄 개월 수를 테스트용 기준일(2026-04-01)로 바꿔 커밋한다 */
+@SpringBootTest(properties = {"app.as-of=20260401", "spring.flyway.init-sqls=", "app.duration-refresh.enabled=false"})
 class AsOfWiringTest {
 
     @Autowired
