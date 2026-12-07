@@ -698,7 +698,7 @@ Neo4j 반영 이벤트 큐 (participation, person_tech)
 | 경우 | 값 |
 |---|---|
 | 날짜(`period_start`, `period_end`)가 있음, 끝남(`period_end_type = 'recorded'`) | 시작일~종료일 개월 수 |
-| 날짜가 있음, 참여 중(`planned`, 종료일이 기준일 뒤) | 시작일~**오늘(서울)** 개월 수. 매일 다시 셈. 예정 종료일을 넘기면 종료일에서 멈춤 |
+| 날짜가 있음, 참여 중(`planned`, 종료일이 기준일 뒤) | 시작일~**기준일** 개월 수 (`jeve.as_of`, 없으면 오늘 서울). 매일 다시 셈. 예정 종료일을 넘기면 종료일에서 멈춤 |
 | 날짜 없이 원천에 "N개월"로만 적힘 | 원천의 N 그대로 (dev 258줄) |
 | 여러 줄을 묶은 참여 | 참여 시작일~끝일 (세그먼트 합이 아님) |
 
@@ -706,7 +706,37 @@ Neo4j 반영 이벤트 큐 (participation, person_tech)
 - DB 함수 (스키마 `work`)
   - `work.round_months(start, end)`: 위 셈법
   - `work.period_months(start, end, end_type, as_of)`: 참여 중이면 `as_of`까지
-  - `work.refresh_planned_durations()`: 참여 중 줄을 오늘 기준으로 다시 셈, 바뀐 줄 수를 돌려줌
+  - `work.as_of_date()`: 기준일. 접속 설정값 `jeve.as_of`(server `APP_AS_OF`, jeve-jev `JEVE_AS_OF`), 없거나 비면 오늘(서울) (#139, V9)
+  - `work.refresh_planned_durations()`: 참여 중 줄을 기준일로 다시 셈, 바뀐 줄 수를 돌려줌
+- 기준일 배포 순서: **jeve-jev(`jeve-jev#82`, `JEVE_AS_OF`를 DB 접속에 넘김)를 먼저 배포한 뒤** 이 서버(V9)를 배포. 서버가 먼저 나가면 가동 중인 jev의 S3 스캔·재판정이 V9에서 맞춘 개월 수를 오늘(서울) 기준으로 덮을 수 있음
+  - V9는 함수만 만들고 기존 줄은 다시 세지 않음. 새 파드의 시작 때 재계산은 이전 파드가 아직 살아 있는 동안 돌 수 있고, 그 뒤 이전 파드의 재시작이나 0시 5분 작업이 `jeve.as_of` 없이 오늘(서울) 기준으로 다시 덮을 수 있음
+  - **배포 체크리스트** (이 변경을 처음 배포할 때. 머지가 곧 배포라 순서를 지킴)
+    - [ ] 머지 전: jeve-jev에서 기준일을 DB 접속에 넘기는 변경(`jeve-jev#82`)이 배포돼 롤아웃이 끝났고 이전 jev 파드가 없는지, `JEVE_AS_OF`가 `20261201`인지 확인
+    - [ ] 머지 후: `deploy` 워크플로의 롤아웃이 성공했고 jeve-server 이전 파드가 모두 종료됐는지 확인 (`kubectl -n p2-3 get pods -l app=jeve-server`가 모두 새 이미지)
+    - [ ] 두 서비스의 앱 접속이 기준일을 실제로 받는지 확인 (`psql`로 새로 연 세션은 앱 접속과 별개라 `current_setting`이 비어 보이므로 앱 쪽에서 확인. 아래 "접속 기준일 확인" 명령)
+    - [ ] 아래 보정 SQL 실행. 바뀐 줄 수를 돌려주고, 한 번 더 실행해서 `0`이면 기준일과 맞은 것
+    - [ ] 배포 기록(PR 댓글)에 접속 기준일 확인 결과(서버 로그의 `접속 기준일=2026-12-01`, jev 명령의 `20261201`), 첫 실행의 바뀐 줄 수, 두 번째 실행의 `0`을 남김
+  - 이 SQL을 빼먹어도 다음 0시 5분(서울)에 새 파드의 `PlannedDurationRefresher`가 맞추지만, 그 전까지 일부 값이 오늘 기준으로 남을 수 있음
+  - V9 적용 뒤 이전 서버 이미지로 롤백할 때는 롤백 매니페스트에 `DURATION_REFRESH_ENABLED=false`를 함께 적용 (이전 이미지의 시작·0시 5분 작업이 개월 수를 오늘 기준으로 덮음)
+  - 접속 기준일 확인 (수동 SQL의 `SET LOCAL`과 달리 앱이 실제로 받은 값을 봄)
+    ```bash
+    # jeve-server: 새 파드마다 시작할 때 로그가 남음. 접속 기준일과 적용 기준일이 둘 다 2026-12-01이어야 함
+    kubectl -n p2-3 logs -l app=jeve-server --all-containers --prefix | grep "참여 중 개월 수 다시 셈"
+    # jeve-jev: 앱이 쓰는 접속 설정(app.db.Database)으로 새로 열어 확인. 20261201이 나와야 하고 None이면 JEVE_AS_OF가 접속에 안 들어간 것
+    kubectl -n p2-3 exec deploy/jeve-jev -c jeve-jev -- python -c "
+    from app.db import Database, dsn_from_env
+    db = Database(dsn_from_env(), min_size=1, max_size=1)
+    with db.transaction(write=False) as c:
+        print(c.execute(\"SELECT current_setting('jeve.as_of', true) AS as_of\").fetchone())
+    "
+    ```
+  ```sql
+  -- 두 서비스의 롤아웃이 모두 끝나고 위 확인이 끝난 뒤 실행
+  BEGIN;
+  SET LOCAL jeve.as_of = '2026-12-01';   -- 두 서비스의 기준일과 같은 값
+  SELECT work.refresh_planned_durations();
+  COMMIT;
+  ```
 - 트리거 `trg_fill_duration_months` (세 테이블, `BEFORE INSERT OR UPDATE OF period_start, period_end, period_end_type, duration_months`): 날짜가 있으면 개월 수를 늘 계산값으로 맞춤. 쓰는 쪽(jeve-jev 등)이 넣은 값보다 날짜가 우선이라 jev는 개월 수를 안 채워도 됨
 - 매일 다시 세기: jeve-server `PlannedDurationRefresher`가 매일 0시 5분(서울)과 서버 시작 때 `work.refresh_planned_durations()`를 부름. 바뀐 줄만 고쳐서 Pod 2개가 같이 불러도 결과가 같음. 끄려면 `DURATION_REFRESH_ENABLED=false`
 - 확정 결과(`final.*`)의 개월 수가 바뀌어도 지금은 Neo4j로 자동 반영되지 않음 (outbox 미사용). Neo4j 개월 수가 필요하면 다시 적재
@@ -723,6 +753,7 @@ Neo4j 반영 이벤트 큐 (participation, person_tech)
 | V6 | #106 (PR #107, #82 다음에 머지) | `dictionary.rule_version.alias_text` (별칭 원래 표기) |
 | V7 | #110 (PR #111, #107 다음에 머지) | dev 칼럼 타입 55개를 ERD에 맞춤. 빈 DB에서는 아무것도 안 함. 뷰 2개는 지웠다 같은 정의로 다시 만듦 |
 | V8 | #114 | 날짜가 있는 기간도 `duration_months`를 채움. 계산 함수 3개, 트리거(세 테이블), 기존 행 채우기 (아래 "기간 개월 수") |
+| V9 | #139 | 참여 중 개월 수 기준일을 접속 설정값 `jeve.as_of`로 받음. `work.as_of_date()` 추가, 트리거·`refresh_planned_durations()`가 이 함수 사용. 기존 줄은 여기서 다시 세지 않음(롤아웃 뒤 `PlannedDurationRefresher`나 SQL). 테이블·칸 변경 없음 |
 
 V2에서 바뀐 것 (dev에 이미 있던 스키마 기준)
 - 로그인 계정을 `identity.app_user` → `auth.app_user`로 옮김. 롤링 배포 동안 예전 파드가 쓰게 `identity.app_user` 호환 뷰를 뒀다가 V3에서 지움 (V3 이후로는 V2 이전 이미지로 롤백 못 함)

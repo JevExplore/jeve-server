@@ -17,10 +17,18 @@ spring:
       connect-timeout: 1s
       timeout: 2s
 
+  datasource:
+    hikari:
+      # 참여 중 개월 수 기준일 (#139, V9 work.as_of_date). jeve-jev JEVE_AS_OF와 같은 값. 비면 DB 함수가 오늘(서울)을 씀
+      connection-init-sql: "SET jeve.as_of = '${app.as-of}'"
+
   flyway:
     enabled: true
     schemas: work,final,identity,auth,search   # work 첫 번째 유지(work.flyway_schema_history 기준). master/dictionary/source/ops 는 V2 에서 생성
     create-schemas: true
+    # spring.flyway.url을 따로 주면 Flyway는 Hikari 풀을 안 거쳐서, 마이그레이션 안에서 work.as_of_date()를 부르는 SQL도 같은 기준일을 쓰게 넘김
+    init-sqls:
+      - "SET jeve.as_of = '${app.as-of}'"
 
 springdoc:
   # dev ingress가 /api만 server로 보내서 Swagger도 /api 아래에 둠 (https://p2-3.skala-ai.com/api/swagger-ui.html)
@@ -76,8 +84,10 @@ app:
     internal-token: ${INTERNAL_API_TOKEN:}              # X-Internal-Token. 검색 에이전트와 같은 값
     connect-timeout: 2s
     read-timeout: ${NORMALIZATION_API_READ_TIMEOUT:30s}  # 결정은 참여 재계산까지 한 트랜잭션이라 여유 있게
+  # 참여 중 개월 수를 세는 기준일 YYYYMMDD 또는 YYYY-MM-DD (#139). 비면 오늘(서울). AsOfDateValidator가 시작할 때 형식 확인
+  as-of: ${APP_AS_OF:}
   duration-refresh:
-    enabled: ${DURATION_REFRESH_ENABLED:true}         # 참여 중 경력·참여의 개월 수를 매일 0시 5분, 시작할 때 오늘까지로 다시 셈 (#114, DB 함수 work.refresh_planned_durations)
+    enabled: ${DURATION_REFRESH_ENABLED:true}         # 참여 중 경력·참여의 개월 수를 매일 0시 5분, 시작할 때 기준일(app.as-of, 없으면 오늘)까지로 다시 셈 (#114, #139)
   review:
     person-name-query-timeout-seconds: ${REVIEW_PERSON_NAME_QUERY_TIMEOUT_SECONDS:2}  # 검토 카드 이름 조회(identity.person, auth.app_user) 쿼리 제한. 넘기면 이름만 null
   search:
