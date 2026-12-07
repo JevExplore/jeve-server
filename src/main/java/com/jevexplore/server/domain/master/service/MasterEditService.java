@@ -41,8 +41,6 @@ public class MasterEditService {
 
     private static final Pattern DATE = Pattern.compile("[0-9]{4}-[0-9]{2}-[0-9]{2}");
 
-    private static final Set<String> PROGRAM_TYPES = Set.of("단계형", "일반", "연도별 운영", "연도별 용역", "대형");
-
     private final MasterEditRepository repository;
     private final MasterQueryRepository queryRepository;
     private final DictionaryQueryService dictionaryQueryService;
@@ -92,7 +90,7 @@ public class MasterEditService {
                 references.put(field.reference(), code);
             }
         }
-        if (spec == MasterSpec.PROGRAM && !PROGRAM_TYPES.contains(columns.get("type"))) {
+        if (spec == MasterSpec.PROGRAM && !MasterSpec.PROGRAM_TYPES.contains(columns.get("type"))) {
             throw new ApiException(ErrorStatus.BAD_REQUEST);
         }
         // 계약 기간이 있는 종류(project)는 종료일이 시작일과 같거나 뒤

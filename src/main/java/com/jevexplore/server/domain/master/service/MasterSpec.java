@@ -6,6 +6,7 @@ import com.jevexplore.server.domain.master.dto.MasterType;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 
 /**
@@ -38,6 +39,12 @@ public enum MasterSpec {
             Field.code(MasterCreateRequest::clientId, "client_id", MasterType.CLIENT, true),
             Field.text(MasterCreateRequest::programType, "type", 20, true, false)
     ));
+
+    /**
+     * 사업 묶음 유형. master.program.type의 CHECK 제약(V2)과 MasterCreateRequest.programType의 Swagger 값과 같아야 함.
+     * MasterSpecSchemaTest가 둘과 맞춰 봄
+     */
+    public static final Set<String> PROGRAM_TYPES = Set.of("단계형", "일반", "연도별 운영", "연도별 용역", "대형");
 
     private final MasterType type;
     private final String prefix;

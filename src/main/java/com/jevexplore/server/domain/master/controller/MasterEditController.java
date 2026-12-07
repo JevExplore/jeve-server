@@ -31,7 +31,8 @@ public class MasterEditController {
     @Operation(summary = "마스터 추가",
             description = "client · project · tech · program 마스터를 새로 만들고 바로 반영함 (요청·승인 단계 없음). "
                     + "종류별 필수 칸: project = name·clientId·domainId·contractStart·contractEnd(programId 선택), "
-                    + "client = name·displayName·domainId(abbr 선택), tech = name·category, program = name·clientId·programType. "
+                    + "client = name·displayName·domainId(abbr 선택), tech = name·category, program = name·clientId·programType"
+                    + "(단계형·일반·연도별 운영·연도별 용역·대형 중 하나). role · domain은 만들 수 없어서 400 COMMON400. "
                     + "그 종류에 없는 칸은 무시. 글자는 앞뒤 공백을 빼고 저장. "
                     + "코드는 서버가 종류별 다음 번호로 매김(C·P·S·B + 4자리, 예: P1065. 9999를 넘으면 P10000처럼 자릿수가 늘어남). 날짜는 YYYY-MM-DD. "
                     + "같은 종류에 이름 칸(고객사 정식·표시 이름·약어 포함)이 대소문자·공백 무시하고 같거나, "
