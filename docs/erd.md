@@ -708,17 +708,22 @@ Neo4j 반영 이벤트 큐 (participation, person_tech)
   - `work.period_months(start, end, end_type, as_of)`: 참여 중이면 `as_of`까지
   - `work.as_of_date()`: 기준일. 접속 설정값 `jeve.as_of`(server `APP_AS_OF`, jeve-jev `JEVE_AS_OF`), 없거나 비면 오늘(서울) (#139, V9)
   - `work.refresh_planned_durations()`: 참여 중 줄을 기준일로 다시 셈, 바뀐 줄 수를 돌려줌
-- 기준일 배포 순서: **jeve-jev(`jeve-jev#66`, `JEVE_AS_OF`를 DB 접속에 넘김)를 먼저 배포한 뒤** 이 서버(V9)를 배포. 서버가 먼저 나가면 가동 중인 jev의 S3 스캔·재판정이 V9에서 맞춘 개월 수를 오늘(서울) 기준으로 덮을 수 있음
+- 기준일 배포 순서: **jeve-jev(`jeve-jev#82`, `JEVE_AS_OF`를 DB 접속에 넘김)를 먼저 배포한 뒤** 이 서버(V9)를 배포. 서버가 먼저 나가면 가동 중인 jev의 S3 스캔·재판정이 V9에서 맞춘 개월 수를 오늘(서울) 기준으로 덮을 수 있음
   - V9는 함수만 만들고 기존 줄은 다시 세지 않음. 새 파드의 시작 때 재계산은 이전 파드가 아직 살아 있는 동안 돌 수 있고, 그 뒤 이전 파드의 재시작이나 0시 5분 작업이 `jeve.as_of` 없이 오늘(서울) 기준으로 다시 덮을 수 있음
   - **배포 체크리스트** (이 변경을 처음 배포할 때. 머지가 곧 배포라 순서를 지킴)
-    - [ ] 머지 전: jeve-jev에서 기준일을 DB 접속에 넘기는 변경(jeve-jev #82)이 배포돼 롤아웃이 끝났고 이전 jev 파드가 없는지, `JEVE_AS_OF`가 `20261201`인지 확인
+    - [ ] 머지 전: jeve-jev에서 기준일을 DB 접속에 넘기는 변경(`jeve-jev#82`)이 배포돼 롤아웃이 끝났고 이전 jev 파드가 없는지, `JEVE_AS_OF`가 `20261201`인지 확인
     - [ ] 머지 후: `deploy` 워크플로의 롤아웃이 성공했고 jeve-server 이전 파드가 모두 종료됐는지 확인 (`kubectl -n p2-3 get pods -l app=jeve-server`가 모두 새 이미지)
-    - [ ] 아래 SQL 실행. 바뀐 줄 수를 돌려주고, 한 번 더 실행해서 `0`이면 기준일과 맞은 것
-    - [ ] 배포 기록(PR 댓글)에 첫 실행의 바뀐 줄 수와 두 번째 실행의 `0`을 남김
+    - [ ] 각 서비스(jeve-jev·jeve-server)가 연 실제 DB 접속에서 별도 `SET` 없이 아래 확인 SQL이 `true`인지 확인 (수동 보정 SQL은 `SET LOCAL`을 직접 넣으므로 파드 접속 설정 누락을 따로 확인해야 함)
+    - [ ] 아래 보정 SQL 실행. 바뀐 줄 수를 돌려주고, 한 번 더 실행해서 `0`이면 기준일과 맞은 것
+    - [ ] 배포 기록(PR 댓글)에 접속 기준일 확인 결과(`true`), 첫 실행의 바뀐 줄 수, 두 번째 실행의 `0`을 남김
   - 이 SQL을 빼먹어도 다음 0시 5분(서울)에 새 파드의 `PlannedDurationRefresher`가 맞추지만, 그 전까지 일부 값이 오늘 기준으로 남을 수 있음
   - V9 적용 뒤 이전 서버 이미지로 롤백할 때는 롤백 매니페스트에 `DURATION_REFRESH_ENABLED=false`를 함께 적용 (이전 이미지의 시작·0시 5분 작업이 개월 수를 오늘 기준으로 덮음)
   ```sql
-  -- jeve-jev와 jeve-server의 롤아웃이 모두 끝난 뒤 실행
+  -- 1) 각 서비스(jeve-jev·jeve-server)가 연 DB 접속에서 별도 SET 없이 실행 (V9 적용 전에도 실행 가능)
+  SELECT NULLIF(current_setting('jeve.as_of', true), '')::date
+         IS NOT DISTINCT FROM DATE '2026-12-01' AS as_of_ok;
+
+  -- 2) jeve-jev와 jeve-server의 롤아웃이 모두 끝난 뒤 실행
   BEGIN;
   SET LOCAL jeve.as_of = '2026-12-01';   -- 두 서비스의 기준일과 같은 값
   SELECT work.refresh_planned_durations();
