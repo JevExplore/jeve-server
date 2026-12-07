@@ -163,6 +163,17 @@ class MasterEditControllerTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.result.code").value(lastCode("program", "B")))
                 .andExpect(jsonPath("$.result.category").value("ZM고객 · 단계형"));
+        String code = lastCode("program", "B");
+        assertThat(jdbc.queryForMap("""
+                SELECT change, status, after_value->>'client_id' AS client, after_value->>'type' AS type
+                  FROM master.change_log WHERE entity = 'program' AND entity_key = ?
+                """, code)).containsEntry("change", "create").containsEntry("status", "applied")
+                .containsEntry("client", "CZM1").containsEntry("type", "단계형");
+        mockMvc.perform(get(API).param("type", "program").param("query", code)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.entries[0].code").value(code))
+                .andExpect(jsonPath("$.result.entries[0].name").value("ZM 새 사업"));
     }
 
     @Test

@@ -109,18 +109,19 @@ curl -X POST localhost:8080/api/v1/admin/users \
 - query: 코드·이름·표시 이름·약어·한글 이름에 대소문자 없이 포함. `counts`는 검색어에 맞는 종류별 개수(탭 숫자)
 - category: 고객사 = 도메인, 프로젝트 = `고객사 · 2024.04 – 2025.03`, 사업 묶음 = `고객사 · 유형`, 역할 = 그룹, 기술 = 분류
 - aliasCount: 고객사·기술·역할만, 현재 활성 별칭 수 (`dictionary.rule_version` 최신 revision 기준)
-- `POST /api/v1/admin/masters` (#150): 고객사·프로젝트·기술·역할 추가. 요청·승인 없이 바로 반영하고 같은 트랜잭션에서 `master.change_log`(`applied`, `create`, `after_value` = 넣은 행)를 남김. 응답은 201, `result`는 목록 한 줄과 같은 `{type, code, name, category, aliasCount}` + `changeId`
-  - 필수 칸: project = `name`·`clientId`·`domainId`·`contractStart`·`contractEnd`(`programId` 선택), client = `name`·`displayName`·`domainId`(`abbr` 선택), tech = `name`·`category`, role = `name`·`roleGroup`(`fullName`·`koName` 선택). domain·program은 아직 안 받음
-  - 코드는 서버가 종류별 다음 번호로 매김 (`C`·`P`·`S`·`R` + 4자리, 꼴이 같은 코드 중 가장 큰 숫자 + 1. 9999를 넘으면 `P10000`처럼 자릿수가 늘어남). 종류별 트랜잭션 자문 잠금(`master:{type}`)으로 동시 추가가 번호·이름 확인에서 엇갈리지 않게 하고, 별칭을 읽을 때 `dict:catalog`를 공유로 잡아 커밋까지 사전 쓰기를 기다리게 함
-  - 같은 종류 이름 칸(고객사 정식·표시 이름·약어, 역할 이름·전체 이름·한글 이름)과 같거나(별칭 조회 키와 같은 정규화: 대소문자·공백 무시), 같은 표기가 활성 별칭이면 409 `MASTER4091`. 실패지만 `result`에 겹친 마스터 `{type, code, name, matchedBy: name | alias}`를 줌
+- `POST /api/v1/admin/masters` (#150, #155): 고객사·프로젝트·기술·사업 묶음 추가. 요청·승인 없이 바로 반영하고 같은 트랜잭션에서 `master.change_log`(`applied`, `create`, `after_value` = 넣은 행)를 남김. 응답은 201, `result`는 목록 한 줄과 같은 `{type, code, name, category, aliasCount}` + `changeId`
+  - 필수 칸: project = `name`·`clientId`·`domainId`·`contractStart`·`contractEnd`(`programId` 선택), client = `name`·`displayName`·`domainId`(`abbr` 선택), tech = `name`·`category`, program = `name`·`clientId`·`programType`. 사업 묶음 유형은 단계형·일반·연도별 운영·연도별 용역·대형 중 하나. role·domain 생성은 400 `COMMON400`
+  - 코드는 서버가 종류별 다음 번호로 매김 (`C`·`P`·`S`·`B` + 4자리, 꼴이 같은 코드 중 가장 큰 숫자 + 1. 9999를 넘으면 `P10000`처럼 자릿수가 늘어남). 종류별 트랜잭션 자문 잠금(`master:{type}`)으로 동시 추가가 번호·이름 확인에서 엇갈리지 않게 하고, 별칭을 읽을 때 `dict:catalog`를 공유로 잡아 커밋까지 사전 쓰기를 기다리게 함
+  - 같은 종류 이름 칸(고객사 정식·표시 이름·약어 포함)과 같거나(별칭 조회 키와 같은 정규화: 대소문자·공백 무시), 별칭을 지원하는 종류에서 같은 표기가 활성 별칭이면 409 `MASTER4091`. 실패지만 `result`에 겹친 마스터 `{type, code, name, matchedBy: name | alias}`를 줌
   - 고른 고객사·도메인·사업 묶음 코드가 없으면 404 `MASTER4041`, 칸이 비거나 길거나 종료일이 시작일보다 앞이면 400 `COMMON400`
-  - 정규화 워커가 새 마스터를 다시 읽는 건 jeve-jev#76. 그 전까지는 같은 이름이 또 검토로 올 수 있음
-  - 처리 내역(`GET /api/v1/admin/changes`)에는 출처 `master`, 처리 유형 `master_create`로 나옴. 처리 내역은 정규화 서버가 조립해서 거기서 `master.change_log`를 같이 읽어야 함 (그 전까지 `source=master`는 400 `REVIEW4001`)
+  - 정규화 워커는 변경 이력과 마스터 행 수 변화를 감지해 마스터를 다시 읽음 (jeve-jev#76)
+  - 처리 내역(`GET /api/v1/admin/changes`)에는 출처 `master`, 처리 유형 `master_create`로 나옴. 정규화 서버가 `master.change_log`에서 처리 내역을 조립함
 
-## 별칭 사전 (ADMIN, 지금은 읽기만, #106)
+## 별칭 사전 (ADMIN)
 
 - `GET /api/v1/admin/dictionary?type=&query=&page=0&size=50`: `{version, entries: [{type, code, name, category, aliases}], total, counts, page, size}`
 - type: `client`, `tech`, `role` (없으면 전체). 정렬은 이 순서 → 코드 순. 활성 별칭이 있는 코드만 나옴 (별칭 0개인 마스터는 위 마스터 조회의 `aliasCount`)
+- 별칭 추가는 `POST /api/v1/admin/dictionary/aliases`, 비활성화는 `PATCH /api/v1/admin/dictionary/aliases/deactivate`. 요청 본문은 `{type, code, alias}`.
 - aliases: 규칙마다 최신 revision이 `active`인 것만. 원래 표기(`alias_text`, V6)를 주고, 원래 표기가 없거나 공백뿐인 규칙은 정규화한 조회 키(`alias_key`, 소문자)로 줌. 매칭은 `alias_key`로만 함
 - query: 코드·이름·별칭(원래 표기와 조회 키 둘 다)에 대소문자 없이 포함. version: `dictionary.catalog.dictionary_version` (행이 없으면 null)
 

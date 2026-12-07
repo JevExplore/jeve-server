@@ -124,6 +124,8 @@ public class MasterEditService {
                 throw conflict(type, master.code(), master.name(), "name");
             }
         }
+        // rule_version은 client · tech · role · project 별칭만 허용한다.
+        if (type == MasterType.PROGRAM) return;
         String code = dictionaryQueryService.findActiveAliasCode(type.value(), names).orElse(null);
         if (code != null) {
             String name = existing.stream().filter(master -> master.code().equals(code))
