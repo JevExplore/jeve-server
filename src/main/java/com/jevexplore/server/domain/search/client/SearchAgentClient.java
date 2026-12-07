@@ -30,6 +30,9 @@ import java.util.Map;
 @EnableConfigurationProperties(SearchAgentProperties.class)
 public class SearchAgentClient {
 
+    // jeve-graphdb agent/server.py의 Replay.questions 요청 제한
+    private static final int REPLAY_QUESTION_LIMIT = 100;
+
     private static final String INTERNAL_TOKEN_HEADER = "X-Internal-Token";
     private static final ParameterizedTypeReference<Map<String, Object>> MAP = new ParameterizedTypeReference<>() {
     };
@@ -68,12 +71,14 @@ public class SearchAgentClient {
     }
 
     /**
-     * 저장된 쿼리로 결과 다시 만들기 (명세 8절 [요청]). questions는 새 세션이 이어 묻기 맥락을 갖게 처음 질문부터 순서대로.
+     * 저장된 쿼리로 결과 다시 만들기 (명세 8절). 이어 묻기 맥락은 cypherParams의 세션에 있고, 질문은 참고용이다.
      * 응답은 질문 보내기의 ready와 같은 모양에 새 session_id
      */
     public AgentSearchResponse replay(List<String> questions, String cypher, Map<String, Object> cypherParams,
                                       String userId) {
-        return post("/search/replay", new ReplayRequest(questions, cypher, cypherParams, userId));
+        int first = Math.max(0, questions.size() - REPLAY_QUESTION_LIMIT);
+        return post("/search/replay", new ReplayRequest(questions.subList(first, questions.size()),
+                cypher, cypherParams, userId));
     }
 
     /** 노드 이웃 (명세 4절). 그래프에 없는 노드면 SEARCH4042 */

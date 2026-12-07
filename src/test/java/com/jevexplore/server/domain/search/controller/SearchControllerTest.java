@@ -8,6 +8,7 @@ import com.jevexplore.server.domain.search.repository.QuestionHistoryRepository;
 import com.jevexplore.server.domain.search.repository.QuestionHistoryRepository.QuestionHistoryRow;
 import com.jevexplore.server.domain.search.repository.QuestionHistoryRepository.ResultQuery;
 import com.jevexplore.server.global.security.JwtProvider;
+import com.jayway.jsonpath.JsonPath;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,6 +36,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -788,6 +790,39 @@ class SearchControllerTest {
         mockMvc.perform(get(path).param("step", "4").header("Authorization", "Bearer " + token))
                 .andExpect(status().isBadRequest());
         assertThat(agent.lastPath()).isNull();
+    }
+
+    @Test
+    void 긴_기록은_화면에_모두_주고_검색_에이전트에는_선택한_단계까지_최근_백_질문을_전달한다() throws Exception {
+        UUID userId = user.getUserId();
+        ResultQuery query = new ResultQuery("MATCH (p) RETURN p", Map.of());
+        UUID historyId = questionHistoryRepository.create(userId, "질문 1", 1, query);
+        for (int step = 2; step <= 102; step++) {
+            assertThat(questionHistoryRepository.appendFollowup(historyId, userId, step - 1, "질문 " + step, step, query))
+                    .contains(step);
+        }
+
+        String path = "/api/v1/search/histories/" + historyId + "/result";
+        for (int selected : List.of(101, 102)) {
+            String replaySession = UUID.randomUUID().toString();
+            agent.respond(200, ready(replaySession, selected));
+            var request = get(path).header("Authorization", "Bearer " + token);
+            if (selected == 101) request.param("step", "101");
+
+            mockMvc.perform(request)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.result.questions", hasSize(selected)))
+                    .andExpect(jsonPath("$.result.questions[0]").value("질문 1"))
+                    .andExpect(jsonPath("$.result.steps", hasSize(102)))
+                    .andExpect(jsonPath("$.result.selectedStep").value(selected))
+                    .andExpect(jsonPath("$.result.canFollowUp").value(selected == 102));
+
+            List<String> replayQuestions = JsonPath.read(agent.lastBody(), "$.questions");
+            assertThat(replayQuestions).hasSize(100)
+                    .first().isEqualTo("질문 " + (selected - 99));
+            assertThat(replayQuestions.getLast()).isEqualTo("질문 " + selected);
+            assertThat(sessionHistory.find(replaySession, userId)).contains(new HistoryLink(historyId, selected));
+        }
     }
 
     private static String readyWithQuery(String sessionId) {
