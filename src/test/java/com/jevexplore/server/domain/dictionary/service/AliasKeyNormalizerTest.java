@@ -1,6 +1,7 @@
 package com.jevexplore.server.domain.dictionary.service;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 import java.text.Normalizer;
 
@@ -20,5 +21,13 @@ class AliasKeyNormalizerTest {
         assertThat(AliasKeyNormalizer.trimText("\u00A0SKT\u00A0")).isEqualTo("SKT");
         assertThat(AliasKeyNormalizer.trimText("\u3000SK Telecom\t\u00A0")).isEqualTo("SK Telecom");
         assertThat(AliasKeyNormalizer.trimText("\u00A0\u3000")).isEmpty();
+    }
+
+    @Test
+    @Timeout(2)
+    void 중간에_긴_공백이_있어도_앞뒤만_빨리_뺀다() {
+        String text = "\u3000a" + " ".repeat(200_000) + "b\u00A0\n";
+        assertThat(AliasKeyNormalizer.trimText(text)).isEqualTo("a" + " ".repeat(200_000) + "b");
+        assertThat(AliasKeyNormalizer.trimText("a \n b  ")).isEqualTo("a \n b");
     }
 }

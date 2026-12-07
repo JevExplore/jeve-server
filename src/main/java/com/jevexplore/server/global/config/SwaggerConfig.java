@@ -59,7 +59,7 @@ public class SwaggerConfig {
         return """
                 ## 공통 응답
                 `/api/v1/**`가 JSON 본문을 주면 늘 `{ "isSuccess": true, "code": "COMMON200", "message": "성공입니다.", "result": ... }` 모양. HEAD, CORS 사전 요청(OPTIONS)은 본문이 없음.
-                실패면 isSuccess false, result null, code로 구분.
+                실패면 isSuccess false, code로 구분. result는 null (MASTER4091만 겹친 마스터를 result에 줌).
                 ingress·프록시 오류(502, 504 HTML 등)는 이 본문이 없음 → 응답은 읽히는데 본문이 이 형식이 아니면 HTTP 상태로 처리.
                 CORS로 막히면(허용 안 된 출처) 브라우저가 상태 코드도 안 보여 줌 → fetch가 던지는 네트워크 오류로 처리
 

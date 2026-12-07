@@ -102,14 +102,20 @@ curl -X POST localhost:8080/api/v1/admin/users \
 - `GET /api/v1/search/histories/{historyId}/result`: 결과 다시 열기. 저장된 쿼리(ERD `cypher`, `cypher_params`)로 에이전트가 다시 만듦. 저장된 쿼리가 없거나 에이전트가 지금 그래프로 다시 만들 수 없으면(`NOT_REPLAYABLE`) 409 `SEARCH4091`. 409면 자동으로 다시 검색하지 말고 "다시 열 수 없음"을 보여 주고 사용자가 고를 때만 새 검색 (자동이면 열 때마다 새 기록이 쌓임)
 - 없거나 남의 기록이면 404 `SEARCH4043`
 
-## 마스터 데이터 (ADMIN, 읽기만)
+## 마스터 데이터 (ADMIN)
 
 - `GET /api/v1/admin/masters?type=&query=&page=0&size=50`: `{entries: [{type, code, name, category, aliasCount}], total, counts, page, size}`
 - type: `client`, `project`, `tech`, `role`, `domain`, `program` (없으면 전체). 정렬은 이 순서 → 코드 순
 - query: 코드·이름·표시 이름·약어·한글 이름에 대소문자 없이 포함. `counts`는 검색어에 맞는 종류별 개수(탭 숫자)
 - category: 고객사 = 도메인, 프로젝트 = `고객사 · 2024.04 – 2025.03`, 사업 묶음 = `고객사 · 유형`, 역할 = 그룹, 기술 = 분류
 - aliasCount: 고객사·기술·역할만, 현재 활성 별칭 수 (`dictionary.rule_version` 최신 revision 기준)
-- 추가·수정 API는 아직 없음
+- `POST /api/v1/admin/masters` (#150): 고객사·프로젝트·기술·역할 추가. 요청·승인 없이 바로 반영하고 같은 트랜잭션에서 `master.change_log`(`applied`, `create`, `after_value` = 넣은 행)를 남김. 응답은 201, `result`는 목록 한 줄과 같은 `{type, code, name, category, aliasCount}` + `changeId`
+  - 필수 칸: project = `name`·`clientId`·`domainId`·`contractStart`·`contractEnd`(`programId` 선택), client = `name`·`displayName`·`domainId`(`abbr` 선택), tech = `name`·`category`, role = `name`·`roleGroup`(`fullName`·`koName` 선택). domain·program은 아직 안 받음
+  - 코드는 서버가 종류별 다음 번호로 매김 (`C`·`P`·`S`·`R` + 4자리, 꼴이 같은 코드 중 가장 큰 숫자 + 1. 9999를 넘으면 `P10000`처럼 자릿수가 늘어남). 종류별 트랜잭션 자문 잠금(`master:{type}`)으로 동시 추가가 번호·이름 확인에서 엇갈리지 않게 하고, 별칭을 읽을 때 `dict:catalog`를 공유로 잡아 커밋까지 사전 쓰기를 기다리게 함
+  - 같은 종류 이름 칸(고객사 정식·표시 이름·약어, 역할 이름·전체 이름·한글 이름)과 같거나(별칭 조회 키와 같은 정규화: 대소문자·공백 무시), 같은 표기가 활성 별칭이면 409 `MASTER4091`. 실패지만 `result`에 겹친 마스터 `{type, code, name, matchedBy: name | alias}`를 줌
+  - 고른 고객사·도메인·사업 묶음 코드가 없으면 404 `MASTER4041`, 칸이 비거나 길거나 종료일이 시작일보다 앞이면 400 `COMMON400`
+  - 정규화 워커가 새 마스터를 다시 읽는 건 jeve-jev#76. 그 전까지는 같은 이름이 또 검토로 올 수 있음
+  - 처리 내역(`GET /api/v1/admin/changes`)에는 출처 `master`, 처리 유형 `master_create`로 나옴. 처리 내역은 정규화 서버가 조립해서 거기서 `master.change_log`를 같이 읽어야 함 (그 전까지 `source=master`는 400 `REVIEW4001`)
 
 ## 별칭 사전 (ADMIN, 지금은 읽기만, #106)
 
@@ -158,7 +164,7 @@ kubectl -n p2-3 rollout restart deployment/jeve-server
 - 같은 아이디의 계정(비활성 ADMIN, USER)이 이미 있으면 안 만들고 `계정이 이미 있어 ... 초기 관리자를 만들지 않음` 경고만 남겨요. 다른 아이디로 Secret을 다시 만들어 주세요
 
 ## 응답 형식
-모든 API가 같은 형식으로 응답함. `result` 키는 항상 있고, 실패나 데이터 없는 성공이면 `null`
+모든 API가 같은 형식으로 응답함. `result` 키는 항상 있고, 실패나 데이터 없는 성공이면 `null`. 실패 중 `MASTER4091`만 `result`에 겹친 마스터 `{type, code, name, matchedBy}`를 줌
 
 ```json
 {"isSuccess": true, "code": "COMMON200", "message": "성공입니다.", "result": {"accessToken": "...", "expiresIn": 3600, "role": "ADMIN", "displayName": "테스트 관리자"}}

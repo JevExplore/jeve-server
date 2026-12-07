@@ -47,7 +47,11 @@ public enum ErrorStatus {
     DICTIONARY_MASTER_NOT_FOUND(HttpStatus.NOT_FOUND, "DICTIONARY4041", "대상 마스터 코드를 찾을 수 없습니다."),
     DICTIONARY_ALIAS_NOT_FOUND(HttpStatus.NOT_FOUND, "DICTIONARY4042", "활성 상태인 별칭을 찾을 수 없습니다."),
     DICTIONARY_ALIAS_CONFLICT(HttpStatus.CONFLICT, "DICTIONARY4091", "등록할 수 없거나 다른 코드에 이미 등록된 별칭입니다."),
-    DICTIONARY_ALIAS_ALREADY_EXISTS(HttpStatus.CONFLICT, "DICTIONARY4092", "이미 등록된 별칭입니다.");
+    DICTIONARY_ALIAS_ALREADY_EXISTS(HttpStatus.CONFLICT, "DICTIONARY4092", "이미 등록된 별칭입니다."),
+
+    // 마스터 추가 (ADMIN)
+    MASTER_REFERENCE_NOT_FOUND(HttpStatus.NOT_FOUND, "MASTER4041", "고른 고객사·도메인·사업 묶음 코드를 찾을 수 없습니다."),
+    MASTER_DUPLICATED(HttpStatus.CONFLICT, "MASTER4091", "같은 이름이나 별칭의 마스터가 이미 있습니다.");
 
     private final HttpStatus httpStatus;
     private final String code;

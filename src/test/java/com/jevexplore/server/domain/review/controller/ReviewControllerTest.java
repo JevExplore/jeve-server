@@ -527,9 +527,22 @@ class ReviewControllerTest {
                 .andExpect(status().isOk());
         assertThat(server.lastQuery).isEqualTo("limit=50");
 
+        // 마스터 추가(#150)는 출처 master로 넘김
+        mockMvc.perform(get("/api/v1/admin/changes").param("source", "master")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+        assertThat(server.lastQuery.split("&")).contains("source=master");
+
+        // 정규화 서버가 아직 master를 모르면(배포 전) 422를 400 REVIEW4001로 바꿔 줌
+        server.respond(422, "{\"detail\":\"지원하지 않는 출처\"}");
+        mockMvc.perform(get("/api/v1/admin/changes").param("source", "master")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("REVIEW4001"));
+
         // 모르는 출처, 시간 형식이 다른 since는 업스트림 호출 없이 400
         server.lastPath = null;
-        mockMvc.perform(get("/api/v1/admin/changes").param("source", "master")
+        mockMvc.perform(get("/api/v1/admin/changes").param("source", "program")
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isBadRequest());
         mockMvc.perform(get("/api/v1/admin/changes").param("since", "어제")

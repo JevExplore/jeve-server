@@ -10,6 +10,7 @@ import org.springframework.stereotype.Repository;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * master.* 여섯 테이블을 한 모양(type, code, name, category, alias_count)으로 읽음. 읽기만.
@@ -111,6 +112,21 @@ public class MasterQueryRepository {
                         rs.getString("name"),
                         rs.getString("category"),
                         (Integer) rs.getObject("alias_count", Integer.class)));
+    }
+
+    /**
+     * 마스터 한 줄을 목록과 같은 모양으로 (#150, 추가 응답용). 별칭 수는 별칭 사전이 있는 종류면 0, 아니면 null
+     * (방금 만든 코드라 가리키는 별칭이 없음)
+     */
+    public Optional<MasterEntryResponse> findEntry(MasterType type, String code) {
+        return jdbc.query(ENTRIES + "SELECT type, code, name, category, has_alias FROM matched WHERE type = :type AND code = :code",
+                params(type, null).addValue("code", code),
+                (rs, i) -> new MasterEntryResponse(
+                        MasterType.from(rs.getString("type")).orElseThrow(),
+                        rs.getString("code"),
+                        rs.getString("name"),
+                        rs.getString("category"),
+                        rs.getBoolean("has_alias") ? 0 : null)).stream().findFirst();
     }
 
     /** 고객사 필터 목록 (#88). 이름 순, 같은 이름이면 코드 순 */
