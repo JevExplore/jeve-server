@@ -8,7 +8,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
-import java.time.ZoneId;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -20,10 +19,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Transactional
 class DurationMonthsTest {
 
-    private static final LocalDate TODAY = LocalDate.now(ZoneId.of("Asia/Seoul"));
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    /** DB 함수와 같은 시점(테스트 트랜잭션 시작)의 서울 날짜. 클래스가 뜬 시각으로 고정하면 자정에 걸린 실행에서 기대값이 어긋남 */
+    private LocalDate today() {
+        return jdbc.queryForObject("SELECT (now() AT TIME ZONE 'Asia/Seoul')::date", LocalDate.class);
+    }
 
     @Autowired
     private PlannedDurationRefresher refresher;
@@ -87,7 +90,8 @@ class DurationMonthsTest {
     void 참여_중_줄은_매일_다시_세서_오늘까지로_맞춤() {
         jdbc.execute("SET LOCAL jeve.as_of = ''");
         // 3개월 전 시작, 1년 뒤 끝날 예정 → 오늘까지 3개월
-        insertCareer("ZQ001-003", "DATE '" + TODAY.minusMonths(3) + "'", "DATE '" + TODAY.plusYears(1) + "'", null, "planned");
+        LocalDate today = today();
+        insertCareer("ZQ001-003", "DATE '" + today.minusMonths(3) + "'", "DATE '" + today.plusYears(1) + "'", null, "planned");
         assertThat(careerMonths("ZQ001-003")).isEqualTo(3);
 
         // 어제 값이 남아 있는 상황을 만듦 (트리거를 잠깐 꺼서 옛 값을 넣음)
@@ -120,7 +124,7 @@ class DurationMonthsTest {
 
         // 비우면 오늘(서울)
         jdbc.execute("SET LOCAL jeve.as_of = ''");
-        assertThat(jdbc.queryForObject("SELECT work.as_of_date()", LocalDate.class)).isEqualTo(TODAY);
+        assertThat(jdbc.queryForObject("SELECT work.as_of_date()", LocalDate.class)).isEqualTo(today());
     }
 
     @Test
@@ -128,10 +132,11 @@ class DurationMonthsTest {
         // 오늘(서울) 기준으로 센 값을 먼저 저장하고 기준일만 바꿔서 다시 세게 한다.
         // 다시 세기가 설정값을 무시하고 오늘로 세면 이 줄은 바뀔 이유가 없어서 6에 그대로 남는다
         jdbc.execute("SET LOCAL jeve.as_of = ''");
-        insertCareer("ZQ001-004", "DATE '" + TODAY.minusMonths(6) + "'", "DATE '" + TODAY.plusYears(1) + "'", null, "planned");
+        LocalDate today = today();
+        insertCareer("ZQ001-004", "DATE '" + today.minusMonths(6) + "'", "DATE '" + today.plusYears(1) + "'", null, "planned");
         assertThat(careerMonths("ZQ001-004")).isEqualTo(6);
 
-        String asOf = TODAY.minusMonths(3).format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
+        String asOf = today.minusMonths(3).format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
         jdbc.queryForObject("SELECT set_config('jeve.as_of', ?, true)", String.class, asOf);
         assertThat(refresher.refresh("테스트")).isGreaterThanOrEqualTo(1);
         assertThat(careerMonths("ZQ001-004")).isEqualTo(3);
