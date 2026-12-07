@@ -124,6 +124,20 @@ class DurationMonthsTest {
     }
 
     @Test
+    void 다시_세기도_기준일_설정값을_따름() {
+        // 오늘(서울) 기준으로 센 값을 먼저 저장하고 기준일만 바꿔서 다시 세게 한다.
+        // 다시 세기가 설정값을 무시하고 오늘로 세면 이 줄은 바뀔 이유가 없어서 6에 그대로 남는다
+        jdbc.execute("SET LOCAL jeve.as_of = ''");
+        insertCareer("ZQ001-004", "DATE '" + TODAY.minusMonths(6) + "'", "DATE '" + TODAY.plusYears(1) + "'", null, "planned");
+        assertThat(careerMonths("ZQ001-004")).isEqualTo(6);
+
+        String asOf = TODAY.minusMonths(3).format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
+        jdbc.queryForObject("SELECT set_config('jeve.as_of', ?, true)", String.class, asOf);
+        assertThat(refresher.refresh("테스트")).isGreaterThanOrEqualTo(1);
+        assertThat(careerMonths("ZQ001-004")).isEqualTo(3);
+    }
+
+    @Test
     void 확정_참여에도_같은_규칙() {
         jdbc.update("INSERT INTO master.domain (domain_id, name) VALUES ('DZQ1', 'ZQ')");
         jdbc.update("INSERT INTO master.client (client_id, name, display_name, domain_id) VALUES ('CZQ1', 'ZQ', 'ZQ', 'DZQ1')");

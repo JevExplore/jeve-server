@@ -64,5 +64,6 @@ BEGIN
 END
 $$;
 
--- 기존 참여 중 줄을 기준일로 맞춤 (Flyway도 같은 Hikari 접속이라 APP_AS_OF를 씀)
-SELECT work.refresh_planned_durations();
+-- 기존 참여 중 줄을 여기서 다시 세지 않는다. 롤링 배포 동안은 jeve.as_of가 없는 기존 파드도 개월 수를 쓰고 있어서,
+-- 마이그레이션이 먼저 맞춰 놓아도 그 파드가 오늘 기준으로 덮을 수 있다. 두 서비스 롤아웃이 끝난 뒤
+-- 새 파드의 시작·0시 5분 작업(PlannedDurationRefresher)이나 docs/erd.md의 SQL로 맞춘다.

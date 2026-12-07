@@ -709,7 +709,7 @@ Neo4j 반영 이벤트 큐 (participation, person_tech)
   - `work.as_of_date()`: 기준일. 접속 설정값 `jeve.as_of`(server `APP_AS_OF`, jeve-jev `JEVE_AS_OF`), 없거나 비면 오늘(서울) (#139, V9)
   - `work.refresh_planned_durations()`: 참여 중 줄을 기준일로 다시 셈, 바뀐 줄 수를 돌려줌
 - 기준일 배포 순서: **jeve-jev(`jeve-jev#66`, `JEVE_AS_OF`를 DB 접속에 넘김)를 먼저 배포한 뒤** 이 서버(V9)를 배포. 서버가 먼저 나가면 가동 중인 jev의 S3 스캔·재판정이 V9에서 맞춘 개월 수를 오늘(서울) 기준으로 덮을 수 있음
-  - 서버 롤링 배포 중에는 `jeve.as_of`가 없는 기존 파드가 재계산을 부를 수 있어서, 다시 세기는 **jeve-jev와 jeve-server 롤아웃이 모두 끝난 뒤** 한 번 실행
+  - V9는 함수만 만들고 기존 줄은 다시 세지 않음. 서버 롤링 배포 중에는 `jeve.as_of`가 없는 기존 파드가 재계산을 부를 수 있어서, 다시 세기는 **jeve-jev와 jeve-server 롤아웃이 모두 끝난 뒤** 새 파드의 `PlannedDurationRefresher`(서버 시작 때와 0시 5분)가 하거나 아래 SQL을 한 번 실행. 롤아웃 중에 기존 파드가 오늘 기준으로 덮은 값도 다음 0시 5분(또는 아래 SQL)에 기준일로 맞춰짐
   - V9 적용 뒤 이전 서버 이미지로 롤백할 때는 롤백 매니페스트에 `DURATION_REFRESH_ENABLED=false`를 함께 적용 (이전 이미지의 시작·0시 5분 작업이 개월 수를 오늘 기준으로 덮음)
   ```sql
   -- jeve-jev와 jeve-server의 롤아웃이 모두 끝난 뒤 실행
@@ -734,7 +734,7 @@ Neo4j 반영 이벤트 큐 (participation, person_tech)
 | V6 | #106 (PR #107, #82 다음에 머지) | `dictionary.rule_version.alias_text` (별칭 원래 표기) |
 | V7 | #110 (PR #111, #107 다음에 머지) | dev 칼럼 타입 55개를 ERD에 맞춤. 빈 DB에서는 아무것도 안 함. 뷰 2개는 지웠다 같은 정의로 다시 만듦 |
 | V8 | #114 | 날짜가 있는 기간도 `duration_months`를 채움. 계산 함수 3개, 트리거(세 테이블), 기존 행 채우기 (아래 "기간 개월 수") |
-| V9 | #139 | 참여 중 개월 수 기준일을 접속 설정값 `jeve.as_of`로 받음. `work.as_of_date()` 추가, 트리거·`refresh_planned_durations()`가 이 함수 사용. 테이블·칸 변경 없음 |
+| V9 | #139 | 참여 중 개월 수 기준일을 접속 설정값 `jeve.as_of`로 받음. `work.as_of_date()` 추가, 트리거·`refresh_planned_durations()`가 이 함수 사용. 기존 줄은 여기서 다시 세지 않음(롤아웃 뒤 `PlannedDurationRefresher`나 SQL). 테이블·칸 변경 없음 |
 
 V2에서 바뀐 것 (dev에 이미 있던 스키마 기준)
 - 로그인 계정을 `identity.app_user` → `auth.app_user`로 옮김. 롤링 배포 동안 예전 파드가 쓰게 `identity.app_user` 호환 뷰를 뒀다가 V3에서 지움 (V3 이후로는 V2 이전 이미지로 롤백 못 함)
