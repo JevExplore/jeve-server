@@ -99,12 +99,18 @@ public class SearchService {
             throw new ApiException(ErrorStatus.BAD_REQUEST);
         }
         SavedStep saved = stored.step(step);
+        ErrorStatus notReplayable = ErrorStatus.SEARCH_HISTORY_NOT_REPLAYABLE;
         if (saved == null || !saved.replayable()) {
-            throw new ApiException(ErrorStatus.SEARCH_HISTORY_NOT_REPLAYABLE);
+            throw new ApiException(notReplayable, Map.of("selectedStep", step, "steps", describeSteps(stored, step)));
         }
         List<String> questions = stored.questions().subList(0, step);
-        SearchResponse response = SearchResponse.from(
-                searchAgentClient.replay(questions, saved.cypher(), saved.cypherParams(), userId));
+        SearchResponse response;
+        try {
+            response = SearchResponse.from(searchAgentClient.replay(questions, saved.cypher(), saved.cypherParams(), userId));
+        } catch (ApiException error) {
+            if (error.getErrorStatus() != notReplayable) throw error;
+            throw new ApiException(notReplayable, Map.of("selectedStep", step, "steps", describeSteps(stored, step)));
+        }
         if (!READY.equals(response.status()) || response.sessionId() == null || response.sessionId().isBlank()) {
             log.warn("검색 에이전트 다시 열기 응답이 ready·session_id 형식이 아님");
             throw new ApiException(ErrorStatus.SEARCH_UPSTREAM_FAILED);
@@ -113,14 +119,17 @@ public class SearchService {
         if (!sessionHistory.save(response.sessionId(), user, new HistoryLink(historyId, step))) {
             throw new ApiException(ErrorStatus.SEARCH_HISTORY_LINK_UNAVAILABLE);
         }
-        List<HistoryStepResponse> steps = IntStream.rangeClosed(1, stored.lastStep()).mapToObj(number -> {
+        return response.withHistoryId(historyId).withReplay(questions, describeSteps(stored, 0), step, step == stored.lastStep());
+    }
+
+    private static List<HistoryStepResponse> describeSteps(StoredQuery stored, int failedStep) {
+        return IntStream.rangeClosed(1, stored.lastStep()).mapToObj(number -> {
             SavedStep details = stored.step(number);
             return new HistoryStepResponse(number, stored.questions().get(number - 1),
                     details == null ? null : details.resultCount(),
                     details == null ? (number == 1 ? stored.createdAt() : null) : details.askedAt(),
-                    details != null && details.replayable());
+                    number != failedStep && details != null && details.replayable());
         }).toList();
-        return response.withHistoryId(historyId).withReplay(questions, steps, step, step == stored.lastStep());
     }
 
     /** 결과를 만든 쿼리 (에이전트가 안 주면 둘 다 null → '' 저장, 다시 열기 불가) */

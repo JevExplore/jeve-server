@@ -30,6 +30,7 @@ CREATE TABLE search.query_history (
   title varchar(60),
   is_pinned boolean NOT NULL DEFAULT false,
   result_count integer,
+  archived_steps jsonb NOT NULL DEFAULT '{}',
   PRIMARY KEY (history_id)
 );
 

@@ -798,7 +798,7 @@ class SearchControllerTest {
     }
 
     @Test
-    void 이어_물은_ready에_쿼리가_없으면_앞_쿼리를_지워서_다시_열기는_409() throws Exception {
+    void 마지막_단계가_재현_불가면_409에_열_수_있는_앞_단계를_준다() throws Exception {
         String first = UUID.randomUUID().toString();
         agent.respond(200, """
                 {"status": "ready", "session_id": "%s", "notes": [], "shape": {"type": "find"}, "total": 1, "rows": [],
@@ -811,18 +811,20 @@ class SearchControllerTest {
         agent.reset();
         mockMvc.perform(get("/api/v1/search/histories/" + historyId + "/result").header("Authorization", "Bearer " + token))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("SEARCH4091"));
+                .andExpect(jsonPath("$.code").value("SEARCH4091"))
+                .andExpect(jsonPath("$.result.selectedStep").value(2))
+                .andExpect(jsonPath("$.result.steps[0].replayable").value(true))
+                .andExpect(jsonPath("$.result.steps[1].replayable").value(false));
         assertThat(agent.lastPath()).isNull();
     }
 
     @Test
     void 단계_보관_전_기록은_마지막_결과만_다시_열린다() throws Exception {
-        UUID historyId = questionHistoryRepository.create(user.getUserId(), "이전 첫 질문", 1,
-                new ResultQuery("MATCH (p) RETURN p", Map.of()));
-        jdbcTemplate.update("""
-                UPDATE search.query_history SET followups = '["이전 마지막 질문"]', last_step = 2
-                 WHERE history_id = ?
-                """, historyId);
+        UUID historyId = jdbcTemplate.queryForObject("""
+                INSERT INTO search.query_history (user_id, question_text, followups, last_step, cypher)
+                VALUES (?, '이전 첫 질문', '["이전 마지막 질문"]', 2, 'MATCH (p) RETURN p')
+                RETURNING history_id
+                """, UUID.class, user.getUserId());
         String path = "/api/v1/search/histories/" + historyId + "/result";
         mockMvc.perform(get(path).param("step", "1").header("Authorization", "Bearer " + token))
                 .andExpect(status().isConflict())
@@ -834,6 +836,21 @@ class SearchControllerTest {
                 .andExpect(jsonPath("$.result.steps[0].replayable").value(false))
                 .andExpect(jsonPath("$.result.steps[1].replayable").value(true))
                 .andExpect(jsonPath("$.result.selectedStep").value(2));
+
+        // 롤링 배포 중 이전 바이너리와 같은 UPDATE는 보관 열을 직접 쓰지 않는다.
+        jdbcTemplate.update("""
+                UPDATE search.query_history
+                   SET followups = followups || '["배포 중 이어 묻기"]'::jsonb,
+                       last_step = last_step + 1, cypher = '', cypher_params = '{}', updated_at = now()
+                 WHERE history_id = ?
+                """, historyId);
+        agent.respond(200, ready(UUID.randomUUID().toString(), 1));
+        mockMvc.perform(get(path).param("step", "2").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.selectedStep").value(2))
+                .andExpect(jsonPath("$.result.canFollowUp").value(false))
+                .andExpect(jsonPath("$.result.steps[1].replayable").value(true));
+        assertThat(agent.lastBody()).contains("\"cypher\":\"MATCH (p) RETURN p\"");
     }
 
     @Test
@@ -849,7 +866,8 @@ class SearchControllerTest {
         mockMvc.perform(get("/api/v1/search/histories/" + historyId + "/result").header("Authorization", "Bearer " + token))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("SEARCH4091"))
-                .andExpect(jsonPath("$.result").value(nullValue()));
+                .andExpect(jsonPath("$.result.selectedStep").value(1))
+                .andExpect(jsonPath("$.result.steps[0].replayable").value(false));
         assertThat(agent.lastPath()).isEqualTo("/search/replay");
         // 처음 검색의 연결은 그대로 (409면 reopen이 sessionHistory.save까지 가지 않음)
         assertThat(sessionHistory.find(first, user.getUserId())).contains(new HistoryLink(UUID.fromString(historyId), 1));

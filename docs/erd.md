@@ -168,7 +168,9 @@ User1 질문 기록. 꼬리 질문은 followups 배열에, last_step은 단계 �
 | `title` | varchar(60) | O |  |  |
 | `is_pinned` | boolean |  | `false` |  |
 | `result_count` | integer | O |  |  |
+| `archived_steps` | jsonb |  | `'{}'` |  |
 
+- V10의 `archive_previous_query_step` 트리거는 `last_step`이 증가할 때 직전 쿼리·파라미터·인원·시각을 단계 번호로 보관합니다.
 - CHECK `last_step >= 1`
 - CHECK `(result_count IS NULL) OR (result_count >= 0)`
 
@@ -754,6 +756,7 @@ Neo4j 반영 이벤트 큐 (participation, person_tech)
 | V7 | #110 (PR #111, #107 다음에 머지) | dev 칼럼 타입 55개를 ERD에 맞춤. 빈 DB에서는 아무것도 안 함. 뷰 2개는 지웠다 같은 정의로 다시 만듦 |
 | V8 | #114 | 날짜가 있는 기간도 `duration_months`를 채움. 계산 함수 3개, 트리거(세 테이블), 기존 행 채우기 (아래 "기간 개월 수") |
 | V9 | #139 | 참여 중 개월 수 기준일을 접속 설정값 `jeve.as_of`로 받음. `work.as_of_date()` 추가, 트리거·`refresh_planned_durations()`가 이 함수 사용. 기존 줄은 여기서 다시 세지 않음(롤아웃 뒤 `PlannedDurationRefresher`나 SQL). 테이블·칸 변경 없음 |
+| V10 | #146 | 단계가 증가할 때 직전 결과 정보를 `search.query_history.archived_steps`에 저장 |
 
 V2에서 바뀐 것 (dev에 이미 있던 스키마 기준)
 - 로그인 계정을 `identity.app_user` → `auth.app_user`로 옮김. 롤링 배포 동안 예전 파드가 쓰게 `identity.app_user` 호환 뷰를 뒀다가 V3에서 지움 (V3 이후로는 V2 이전 이미지로 롤백 못 함)

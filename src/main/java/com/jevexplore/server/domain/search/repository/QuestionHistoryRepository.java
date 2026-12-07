@@ -88,10 +88,7 @@ public class QuestionHistoryRepository {
                                             Integer resultCount, ResultQuery query) {
         return jdbc.query("""
                 UPDATE search.query_history
-                   SET archived_steps = archived_steps || jsonb_build_object(last_step::text, jsonb_build_object(
-                           'cypher', cypher, 'cypherParams', cypher_params,
-                           'resultCount', result_count, 'askedAt', updated_at)),
-                       followups = followups || jsonb_build_array(CAST(:question AS text)),
+                   SET followups = followups || jsonb_build_array(CAST(:question AS text)),
                        last_step = last_step + 1,
                        result_count = CAST(:resultCount AS int),
                        cypher = :cypher,
