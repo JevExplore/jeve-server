@@ -45,4 +45,6 @@ dependencies {
 
 tasks.named('test') {
 	useJUnitPlatform()
+	// ConfigMapEnvNamesTest가 읽는 파일. 입력으로 안 적으면 이 파일만 바뀌었을 때 로컬에서 테스트가 UP-TO-DATE로 건너뜀
+	inputs.file('k8s/configmap.yaml')
 }
