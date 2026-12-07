@@ -103,7 +103,10 @@ public class MasterEditService {
 
     private void checkReferences(Map<MasterType, String> references) {
         for (Map.Entry<MasterType, String> reference : references.entrySet()) {
-            if (!repository.exists(reference.getKey(), reference.getValue())) {
+            boolean exists = reference.getKey() == MasterType.PROGRAM && references.containsKey(MasterType.CLIENT)
+                    ? repository.existsProgramForClient(reference.getValue(), references.get(MasterType.CLIENT))
+                    : repository.exists(reference.getKey(), reference.getValue());
+            if (!exists) {
                 throw new ApiException(ErrorStatus.MASTER_REFERENCE_NOT_FOUND);
             }
         }

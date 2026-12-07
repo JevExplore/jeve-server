@@ -312,6 +312,42 @@ class MasterEditControllerTest {
                 .andExpect(status().isNotFound());
     }
 
+    @Test
+    void 프로젝트_생성_시_같은_고객사의_사업묶음만_연결할_수_있다() throws Exception {
+        jdbc.update("""
+                INSERT INTO master.client (client_id, name, display_name, abbr, domain_id)
+                VALUES ('CZM2', 'ZM 두번째 주식회사', 'ZM두번째', 'ZM2', 'DZM1')
+                """);
+        create("""
+                {"type":"program","name":"ZM 사업 묶음","clientId":"CZM2","programType":"일반"}
+                """).andExpect(status().isCreated());
+        String client2Program = lastCode("program", "B");
+
+        // 같은 고객사의 사업 묶음은 201
+        create("""
+                {"type":"project","name":"ZM 고객1 프로젝트","clientId":"CZM1","domainId":"DZM1",
+                 "programId":"BZM1","contractStart":"2026-01-01","contractEnd":"2026-12-31"}
+                """).andExpect(status().isCreated());
+        create("""
+                {"type":"project","name":"ZM 고객2 프로젝트","clientId":"CZM2","domainId":"DZM1",
+                 "programId":"%s","contractStart":"2026-01-01","contractEnd":"2026-12-31"}
+                """.formatted(client2Program)).andExpect(status().isCreated());
+
+        // 다른 고객사의 동명 사업 묶음 코드는 404 MASTER4041
+        create("""
+                {"type":"project","name":"ZM 잘못된 묶음1","clientId":"CZM1","domainId":"DZM1",
+                 "programId":"%s","contractStart":"2026-01-01","contractEnd":"2026-12-31"}
+                """.formatted(client2Program))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("MASTER4041"));
+        create("""
+                {"type":"project","name":"ZM 잘못된 묶음2","clientId":"CZM2","domainId":"DZM1",
+                 "programId":"BZM1","contractStart":"2026-01-01","contractEnd":"2026-12-31"}
+                """)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("MASTER4041"));
+    }
+
     private ResultActions create(String body) throws Exception {
         return mockMvc.perform(post(API).header("Authorization", "Bearer " + adminToken)
                 .contentType(MediaType.APPLICATION_JSON).content(body));

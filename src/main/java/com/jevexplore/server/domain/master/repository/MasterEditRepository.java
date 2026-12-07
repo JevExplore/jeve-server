@@ -74,6 +74,18 @@ public class MasterEditRepository {
         return Boolean.TRUE.equals(exists);
     }
 
+    /** 사업 묶음이 해당 고객사 소속으로 존재하는지 확인 (프로젝트에 다른 고객사 사업 묶음 연결 방지) */
+    public boolean existsProgramForClient(String programId, String clientId) {
+        Boolean exists = jdbc.queryForObject("""
+                        SELECT EXISTS (
+                            SELECT 1 FROM master.program
+                             WHERE program_id = :programId AND client_id = :clientId
+                        )
+                        """,
+                Map.of("programId", programId, "clientId", clientId), Boolean.class);
+        return Boolean.TRUE.equals(exists);
+    }
+
     /**
      * 칸 이름(테이블 컬럼)과 값. 순서대로 INSERT 하고 DB가 채운 칸(created_at, project revision 등)까지 넣은 행 전체를 JSON으로 돌려줌
      * (change_log.after_value용)

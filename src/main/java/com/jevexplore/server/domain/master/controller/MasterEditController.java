@@ -41,7 +41,7 @@ public class MasterEditController {
                     + "같은 트랜잭션에서 master.change_log(status applied, change create)를 남김. "
                     + "정규화 워커는 변경 이력과 마스터 행 수 변화를 감지해 새 마스터를 다시 읽음(jeve-jev#76). "
                     + "성공은 201(result = MasterCreateResponse). "
-                    + "실패: 400 COMMON400(type·필수 칸·길이·날짜·짝 없는 서로게이트), 404 MASTER4041(고객사·도메인·사업 묶음 코드 없음), 409 MASTER4091")
+                    + "실패: 400 COMMON400(type·필수 칸·길이·날짜·짝 없는 서로게이트), 404 MASTER4041(고객사·도메인·사업 묶음 코드 없음 또는 프로젝트와 다른 고객사의 사업 묶음), 409 MASTER4091")
     // Springdoc은 ResponseEntity로 정한 201을 못 읽어 200으로 적으니 성공과 충돌 응답을 직접 선언 (이름 충돌은 swagger ApiResponse를 풀네임으로)
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(

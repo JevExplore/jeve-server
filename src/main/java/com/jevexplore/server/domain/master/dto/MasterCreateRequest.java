@@ -25,7 +25,7 @@ public record MasterCreateRequest(
         String domainId,
         @Schema(description = "project · program: 고객사 코드", example = "C0047", maxLength = 10)
         String clientId,
-        @Schema(description = "project 선택: 사업 묶음 코드", example = "B0012", maxLength = 10)
+        @Schema(description = "project 선택: 사업 묶음 코드 (같은 고객사 소속만 허용)", example = "B0012", maxLength = 10)
         String programId,
         @Schema(description = "project: 계약 시작일 (YYYY-MM-DD)", type = "string", format = "date", example = "2026-01-01")
         String contractStart,
