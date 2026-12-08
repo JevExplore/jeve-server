@@ -1,0 +1,166 @@
+package com.jevexplore.server.domain.search.repository;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.stereotype.Repository;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+import javax.sql.DataSource;
+import java.sql.Date;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * 인물 상세 모달용 RDS 프로필 조회 (identity.person + final.person_profile).
+ * 짧은 쿼리 제한 시간을 두어 DB 잠금 등이 있어도 상세 모달 전체가 지연되지 않게 한다.
+ */
+@Repository
+public class PersonProfileRepository {
+
+    private final NamedParameterJdbcTemplate jdbcTemplate;
+    private final JsonMapper jsonMapper;
+
+    public PersonProfileRepository(DataSource dataSource,
+                                   JsonMapper jsonMapper,
+                                   @Value("${app.review.person-name-query-timeout-seconds:2}") int timeoutSeconds) {
+        if (timeoutSeconds < 1) {
+            throw new IllegalArgumentException("person profile query timeout은 1초 이상이어야 합니다");
+        }
+        JdbcTemplate lookupTemplate = new JdbcTemplate(dataSource);
+        lookupTemplate.setQueryTimeout(timeoutSeconds);
+        this.jdbcTemplate = new NamedParameterJdbcTemplate(lookupTemplate);
+        this.jsonMapper = jsonMapper;
+    }
+
+    public Optional<PersonProfileData> findByPersonId(String personId) {
+        if (personId == null || personId.isBlank()) {
+            return Optional.empty();
+        }
+        List<PersonProfileData> rows = jdbcTemplate.query("""
+                SELECT p.person_id,
+                       p.person_name,
+                       p.start_year,
+                       p.ax_start_year,
+                       fp.certifications::text AS certifications_json,
+                       fp.expert_activities,
+                       fp.awards,
+                       fp.summary,
+                       fp.summary_generated_at
+                  FROM identity.person p
+                  LEFT JOIN final.person_profile fp ON fp.person_id = p.person_id
+                 WHERE p.person_id = :personId
+                """,
+                Map.of("personId", personId),
+                (rs, rowNum) -> {
+                    Date startYear = rs.getDate("start_year");
+                    Date axStartYear = rs.getDate("ax_start_year");
+                    OffsetDateTime generatedAt = rs.getObject("summary_generated_at", OffsetDateTime.class);
+                    return new PersonProfileData(
+                            rs.getString("person_name"),
+                            startYear != null ? startYear.toLocalDate().toString() : null,
+                            axStartYear != null ? axStartYear.toLocalDate().toString() : null,
+                            blankToNull(rs.getString("summary")),
+                            generatedAt != null ? generatedAt.toInstant().toString() : null,
+                            parseCertifications(rs.getString("certifications_json")),
+                            splitLines(rs.getString("expert_activities")),
+                            splitLines(rs.getString("awards"))
+                    );
+                });
+        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
+    }
+
+    List<Map<String, String>> parseCertifications(String json) {
+        if (json == null || json.isBlank()) {
+            return List.of();
+        }
+        try {
+            JsonNode root = jsonMapper.readTree(json);
+            if (!root.isArray()) {
+                return List.of();
+            }
+            List<Map<String, String>> result = new ArrayList<>();
+            for (JsonNode item : root) {
+                if (item.isString()) {
+                    String name = item.asString().trim();
+                    if (!name.isEmpty()) {
+                        Map<String, String> entry = new LinkedHashMap<>();
+                        entry.put("name", name);
+                        entry.put("issuer", null);
+                        entry.put("acquiredDate", null);
+                        result.add(entry);
+                    }
+                } else if (item.isObject()) {
+                    String name = firstText(item, "cert_name", "name");
+                    if (name == null) {
+                        continue;
+                    }
+                    Map<String, String> entry = new LinkedHashMap<>();
+                    entry.put("name", name);
+                    entry.put("issuer", firstText(item, "issuer"));
+                    entry.put("acquiredDate", firstText(item, "acquired_date", "acquiredDate"));
+                    result.add(entry);
+                }
+            }
+            return result;
+        } catch (Exception ignored) {
+            return List.of();
+        }
+    }
+
+    static List<String> splitLines(String text) {
+        if (text == null || text.isBlank()) {
+            return List.of();
+        }
+        List<String> lines = new ArrayList<>();
+        for (String raw : text.split("\\r?\\n")) {
+            String trimmed = raw.strip();
+            // 원천 텍스트의 선행 불릿(-, •, *)은 화면에서 리스트로 그리므로 깔끔히 정리
+            if (trimmed.startsWith("- ") || trimmed.startsWith("• ") || trimmed.startsWith("* ")) {
+                trimmed = trimmed.substring(2).strip();
+            }
+            if (!trimmed.isEmpty() && !"-".equals(trimmed)) {
+                lines.add(trimmed);
+            }
+        }
+        return lines;
+    }
+
+    private static String firstText(JsonNode node, String... keys) {
+        for (String key : keys) {
+            JsonNode child = node.get(key);
+            if (child != null && !child.isNull()) {
+                String value = child.asString("").trim();
+                if (!value.isEmpty()) {
+                    return value;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String blankToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.strip();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    public record PersonProfileData(
+            String personName,
+            String startYear,
+            String axStartYear,
+            String summary,
+            String summaryGeneratedAt,
+            List<Map<String, String>> certifications,
+            List<String> expertActivities,
+            List<String> awards
+    ) {
+    }
+}

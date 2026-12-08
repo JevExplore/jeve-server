@@ -603,6 +603,30 @@ User2 검토 카드. 경력 한 줄 × 갈래 하나
 
 - CHECK `proficiency IN ('상', '중', '하')`
 
+#### `final.person_profile`
+
+인물 상세용 비정규화 프로필(자격증·전문활동·포상) 및 AI 3줄 요약 (V11)
+
+| 컬럼 | 타입 | NULL 허용 | 기본값 | 키 |
+|---|---|---|---|---|
+| `person_id` | varchar(10) |  |  | PK FK → identity.person(person_id) |
+| `certifications` | jsonb |  | `'[]'::jsonb` |  |
+| `expert_activities` | text | YES |  |  |
+| `awards` | text | YES |  |  |
+| `summary` | text | YES |  |  |
+| `summary_source_hash` | varchar(64) | YES |  |  |
+| `summary_model` | varchar(60) | YES |  |  |
+| `summary_prompt_version` | varchar(30) | YES |  |  |
+| `summary_generated_at` | timestamptz | YES |  |  |
+| `summary_status` | varchar(20) |  | `'pending'` |  |
+| `summary_attempt_count` | integer |  | `0` |  |
+| `summary_lease_expires_at` | timestamptz | YES |  |  |
+| `summary_last_error` | text | YES |  |  |
+| `updated_at` | timestamptz |  | `now()` |  |
+
+- CHECK `summary_status IN ('pending', 'processing', 'done', 'failed')`
+- 부분 인덱스 `idx_person_profile_summary_pending (summary_status, summary_lease_expires_at) WHERE summary_status IN ('pending', 'processing')`
+
 #### `final.segment_role`
 
 세그먼트의 역할
