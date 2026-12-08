@@ -115,7 +115,8 @@ public class QuestionHistoryRepository {
     /** 결과 다시 열기용. 처음 질문 + 이어 물은 질문 순서대로, 저장된 쿼리. 내 기록이 아니거나 지운 기록이면 empty */
     public Optional<StoredQuery> findStoredQuery(UUID historyId, UUID userId) {
         return jdbc.query("""
-                SELECT question_text, followups::text AS followups, cypher, cypher_params::text AS cypher_params, last_step
+                SELECT question_text, followups::text AS followups, cypher, cypher_params::text AS cypher_params, last_step, result_count,
+                       created_at, updated_at, archived_steps::text AS archived_steps
                   FROM search.query_history
                  WHERE history_id = :historyId AND user_id = :userId AND is_hidden = false
                 """, params(historyId, userId), (rs, i) -> {
@@ -126,7 +127,12 @@ public class QuestionHistoryRepository {
                     Map<String, Object> cypherParams = jsonMapper.readValue(rs.getString("cypher_params"),
                             new TypeReference<Map<String, Object>>() {
                             });
-                    return new StoredQuery(questions, rs.getString("cypher"), cypherParams, rs.getInt("last_step"));
+                    Map<Integer, SavedStep> archived = jsonMapper.readValue(rs.getString("archived_steps"),
+                            new TypeReference<Map<Integer, SavedStep>>() {});
+                    int lastStep = rs.getInt("last_step");
+                    SavedStep latest = new SavedStep(rs.getString("cypher"), cypherParams,
+                            (Integer) rs.getObject("result_count"), toInstant(rs.getTimestamp("updated_at")));
+                    return new StoredQuery(questions, lastStep, latest, archived, toInstant(rs.getTimestamp("created_at")));
                 }).stream().findFirst();
     }
 
@@ -189,12 +195,14 @@ public class QuestionHistoryRepository {
                                      Integer resultCount, int lastStep, Instant createdAt, Instant updatedAt) {
     }
 
-    /** questions: 처음 질문부터 이어 물은 순서. cypher가 ''이면 다시 열 수 없음. lastStep: 다시 연 세션이 붙을 단계 */
-    public record StoredQuery(List<String> questions, String cypher, Map<String, Object> cypherParams, int lastStep) {
-
-        public boolean replayable() {
-            return cypher != null && !cypher.isBlank();
+    public record StoredQuery(List<String> questions, int lastStep, SavedStep latest, Map<Integer, SavedStep> archived,
+                              Instant createdAt) {
+        public SavedStep step(int number) {
+            return number == lastStep ? latest : archived.get(number);
         }
+    }
+
+    public record SavedStep(String cypher, Map<String, Object> cypherParams, Integer resultCount, Instant askedAt) {
     }
 
     /** ready 결과를 만든 쿼리 (에이전트 명세 2절 [요청]). 둘 다 null일 수 있음 */

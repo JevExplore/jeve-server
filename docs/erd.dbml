@@ -29,6 +29,7 @@ Table search.query_history [headercolor: #2E86DE] {
   title varchar(60)
   is_pinned boolean [not null, default: false]
   result_count integer
+  archived_steps jsonb [not null, default: '{}']
   Note: 'User1 질문 기록. 꼬리 질문은 followups 배열에, last_step은 단계 번호 겸 낙관적 버전 / 규칙: last_step >= 1; (result_count IS NULL) OR (result_count >= 0)'
 }
 

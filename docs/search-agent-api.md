@@ -234,7 +234,7 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 
 - `cypher`: 이 `ready` 결과를 만든 마지막 Cypher 문자열. 값은 문자열에 박지 말고 파라미터로
 - `cypher_params`: 그 Cypher의 파라미터 객체. 없으면 `{}`. Spring은 안을 안 보고 그대로 저장했다가 8절로 돌려줌. 확정한 사업·고객사처럼 다시 열 때 새 세션 맥락을 되살리는 데 필요한 게 있으면 여기에 같이 넣어 줘야 함 (Spring에는 따로 저장할 칸이 없음)
-- 안 주면 Spring은 `''`로 저장하고 다시 열기는 409. 이어 물은 `ready`에 안 오면 앞 단계 쿼리도 지움
+- 쿼리가 없으면 Spring은 새 단계에 `''`를 저장하고 그 단계의 다시 열기는 409. 직전 단계의 쿼리·파라미터는 보관함
 - 결과 인원과 쿼리는 Spring이 같은 UPDATE 한 번으로 저장함
 
 ```json
@@ -369,10 +369,11 @@ jeve-graphdb#68(PR #72, 12/01 머지)에서 되묻기 제거 완료. 서버도 #
 사이드바에서 지난 기록을 눌렀을 때. Spring이 기록 주인·숨김을 확인한 뒤 저장해 둔 쿼리를 넘김.
 
 - 요청 `{"questions": ["SOFA 사업 PM", "이 중 AWS"], "cypher": "...", "cypher_params": {...}, "user_id": "..."}`
-  - `cypher`, `cypher_params`: 2절 `ready`가 준 값을 질문 기록에 그대로 저장했다가 넘김. `cypher_params`에는 에이전트가 넣어 둔 `result`(분해 결과)·`session`(이어 묻기 맥락)·`notes`(처음 안내)가 같이 들어 있음
-  - `questions`: 처음 질문부터 이어 물은 순서. 에이전트는 지금 맥락을 `cypher_params.session`에서 되살리고 이 칸은 참고용 (jeve-graphdb#116)
-- 응답: 2의 `ready`와 같은 모양에 새 `session_id`. Spring이 이 세션을 같은 기록에 이어 둬서 여기서 이어 물으면 같은 기록에 붙음
-- Spring이 화면에 줄 때는 `questions`(문자열 배열)를 붙임 (#145). 위 요청의 `questions`와 같은 값으로 처음 질문부터 이어 물은 순서, 마지막이 지금 결과의 질문. 화면은 질문 기록 상자를 이걸로 채우고 결과 제목을 마지막 질문으로 씀. 결과는 마지막 단계 것만이고, 단계별 결과는 #146. 질문 보내기(`POST /api/v1/search/questions`) 응답에는 없음
+  - `cypher`, `cypher_params`: 선택한 단계에 저장된 2절 `ready`의 쿼리와 파라미터를 넘김. `cypher_params`에는 에이전트가 넣어 둔 `result`(분해 결과)·`session`(이어 묻기 맥락)·`notes`(처음 안내)가 같이 들어 있음
+  - 저장된 조건 블록 쿼리가 10,000자를 넘으면 `cypher: ""`을 전송함. 에이전트는 `cypher_params.result`로 쿼리를 재생성함. 원문이 필요한 Text2Cypher 쿼리가 한도를 넘으면 해당 단계는 409.
+  - `questions`: 선택한 단계까지의 최근 질문 최대 100개. 에이전트는 `cypher_params.session`에서 맥락을 복원하며 질문 목록은 참고용 (jeve-graphdb#116).
+- 응답: 2의 `ready`와 같은 모양에 새 `session_id`. Spring이 이 세션을 선택한 기록 단계에 연결함. Spring은 에이전트가 응답한 뒤 현재 마지막 단계와 비교해 `canFollowUp`을 반환함. 이어 묻기를 저장할 때도 단계 일치 여부를 확인함
+- Spring이 화면에 줄 때는 `questions`(문자열 배열)를 붙임 (#145). 처음 질문부터 선택한 단계까지의 전체 질문 순서, 마지막이 지금 결과의 질문. 화면은 질문 기록 상자를 이걸로 채우고 결과 제목을 마지막 질문으로 씀. `GET /api/v1/search/histories/{historyId}/result?step=2`는 1부터 세는 단계 번호를 받고, 생략하면 마지막 단계를 엶. `questions`는 선택한 단계까지의 질문. `steps`는 전체 단계의 `step`, `question`, `resultCount`, `askedAt`, `replayable` 목록이고 `selectedStep`과 `canFollowUp`도 내려감. 쿼리가 없거나 에이전트가 재현할 수 없는 단계는 409 `SEARCH4091`이며 오류의 `result`에 `steps`와 `selectedStep`을 담아 다른 단계를 찾을 수 있음. `replayable`은 재현 요청 가능 여부다. 현재 화면에서 409가 난 단계는 다른 단계를 열어도 비활성 상태로 유지한다. 번호가 범위를 벗어나면 400. 질문 보내기 응답에는 이 필드들이 없음
 - 결과는 지금 그래프 기준 (처음 봤을 때와 다를 수 있음). 기간은 그래프 기준일로 다시 계산
 - 실행 방식 (jeve-graphdb#116)
   - 조건 블록 질문: 저장된 `cypher` 문자열을 실행하지 않고 `cypher_params.result`로 쿼리를 다시 만들어 실행. 전체 건수는 처음 검색처럼 셈

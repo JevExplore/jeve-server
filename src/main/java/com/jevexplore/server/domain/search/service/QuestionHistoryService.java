@@ -66,14 +66,16 @@ public class QuestionHistoryService {
         return Optional.of(new HistoryLink(historyId, 1));
     }
 
-    /** 결과를 다시 열 쿼리. 없거나 남의 기록이면 404 SEARCH4043, 저장된 쿼리가 없으면 409 SEARCH4091 */
-    StoredQuery replayableQuery(UUID userId, UUID historyId) {
-        StoredQuery stored = repository.findStoredQuery(historyId, userId)
+    int latestVisibleStep(UUID userId, UUID historyId) {
+        return repository.findVisible(historyId, userId)
+                .map(QuestionHistoryRepository.QuestionHistoryRow::lastStep)
                 .orElseThrow(() -> new ApiException(ErrorStatus.SEARCH_HISTORY_NOT_FOUND));
-        if (!stored.replayable()) {
-            throw new ApiException(ErrorStatus.SEARCH_HISTORY_NOT_REPLAYABLE);
-        }
-        return stored;
+    }
+
+    /** 내 기록의 단계별 쿼리. 없거나 남의 기록이면 404 SEARCH4043 */
+    StoredQuery storedQuery(UUID userId, UUID historyId) {
+        return repository.findStoredQuery(historyId, userId)
+                .orElseThrow(() -> new ApiException(ErrorStatus.SEARCH_HISTORY_NOT_FOUND));
     }
 
 }

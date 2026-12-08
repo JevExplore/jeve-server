@@ -74,17 +74,23 @@ public record SearchResponse(
                 description = "이 기록의 질문 목록 (결과 다시 열기에서만). 처음 질문부터 이어 물은 순서, 마지막이 이 결과의 질문. "
                         + "질문 보내기 응답에는 없음",
                 example = "[\"KEPLA 같이 한 사람\", \"이 중 Java 쓴 사람\"]")
-        List<String> questions
+        List<String> questions,
+        @Schema(description = "기록 전체 단계. replayable은 재현 요청 가능 여부이며, 실행 중 에이전트가 거절할 수 있음.")
+        List<HistoryStepResponse> steps,
+        @Schema(description = "표시 중인 결과의 단계 번호 (1부터).")
+        Integer selectedStep,
+        @Schema(description = "선택한 단계가 기록의 마지막 단계여서 같은 기록에 이어 물을 수 있는지.")
+        Boolean canFollowUp
 ) {
 
     public SearchResponse withHistoryId(UUID id) {
         return new SearchResponse(status, sessionId, notes, guide, notFound, shape, total, rows, columns, context,
-                people, evidence, followUps, id, questions);
+                people, evidence, followUps, id, questions, steps, selectedStep, canFollowUp);
     }
 
-    public SearchResponse withQuestions(List<String> list) {
+    public SearchResponse withReplay(List<String> list, List<HistoryStepResponse> steps, int step, boolean canFollowUp) {
         return new SearchResponse(status, sessionId, notes, guide, notFound, shape, total, rows, columns, context,
-                people, evidence, followUps, historyId, list);
+                people, evidence, followUps, historyId, list, steps, step, canFollowUp);
     }
 
     public static SearchResponse from(AgentSearchResponse agent) {
@@ -107,7 +113,6 @@ public record SearchResponse(
                 CamelCaseKeys.convertList(agent.people()),
                 CamelCaseKeys.convertMap(agent.evidence()),
                 agent.followUps(),
-                null,
-                null);
+                null, null, null, null, null);
     }
 }

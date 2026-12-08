@@ -20,6 +20,7 @@ import java.net.http.HttpClient;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * 검색 에이전트(FastAPI) 내부 호출. 질문 이해부터 Neo4j 조회까지 에이전트가 하고 여기선 전달만 함.
@@ -29,6 +30,10 @@ import java.util.Map;
 @Component
 @EnableConfigurationProperties(SearchAgentProperties.class)
 public class SearchAgentClient {
+
+    // jeve-graphdb agent/server.py의 Replay 요청 제한
+    private static final int REPLAY_QUESTION_LIMIT = 100;
+    private static final int REPLAY_CYPHER_LIMIT = 10_000;
 
     private static final String INTERNAL_TOKEN_HEADER = "X-Internal-Token";
     private static final ParameterizedTypeReference<Map<String, Object>> MAP = new ParameterizedTypeReference<>() {
@@ -68,12 +73,33 @@ public class SearchAgentClient {
     }
 
     /**
-     * 저장된 쿼리로 결과 다시 만들기 (명세 8절 [요청]). questions는 새 세션이 이어 묻기 맥락을 갖게 처음 질문부터 순서대로.
+     * 저장된 쿼리로 결과 다시 만들기 (명세 8절). 이어 묻기 맥락은 cypherParams의 세션에 있고, 질문은 참고용이다.
      * 응답은 질문 보내기의 ready와 같은 모양에 새 session_id
      */
     public AgentSearchResponse replay(List<String> questions, String cypher, Map<String, Object> cypherParams,
                                       String userId) {
-        return post("/search/replay", new ReplayRequest(questions, cypher, cypherParams, userId));
+        int first = Math.max(0, questions.size() - REPLAY_QUESTION_LIMIT);
+        return post("/search/replay", new ReplayRequest(questions.subList(first, questions.size()),
+                cypher, cypherParams, userId));
+    }
+
+    public static Optional<String> replayCypher(String cypher, Map<String, Object> cypherParams) {
+        if (!StringUtils.hasText(cypher)) {
+            return Optional.empty();
+        }
+        if (cypher.codePointCount(0, cypher.length()) <= REPLAY_CYPHER_LIMIT) {
+            return Optional.of(cypher);
+        }
+        // 조건 블록 검색은 에이전트가 저장된 result에서 쿼리를 재생성한다. Text2Cypher는 원문이 필요하다.
+        if (cypherParams != null && cypherParams.get("result") instanceof Map<?, ?> result
+                && result.get("blocks") instanceof List<?>
+                && cypherParams.get("session") instanceof Map<?, ?>) {
+            Object fallback = result.get("fallback");
+            if (fallback == null || Boolean.FALSE.equals(fallback)) {
+                return Optional.of("");
+            }
+        }
+        return Optional.empty();
     }
 
     /** 노드 이웃 (명세 4절). 그래프에 없는 노드면 SEARCH4042 */
