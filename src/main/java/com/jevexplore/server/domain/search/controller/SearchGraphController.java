@@ -60,6 +60,8 @@ public class SearchGraphController {
                     + "RDS identity.person·final.person_profile(personName, startYear, axStartYear, careerYears, profileAvailable, summary, "
                     + "summaryGeneratedAt, certifications, expertActivities, awards)을 합쳐 반환. "
                     + "programCode를 주면 그 사업 프로젝트를 따로 묶음(programProjects). "
+                    + "currentTeam은 현재 부서, topUsedSkills는 사용 프로젝트 수 상위 기술 최대 5개, "
+                    + "primaryDomain은 입사 후 프로젝트 수 상위 산업 분야(name, projectCount). "
                     + "sessionId는 선택이며 주면 세션 소유자를 확인함. 실패: 400 COMMON400, 404 SEARCH4042(없는 사람), "
                     + "404 SEARCH4041(없거나 남의 세션), 502 SEARCH5021")
     @GetMapping("/people/{personId}")
