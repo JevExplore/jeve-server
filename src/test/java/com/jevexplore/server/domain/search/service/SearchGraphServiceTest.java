@@ -40,6 +40,8 @@ class SearchGraphServiceTest {
         ));
         when(personProfileRepository.findByPersonId("V0001")).thenReturn(Optional.of(new PersonProfileData(
                 "김희동",
+                List.of("Java", "Spring"),
+                null,
                 "2012-01-01",
                 "2015-03-01",
                 14,

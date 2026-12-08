@@ -521,6 +521,84 @@ class SearchControllerTest {
     }
 
     @Test
+    void 인물_상세는_현재_부서와_RDS_이력_집계를_반환한다() throws Exception {
+        jdbcTemplate.update("""
+                INSERT INTO identity.person (person_id, person_name, start_year, ax_start_year)
+                VALUES ('TPHIG', '프로필 테스트', DATE '2010-01-01', DATE '2012-03-02')
+                """);
+        jdbcTemplate.update("""
+                INSERT INTO final.person_profile (person_id, career_started_on, joined_company_on, has_source_profile)
+                VALUES ('TPHIG', DATE '2010-01-01', DATE '2012-03-02', true)
+                """);
+        jdbcTemplate.execute("CREATE SCHEMA IF NOT EXISTS jev_api");
+        jdbcTemplate.execute("CREATE TABLE IF NOT EXISTS jev_api.profiles (person_id text PRIMARY KEY, context text NOT NULL)");
+        jdbcTemplate.update("""
+                INSERT INTO jev_api.profiles (person_id, context)
+                VALUES ('TPHIG', ?)
+                """, """
+                {"career_history": [
+                  {"team_name": "이전 운영팀", "start_date": "2020-01-01", "end_date": "2023-12-31"},
+                  {"team_name": " 플랫폼개발팀 ", "start_date": "2024-01-01", "end_date": "현재"}
+                ]}
+                """);
+        jdbcTemplate.update("""
+                INSERT INTO master.tech (tech_id, name, category)
+                SELECT 'THI' || num, '기술 ' || num, '테스트' FROM generate_series(1, 7) num
+                """);
+        jdbcTemplate.update("""
+                INSERT INTO final.person_tech (person_id, tech_id, proficiency, project_count, declared, publish_revision)
+                SELECT 'TPHIG', 'THI' || num, CASE WHEN num = 1 THEN '상' ELSE '중' END,
+                       (ARRAY[2, 9, 9, 4, 6, 5, 0])[num], true, 1
+                  FROM generate_series(1, 7) num
+                """);
+        jdbcTemplate.update("""
+                INSERT INTO master.domain (domain_id, name)
+                VALUES ('DHI1', '유통/물류/서비스'), ('DHI2', '공공')
+                """);
+        jdbcTemplate.update("""
+                INSERT INTO master.client (client_id, name, display_name, domain_id)
+                VALUES ('CHI1', '예시 고객사 1', '예시 고객사 1', 'DHI1'),
+                       ('CHI2', '예시 고객사 2', '예시 고객사 2', 'DHI2')
+                """);
+        jdbcTemplate.update("""
+                INSERT INTO master.project (project_id, name, client_id, domain_id, contract_start, contract_end)
+                VALUES ('PHI1', '예시 프로젝트 1', 'CHI1', 'DHI1', DATE '2024-01-01', DATE '2024-06-30'),
+                       ('PHI2', '예시 프로젝트 2', 'CHI1', 'DHI1', DATE '2024-07-01', DATE '2024-12-31'),
+                       ('PHI3', '예시 프로젝트 3', 'CHI2', 'DHI2', DATE '2025-01-01', DATE '2025-06-30')
+                """);
+        jdbcTemplate.update("""
+                INSERT INTO final.participation
+                    (participation_id, person_id, pre_hire, project_id, client_id, domain_id,
+                     duration_months, period_end_type, publish_revision)
+                VALUES ('THI01', 'TPHIG', false, 'PHI1', 'CHI1', 'DHI1', 2, 'recorded', 1),
+                       ('THI02', 'TPHIG', false, 'PHI1', 'CHI1', 'DHI1', 2, 'recorded', 1),
+                       ('THI03', 'TPHIG', false, 'PHI2', 'CHI1', 'DHI1', 5, 'recorded', 1),
+                       ('THI04', 'TPHIG', false, 'PHI3', 'CHI2', 'DHI2', 6, 'recorded', 1),
+                       ('THI05', 'TPHIG', true, NULL, 'CHI2', 'DHI2', 5, 'recorded', 1)
+                """);
+        agent.respond(200, """
+                {"person_id": "TPHIG", "skills": ["그래프의 전체 기술"], "history": [{"code": "PHI1", "name": "예시 프로젝트 1"}]}
+                """);
+        String path = "/api/v1/people/TPHIG";
+
+        mockMvc.perform(get(path).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.axStartYear").value("2012-03-02"))
+                .andExpect(jsonPath("$.result.currentTeam").value("플랫폼개발팀"))
+                .andExpect(jsonPath("$.result.topUsedSkills").value(contains("기술 2", "기술 3", "기술 5", "기술 6", "기술 4")))
+                .andExpect(jsonPath("$.result.primaryDomain.name").value("유통/물류/서비스"))
+                .andExpect(jsonPath("$.result.primaryDomain.projectCount").value(2))
+                .andExpect(jsonPath("$.result.skills[0]").value("그래프의 전체 기술"))
+                .andExpect(jsonPath("$.result.history[0].name").value("예시 프로젝트 1"));
+
+        jdbcTemplate.update("UPDATE jev_api.profiles SET context = ? WHERE person_id = 'TPHIG'", "{\"career_history\": {}}");
+        mockMvc.perform(get(path).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.currentTeam").value(nullValue()))
+                .andExpect(jsonPath("$.result.primaryDomain.projectCount").value(2));
+    }
+
+    @Test
     void 인물_이력은_있는_쿼리만_넘긴다() throws Exception {
         agent.respond(200, """
                 {"person_id": "V0067", "clients": [], "skills": [], "reason": null,

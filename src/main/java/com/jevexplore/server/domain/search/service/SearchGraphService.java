@@ -56,6 +56,9 @@ public class SearchGraphService {
             merged.put("certifications", profile.certifications());
             merged.put("expertActivities", profile.expertActivities());
             merged.put("awards", profile.awards());
+            merged.put("topUsedSkills", profile.topUsedSkills());
+            merged.put("primaryDomain", profile.primaryDomain());
+            merged.put("currentTeam", findCurrentTeamSafely(personId));
         } else {
             merged.putIfAbsent("startYear", null);
             merged.putIfAbsent("axStartYear", null);
@@ -66,8 +69,20 @@ public class SearchGraphService {
             merged.putIfAbsent("certifications", List.of());
             merged.putIfAbsent("expertActivities", List.of());
             merged.putIfAbsent("awards", List.of());
+            merged.put("topUsedSkills", List.of());
+            merged.put("primaryDomain", null);
+            merged.put("currentTeam", null);
         }
         return merged;
+    }
+
+    private String findCurrentTeamSafely(String personId) {
+        try {
+            return personProfileRepository.findCurrentTeam(personId);
+        } catch (DataAccessException e) {
+            log.warn("현재 부서 RDS 조회 실패: personId={}, type={}", personId, e.getClass().getSimpleName());
+            return null;
+        }
     }
 
     private Optional<PersonProfileData> findProfileSafely(String personId) {

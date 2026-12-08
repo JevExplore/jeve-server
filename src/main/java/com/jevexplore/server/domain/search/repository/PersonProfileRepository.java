@@ -20,7 +20,7 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * 인물 상세 모달용 RDS 프로필 조회 (identity.person + final.person_profile).
+ * 인물 상세 모달에서 표시하는 RDS 프로필과 경력 집계를 조회한다.
  * 짧은 쿼리 제한 시간을 두어 DB 잠금 등이 있어도 상세 모달 전체가 지연되지 않게 한다.
  */
 @Repository
@@ -65,11 +65,30 @@ public class PersonProfileRepository {
                        fp.certifications::text AS certifications_json,
                        fp.expert_activities,
                        fp.awards,
+                       ARRAY(
+                           SELECT tech.name
+                             FROM final.person_tech pt
+                             JOIN master.tech tech ON tech.tech_id = pt.tech_id
+                            WHERE pt.person_id = p.person_id AND pt.project_count > 0
+                            ORDER BY pt.project_count DESC, tech.name, tech.tech_id
+                            LIMIT 5
+                       ) AS top_used_skills,
+                       main_domain.name AS primary_domain_name,
+                       main_domain.project_count AS primary_domain_count,
                        CASE WHEN fp.summary_status = 'done' THEN fp.summary END AS summary,
                        CASE WHEN fp.summary_status = 'done' THEN fp.summary_generated_at END AS summary_generated_at
                   FROM identity.person p
                   LEFT JOIN final.person_profile fp ON fp.person_id = p.person_id
                   CROSS JOIN (SELECT COALESCE(CAST(NULLIF(:asOf, '') AS date), work.as_of_date()) AS as_of) settings
+                  LEFT JOIN LATERAL (
+                      SELECT domain.name, COUNT(DISTINCT part.project_id)::integer AS project_count
+                        FROM final.participation part
+                        JOIN master.domain domain ON domain.domain_id = part.domain_id
+                       WHERE part.person_id = p.person_id AND NOT part.pre_hire AND part.project_id IS NOT NULL
+                       GROUP BY domain.domain_id
+                       ORDER BY project_count DESC, MAX(part.period_start) DESC NULLS LAST, domain.domain_id
+                       LIMIT 1
+                  ) main_domain ON true
                  WHERE p.person_id = :personId
                 """,
                 Map.of("personId", personId, "asOf", asOf),
@@ -77,8 +96,11 @@ public class PersonProfileRepository {
                     Date startYear = rs.getDate("career_started_on");
                     Date axStartYear = rs.getDate("joined_company_on");
                     OffsetDateTime generatedAt = rs.getObject("summary_generated_at", OffsetDateTime.class);
+                    String domainName = rs.getString("primary_domain_name");
                     return new PersonProfileData(
                             rs.getString("person_name"),
+                            List.of((String[]) rs.getArray("top_used_skills").getArray()),
+                            domainName == null ? null : new PrimaryDomain(domainName, rs.getInt("primary_domain_count")),
                             startYear != null ? startYear.toLocalDate().toString() : null,
                             axStartYear != null ? axStartYear.toLocalDate().toString() : null,
                             rs.getObject("career_years", Integer.class),
@@ -91,6 +113,37 @@ public class PersonProfileRepository {
                     );
                 });
         return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
+    }
+
+    public String findCurrentTeam(String personId) {
+        // 원천 프로필 테이블은 정규화 서비스가 관리하며 단독 환경에는 없을 수 있다.
+        Boolean readable = jdbcTemplate.queryForObject("""
+                SELECT EXISTS (
+                    SELECT FROM pg_class relation
+                    JOIN pg_namespace schema ON schema.oid = relation.relnamespace
+                    WHERE schema.nspname = 'jev_api' AND relation.relname = 'profiles'
+                      AND has_schema_privilege(schema.oid, 'USAGE')
+                      AND has_table_privilege(relation.oid, 'SELECT')
+                )
+                """, Map.of(), Boolean.class);
+        if (!Boolean.TRUE.equals(readable)) {
+            return null;
+        }
+
+        return jdbcTemplate.query("""
+                SELECT btrim(item->>'team_name')
+                  FROM jev_api.profiles profile
+                  CROSS JOIN LATERAL (SELECT CAST(profile.context AS jsonb)->'career_history' AS history) source
+                  CROSS JOIN LATERAL jsonb_array_elements(
+                      CASE WHEN jsonb_typeof(source.history) = 'array' THEN source.history ELSE '[]'::jsonb END
+                  ) AS history(item)
+                 WHERE profile.person_id = :personId
+                   AND btrim(item->>'end_date') = '현재'
+                   AND jsonb_typeof(item->'team_name') = 'string'
+                   AND btrim(item->>'team_name') <> ''
+                 ORDER BY item->>'start_date' DESC NULLS LAST, item->>'team_name'
+                 LIMIT 1
+                """, Map.of("personId", personId), rs -> rs.next() ? rs.getString(1) : null);
     }
 
     List<Map<String, String>> parseCertifications(String json) {
@@ -170,8 +223,13 @@ public class PersonProfileRepository {
         return trimmed.isEmpty() ? null : trimmed;
     }
 
+    public record PrimaryDomain(String name, int projectCount) {
+    }
+
     public record PersonProfileData(
             String personName,
+            List<String> topUsedSkills,
+            PrimaryDomain primaryDomain,
             String startYear,
             String axStartYear,
             Integer careerYears,
