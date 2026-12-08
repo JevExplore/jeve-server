@@ -4,6 +4,7 @@ import com.jevexplore.server.domain.search.client.SearchAgentClient;
 import com.jevexplore.server.domain.search.repository.PersonProfileRepository;
 import com.jevexplore.server.domain.search.repository.PersonProfileRepository.PersonProfileData;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -76,7 +77,7 @@ class SearchGraphServiceTest {
                 "program_projects", List.of(),
                 "history", List.of()
         ));
-        when(personProfileRepository.findByPersonId("V0002")).thenThrow(new RuntimeException("timeout"));
+        when(personProfileRepository.findByPersonId("V0002")).thenThrow(new DataAccessResourceFailureException("timeout"));
 
         Map<String, Object> result = service.personProjects("u1", "V0002", "", "");
 

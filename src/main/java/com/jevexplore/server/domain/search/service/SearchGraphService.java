@@ -7,6 +7,7 @@ import com.jevexplore.server.domain.search.repository.PersonProfileRepository.Pe
 import com.jevexplore.server.global.support.CamelCaseKeys;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 
 import java.util.LinkedHashMap;
@@ -72,8 +73,9 @@ public class SearchGraphService {
     private Optional<PersonProfileData> findProfileSafely(String personId) {
         try {
             return personProfileRepository.findByPersonId(personId);
-        } catch (Exception e) {
-            log.warn("인물 프로필 RDS 조회 실패 — 기본 그래프 이력만 반환: personId={}, reason={}", personId, e.getMessage());
+        } catch (DataAccessException e) {
+            log.warn("인물 프로필 RDS 조회 실패 — 기본 그래프 이력 반환: personId={}, type={}",
+                    personId, e.getClass().getSimpleName());
             return Optional.empty();
         }
     }
