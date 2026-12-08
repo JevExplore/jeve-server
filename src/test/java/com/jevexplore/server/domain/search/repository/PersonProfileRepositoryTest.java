@@ -13,7 +13,7 @@ import static org.mockito.Mockito.mock;
 class PersonProfileRepositoryTest {
 
     private final PersonProfileRepository repository =
-            new PersonProfileRepository(mock(DataSource.class), JsonMapper.builder().build(), 2);
+            new PersonProfileRepository(mock(DataSource.class), JsonMapper.builder().build(), 2, "");
 
     @Test
     void 자격증_JSON_객체와_문자열을_모두_정규화된_목록으로_파싱한다() {

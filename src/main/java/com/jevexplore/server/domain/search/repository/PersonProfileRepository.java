@@ -28,15 +28,17 @@ public class PersonProfileRepository {
 
     private final NamedParameterJdbcTemplate jdbcTemplate;
     private final JsonMapper jsonMapper;
+    private final String asOf;
 
     @Autowired
     public PersonProfileRepository(@Qualifier("searchHistoryDataSourceHolder") SearchHistoryDataSourceHolder pool,
                                    JsonMapper jsonMapper,
-                                   @Value("${app.review.person-name-query-timeout-seconds:2}") int timeoutSeconds) {
-        this(pool.dataSource(), jsonMapper, timeoutSeconds);
+                                   @Value("${app.review.person-name-query-timeout-seconds:2}") int timeoutSeconds,
+                                   @Value("${app.as-of:}") String asOf) {
+        this(pool.dataSource(), jsonMapper, timeoutSeconds, asOf);
     }
 
-    PersonProfileRepository(DataSource dataSource, JsonMapper jsonMapper, int timeoutSeconds) {
+    PersonProfileRepository(DataSource dataSource, JsonMapper jsonMapper, int timeoutSeconds, String asOf) {
         if (timeoutSeconds < 1) {
             throw new IllegalArgumentException("person profile query timeout은 1초 이상이어야 합니다");
         }
@@ -44,6 +46,7 @@ public class PersonProfileRepository {
         lookupTemplate.setQueryTimeout(timeoutSeconds);
         this.jdbcTemplate = new NamedParameterJdbcTemplate(lookupTemplate);
         this.jsonMapper = jsonMapper;
+        this.asOf = asOf;
     }
 
     public Optional<PersonProfileData> findByPersonId(String personId) {
@@ -55,6 +58,10 @@ public class PersonProfileRepository {
                        p.person_name,
                        fp.career_started_on,
                        fp.joined_company_on,
+                       fp.person_id IS NOT NULL AS profile_available,
+                       CASE WHEN fp.career_started_on <= settings.as_of THEN
+                           EXTRACT(YEAR FROM age(settings.as_of, fp.career_started_on))::integer
+                       END AS career_years,
                        fp.certifications::text AS certifications_json,
                        fp.expert_activities,
                        fp.awards,
@@ -62,9 +69,10 @@ public class PersonProfileRepository {
                        fp.summary_generated_at
                   FROM identity.person p
                   LEFT JOIN final.person_profile fp ON fp.person_id = p.person_id
+                  CROSS JOIN (SELECT COALESCE(CAST(NULLIF(:asOf, '') AS date), work.as_of_date()) AS as_of) settings
                  WHERE p.person_id = :personId
                 """,
-                Map.of("personId", personId),
+                Map.of("personId", personId, "asOf", asOf),
                 (rs, rowNum) -> {
                     Date startYear = rs.getDate("career_started_on");
                     Date axStartYear = rs.getDate("joined_company_on");
@@ -73,6 +81,8 @@ public class PersonProfileRepository {
                             rs.getString("person_name"),
                             startYear != null ? startYear.toLocalDate().toString() : null,
                             axStartYear != null ? axStartYear.toLocalDate().toString() : null,
+                            rs.getObject("career_years", Integer.class),
+                            rs.getBoolean("profile_available"),
                             blankToNull(rs.getString("summary")),
                             generatedAt != null ? generatedAt.toInstant().toString() : null,
                             parseCertifications(rs.getString("certifications_json")),
@@ -164,6 +174,8 @@ public class PersonProfileRepository {
             String personName,
             String startYear,
             String axStartYear,
+            Integer careerYears,
+            boolean profileAvailable,
             String summary,
             String summaryGeneratedAt,
             List<Map<String, String>> certifications,
