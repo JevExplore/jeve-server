@@ -5,7 +5,8 @@ import com.jevexplore.server.domain.search.dto.AgentSearchResponse;
 import com.jevexplore.server.domain.search.dto.SearchQuestionRequest;
 import com.jevexplore.server.domain.search.dto.SearchResponse;
 import com.jevexplore.server.domain.search.repository.HistoryLink;
-import com.jevexplore.server.domain.search.repository.QuestionHistoryRepository;
+import com.jevexplore.server.domain.search.repository.QuestionHistoryRepository.SavedStep;
+import com.jevexplore.server.domain.search.repository.QuestionHistoryRepository.StoredQuery;
 import com.jevexplore.server.domain.search.repository.SearchSessionHistoryRepository;
 import com.jevexplore.server.global.exception.ApiException;
 import com.jevexplore.server.global.exception.ErrorStatus;
@@ -127,8 +128,8 @@ class SearchServiceTest {
     void 다시_열기_응답이_ready가_아니거나_세션이_없으면_502() {
         UUID historyId = UUID.randomUUID();
         when(histories.storedQuery(user, historyId)).thenReturn(
-                new QuestionHistoryRepository.StoredQuery(List.of("질문"), 1,
-                        new QuestionHistoryRepository.SavedStep("MATCH (p) RETURN p", Map.of(), null, null), Map.of(), null));
+                new StoredQuery(List.of("질문"), 1,
+                        new SavedStep("MATCH (p) RETURN p", Map.of(), null, null), Map.of(), null));
         when(agent.replay(any(), any(), any(), eq(user.toString()))).thenReturn(ready(null));
 
         assertThatThrownBy(() -> service.reopen(user.toString(), historyId, null))
@@ -142,15 +143,42 @@ class SearchServiceTest {
     void 다시_열기에서_세션_연결을_못_남기면_503() {
         UUID historyId = UUID.randomUUID();
         when(histories.storedQuery(user, historyId)).thenReturn(
-                new QuestionHistoryRepository.StoredQuery(List.of("질문", "질문2", "질문3"), 3,
-                        new QuestionHistoryRepository.SavedStep("MATCH (p) RETURN p", Map.of(), null, null), Map.of(), null));
+                new StoredQuery(List.of("질문", "질문2", "질문3"), 3,
+                        new SavedStep("MATCH (p) RETURN p", Map.of(), null, null), Map.of(), null));
         when(agent.replay(any(), any(), any(), eq(user.toString()))).thenReturn(ready("s-9"));
+        when(histories.latestVisibleStep(user, historyId)).thenReturn(3);
         when(sessions.save("s-9", user, new HistoryLink(historyId, 3))).thenReturn(false);
 
         assertThatThrownBy(() -> service.reopen(user.toString(), historyId, null))
                 .isInstanceOf(ApiException.class)
                 .extracting(e -> ((ApiException) e).getErrorStatus())
                 .isEqualTo(ErrorStatus.SEARCH_HISTORY_LINK_UNAVAILABLE);
+    }
+
+    @Test
+    void 검색_재현_중_다른_탭이_새_단계를_저장하면_최신_목록을_주고_이어_묻기를_막는다() {
+        UUID historyId = UUID.randomUUID();
+        SavedStep step = new SavedStep("MATCH (p) RETURN p", Map.of(), 1, null);
+        StoredQuery before = new StoredQuery(List.of("질문 1", "질문 2"), 2, step, Map.of(1, step), null);
+        StoredQuery after = new StoredQuery(List.of("질문 1", "질문 2", "질문 3"), 3, step, Map.of(1, step, 2, step), null);
+        when(histories.storedQuery(user, historyId)).thenReturn(before, after);
+        when(histories.latestVisibleStep(user, historyId)).thenReturn(3);
+        when(agent.replay(before.questions(), step.cypher(), step.cypherParams(), user.toString())).thenReturn(ready("s-2"));
+        HistoryLink selected = new HistoryLink(historyId, 2);
+        when(sessions.save("s-2", user, selected)).thenReturn(true);
+
+        SearchResponse response = service.reopen(user.toString(), historyId, null);
+
+        assertThat(response.selectedStep()).isEqualTo(2);
+        assertThat(response.questions()).containsExactly("질문 1", "질문 2");
+        assertThat(response.steps()).extracting(detail -> detail.question()).containsExactly("질문 1", "질문 2", "질문 3");
+        assertThat(response.canFollowUp()).isFalse();
+        var order = inOrder(histories, agent, sessions);
+        order.verify(histories).storedQuery(user, historyId);
+        order.verify(agent).replay(before.questions(), step.cypher(), step.cypherParams(), user.toString());
+        order.verify(histories).latestVisibleStep(user, historyId);
+        order.verify(histories).storedQuery(user, historyId);
+        order.verify(sessions).save("s-2", user, selected);
     }
 
     private static HistoryLink link(UUID historyId) {

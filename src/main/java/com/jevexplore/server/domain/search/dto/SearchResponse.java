@@ -75,7 +75,7 @@ public record SearchResponse(
                         + "질문 보내기 응답에는 없음",
                 example = "[\"KEPLA 같이 한 사람\", \"이 중 Java 쓴 사람\"]")
         List<String> questions,
-        @Schema(description = "기록 전체 단계. 저장된 쿼리가 없는 단계는 replayable=false.")
+        @Schema(description = "기록 전체 단계. replayable은 재현 요청 가능 여부이며, 실행 중 에이전트가 거절할 수 있음.")
         List<HistoryStepResponse> steps,
         @Schema(description = "표시 중인 결과의 단계 번호 (1부터).")
         Integer selectedStep,

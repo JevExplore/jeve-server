@@ -116,11 +116,16 @@ public class SearchService {
             log.warn("검색 에이전트 다시 열기 응답이 ready·session_id 형식이 아님");
             throw new ApiException(ErrorStatus.SEARCH_UPSTREAM_FAILED);
         }
+        // 재현을 기다리는 사이 다른 탭에서 새 단계를 저장했을 수 있다.
+        int latestStep = questionHistoryService.latestVisibleStep(user, historyId);
+        StoredQuery current = latestStep == stored.lastStep()
+                ? stored
+                : questionHistoryService.storedQuery(user, historyId);
         // 연결을 못 남기면 이 화면에서 이어 물을 때 새 기록이 생겨서, 다시 연 결과를 주지 않고 다시 시도하게 함
         if (!sessionHistory.save(response.sessionId(), user, new HistoryLink(historyId, step))) {
             throw new ApiException(ErrorStatus.SEARCH_HISTORY_LINK_UNAVAILABLE);
         }
-        return response.withHistoryId(historyId).withReplay(questions, describeSteps(stored, 0), step, step == stored.lastStep());
+        return response.withHistoryId(historyId).withReplay(questions, describeSteps(current, 0), step, step == current.lastStep());
     }
 
     private static List<HistoryStepResponse> describeSteps(StoredQuery stored, int failedStep) {

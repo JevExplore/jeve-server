@@ -66,6 +66,12 @@ public class QuestionHistoryService {
         return Optional.of(new HistoryLink(historyId, 1));
     }
 
+    int latestVisibleStep(UUID userId, UUID historyId) {
+        return repository.findVisible(historyId, userId)
+                .map(QuestionHistoryRepository.QuestionHistoryRow::lastStep)
+                .orElseThrow(() -> new ApiException(ErrorStatus.SEARCH_HISTORY_NOT_FOUND));
+    }
+
     /** 내 기록의 단계별 쿼리. 없거나 남의 기록이면 404 SEARCH4043 */
     StoredQuery storedQuery(UUID userId, UUID historyId) {
         return repository.findStoredQuery(historyId, userId)
