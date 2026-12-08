@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -53,6 +54,14 @@ public class DictionaryEditService {
             if ("blocked".equals(rule.status())) {
                 throw new ApiException(ErrorStatus.DICTIONARY_ALIAS_CONFLICT);
             }
+        }
+
+        // 마스터 추가와 공유하는 catalog 잠금 안에서 최신 이름을 확인한다.
+        boolean nameConflict = repository.findOtherMasterNames(input.type(), input.code()).stream()
+                .map(AliasKeyNormalizer::normalize)
+                .anyMatch(input.aliasKey()::equals);
+        if (nameConflict) {
+            throw new ApiException(ErrorStatus.DICTIONARY_ALIAS_CONFLICT);
         }
 
         String conditionsJson = buildConditions(actorId);
@@ -127,10 +136,14 @@ public class DictionaryEditService {
                 || hasNul(request.type()) || hasNul(request.code()) || hasNul(request.alias())) {
             throw new ApiException(ErrorStatus.BAD_REQUEST);
         }
+        String alias = request.alias();
+        if (alias == null || !StandardCharsets.UTF_8.newEncoder().canEncode(alias)) {
+            throw new ApiException(ErrorStatus.BAD_REQUEST);
+        }
         DictionaryType type = DictionaryType.from(request.type().strip())
                 .orElseThrow(() -> new ApiException(ErrorStatus.BAD_REQUEST));
         String code = request.code().strip();
-        String aliasText = AliasKeyNormalizer.trimText(request.alias());
+        String aliasText = AliasKeyNormalizer.trimText(alias);
         String aliasKey = AliasKeyNormalizer.normalize(aliasText);
         if (code.isEmpty() || aliasKey.isEmpty()) {
             throw new ApiException(ErrorStatus.BAD_REQUEST);

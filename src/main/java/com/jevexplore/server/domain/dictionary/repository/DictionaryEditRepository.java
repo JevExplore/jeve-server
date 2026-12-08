@@ -64,6 +64,20 @@ public class DictionaryEditRepository {
         return Boolean.TRUE.equals(exists);
     }
 
+    /** 별칭 사전과 마스터 추가가 사용하는 이름 칸. 대상 코드의 이름은 자기 별칭으로 등록할 수 있음. */
+    public List<String> findOtherMasterNames(DictionaryType type, String code) {
+        String sql = switch (type) {
+            case CLIENT -> """
+                    SELECT unnest(ARRAY[name, display_name, abbr]) AS name FROM master.client WHERE client_id <> :code
+                    """;
+            case TECH -> "SELECT name FROM master.tech WHERE tech_id <> :code";
+            case ROLE -> """
+                    SELECT unnest(ARRAY[name, full_name, ko_name]) AS name FROM master.role WHERE role_id <> :code
+                    """;
+        };
+        return jdbc.queryForList(sql, Map.of("code", code), String.class);
+    }
+
     public List<LatestRule> findLatestRules(DictionaryType type, String aliasKey) {
         return jdbc.query(
                 LATEST_RULES_BY_KEY,

@@ -31,6 +31,7 @@ public enum ErrorStatus {
     // 검토. 정규화 서버(jeve-jev) 응답 상태를 바꾼 것 (NormalizationApiClient)
     REVIEW_INVALID(HttpStatus.BAD_REQUEST, "REVIEW4001", "검토 결정 내용이 올바르지 않습니다."),
     REVIEW_NOT_FOUND(HttpStatus.NOT_FOUND, "REVIEW4041", "검토 카드나 원천 이력을 찾을 수 없습니다."),
+    REVIEW_ALIAS_CONFLICT(HttpStatus.CONFLICT, "REVIEW4092", "별칭을 등록할 수 없어요. 사전 추가를 해제한 뒤 승인해 주세요."),
     REVIEW_CONFLICT(HttpStatus.CONFLICT, "REVIEW4091", "검토 카드가 바뀌었습니다. 최신 카드를 다시 열어 주세요."),
     REVIEW_UPSTREAM_FAILED(HttpStatus.BAD_GATEWAY, "REVIEW5021", "정규화 서버 호출에 실패했습니다. 다시 시도해 주세요."),
 
