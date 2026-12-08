@@ -612,6 +612,7 @@ User2 검토 카드. 경력 한 줄 × 갈래 하나
 | `person_id` | varchar(10) |  |  | PK FK → identity.person(person_id) |
 | `career_started_on` | date | YES |  |  | 원천에서 확인된 경력기산일 |
 | `joined_company_on` | date | YES |  |  | 원천에서 확인된 입사일 |
+| `has_source_profile` | boolean |  |  | false | 원천 프로필 스냅샷 동기화 여부 |
 | `certifications` | jsonb |  | `'[]'::jsonb` |  |
 | `expert_activities` | text | YES |  |  |
 | `awards` | text | YES |  |  |

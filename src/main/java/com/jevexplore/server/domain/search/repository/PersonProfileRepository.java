@@ -58,7 +58,7 @@ public class PersonProfileRepository {
                        p.person_name,
                        fp.career_started_on,
                        fp.joined_company_on,
-                       fp.person_id IS NOT NULL AS profile_available,
+                       COALESCE(fp.has_source_profile, false) AS profile_available,
                        CASE WHEN fp.career_started_on <= settings.as_of THEN
                            EXTRACT(YEAR FROM age(settings.as_of, fp.career_started_on))::integer
                        END AS career_years,
