@@ -31,6 +31,7 @@ class SearchGraphServiceTest {
 
     @Test
     void 인물_상세에_RDS_프로필과_AI_3줄_요약이_합쳐진다() {
+        String expertActivitiesRaw = "**사내 아키텍처 위원회 위원**\r\n\r\n- 현업 사례 공유  ";
         when(searchAgentClient.personProjects("V0001", "", "", "u1")).thenReturn(Map.of(
                 "person_id", "V0001",
                 "clients", List.of("SK텔레콤"),
@@ -47,7 +48,7 @@ class SearchGraphServiceTest {
                 "14년 경력의 공공·통신 분야 PM입니다.\n대규모 클라우드 전환 프로젝트를 다수 수행했습니다.\n정보처리기사 및 AWS 자격과 사내 수상 이력을 보유하고 있습니다.",
                 "2026-12-08T03:00:00Z",
                 List.of(Map.of("name", "정보처리기사", "issuer", "한국산업인력공단", "acquiredDate", "2018-05-01")),
-                List.of("사내 아키텍처 위원회 위원"),
+                expertActivitiesRaw,
                 List.of("2023 Pride Awards Best PM")
         )));
 
@@ -63,7 +64,8 @@ class SearchGraphServiceTest {
         assertThat(result.get("summaryGeneratedAt")).isEqualTo("2026-12-08T03:00:00Z");
         assertThat(result.get("certifications")).isEqualTo(
                 List.of(Map.of("name", "정보처리기사", "issuer", "한국산업인력공단", "acquiredDate", "2018-05-01")));
-        assertThat(result.get("expertActivities")).isEqualTo(List.of("사내 아키텍처 위원회 위원"));
+        assertThat(result.get("expertActivities")).isEqualTo(List.of("**사내 아키텍처 위원회 위원**", "현업 사례 공유"));
+        assertThat(result.get("expertActivitiesRaw")).isEqualTo(expertActivitiesRaw);
         assertThat(result.get("awards")).isEqualTo(List.of("2023 Pride Awards Best PM"));
         assertThat(result.get("skills")).isEqualTo(List.of("Java", "Spring"));
     }
@@ -88,6 +90,7 @@ class SearchGraphServiceTest {
         assertThat(result.get("profileAvailable")).isEqualTo(false);
         assertThat(result.get("certifications")).isEqualTo(List.of());
         assertThat(result.get("expertActivities")).isEqualTo(List.of());
+        assertThat(result).containsEntry("expertActivitiesRaw", null);
         assertThat(result.get("awards")).isEqualTo(List.of());
     }
 }

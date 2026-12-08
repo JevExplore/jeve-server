@@ -58,7 +58,8 @@ public class SearchGraphController {
     @Operation(summary = "인물 상세 및 프로젝트 이력",
             description = "인물 상세 모달. Neo4j 프로젝트 이력(programProjects, history, clients, skills)에 "
                     + "RDS identity.person·final.person_profile(personName, startYear, axStartYear, careerYears, profileAvailable, summary, "
-                    + "summaryGeneratedAt, certifications, expertActivities, awards)을 합쳐 반환. "
+                    + "summaryGeneratedAt, certifications, expertActivities, expertActivitiesRaw, awards)을 합쳐 반환. "
+                    + "expertActivitiesRaw는 저장된 전문활동 원문이며, 값이 없으면 null. "
                     + "programCode를 주면 그 사업 프로젝트를 따로 묶음(programProjects). "
                     + "sessionId는 선택이며 주면 세션 소유자를 확인함. 실패: 400 COMMON400, 404 SEARCH4042(없는 사람), "
                     + "404 SEARCH4041(없거나 남의 세션), 502 SEARCH5021")

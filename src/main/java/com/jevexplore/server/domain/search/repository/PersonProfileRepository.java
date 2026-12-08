@@ -86,7 +86,7 @@ public class PersonProfileRepository {
                             blankToNull(rs.getString("summary")),
                             generatedAt != null ? generatedAt.toInstant().toString() : null,
                             parseCertifications(rs.getString("certifications_json")),
-                            splitLines(rs.getString("expert_activities")),
+                            rs.getString("expert_activities"),
                             splitLines(rs.getString("awards"))
                     );
                 });
@@ -179,8 +179,11 @@ public class PersonProfileRepository {
             String summary,
             String summaryGeneratedAt,
             List<Map<String, String>> certifications,
-            List<String> expertActivities,
+            String expertActivitiesRaw,
             List<String> awards
     ) {
+        public List<String> expertActivities() {
+            return splitLines(expertActivitiesRaw);
+        }
     }
 }
