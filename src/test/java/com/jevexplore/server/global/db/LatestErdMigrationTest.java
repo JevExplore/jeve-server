@@ -1,5 +1,6 @@
 package com.jevexplore.server.global.db;
 
+import com.jevexplore.server.domain.search.repository.PersonProfileRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -19,8 +20,11 @@ class LatestErdMigrationTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    @Autowired
+    private PersonProfileRepository personProfileRepository;
+
     @Test
-    void migratesAll29TablesAnd2ViewsWithoutCompatView() {
+    void migratesAll30TablesAnd2ViewsWithoutCompatView() {
         Integer tableCount = jdbcTemplate.queryForObject("""
                 SELECT count(*)
                 FROM information_schema.tables
@@ -42,11 +46,35 @@ class LatestErdMigrationTest {
         String queryHistory = jdbcTemplate.queryForObject(
                 "SELECT to_regclass('search.query_history')::text", String.class);
 
-        assertThat(tableCount).isEqualTo(29);
+        String personProfile = jdbcTemplate.queryForObject(
+                "SELECT to_regclass('final.person_profile')::text", String.class);
+
+        assertThat(tableCount).isEqualTo(30);
         assertThat(viewCount).isEqualTo(2);
         assertThat(oldAppUser).isNull();
         assertThat(newAppUser).isNotNull();
         assertThat(queryHistory).isNotNull();
+        assertThat(personProfile).isNotNull();
+    }
+
+    @Test
+    void exposesOnlyCompletedSummaryAlongsideProfileFields() {
+        seedCareerRow("T9011", "T9011-001");
+        jdbcTemplate.update("""
+                INSERT INTO final.person_profile (person_id, awards, summary, summary_generated_at)
+                VALUES ('T9011', '포상', '요약', now())
+                """);
+
+        var pending = personProfileRepository.findByPersonId("T9011").orElseThrow();
+        assertThat(pending.summary()).isNull();
+        assertThat(pending.summaryGeneratedAt()).isNull();
+        assertThat(pending.awards()).containsExactly("포상");
+
+        jdbcTemplate.update("UPDATE final.person_profile SET summary_status = 'done' WHERE person_id = 'T9011'");
+
+        var done = personProfileRepository.findByPersonId("T9011").orElseThrow();
+        assertThat(done.summary()).isEqualTo("요약");
+        assertThat(done.summaryGeneratedAt()).isNotNull();
     }
 
     @Test

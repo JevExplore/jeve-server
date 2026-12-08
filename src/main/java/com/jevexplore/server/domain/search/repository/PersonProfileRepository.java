@@ -50,8 +50,8 @@ public class PersonProfileRepository {
                        fp.certifications::text AS certifications_json,
                        fp.expert_activities,
                        fp.awards,
-                       fp.summary,
-                       fp.summary_generated_at
+                       CASE WHEN fp.summary_status = 'done' THEN fp.summary END AS summary,
+                       CASE WHEN fp.summary_status = 'done' THEN fp.summary_generated_at END AS summary_generated_at
                   FROM identity.person p
                   LEFT JOIN final.person_profile fp ON fp.person_id = p.person_id
                  WHERE p.person_id = :personId
