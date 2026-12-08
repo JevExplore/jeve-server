@@ -1,5 +1,8 @@
 package com.jevexplore.server.domain.search.repository;
 
+import com.jevexplore.server.global.config.SearchHistoryDataSourceConfig.SearchHistoryDataSourceHolder;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -26,9 +29,14 @@ public class PersonProfileRepository {
     private final NamedParameterJdbcTemplate jdbcTemplate;
     private final JsonMapper jsonMapper;
 
-    public PersonProfileRepository(DataSource dataSource,
+    @Autowired
+    public PersonProfileRepository(@Qualifier("searchHistoryDataSourceHolder") SearchHistoryDataSourceHolder pool,
                                    JsonMapper jsonMapper,
                                    @Value("${app.review.person-name-query-timeout-seconds:2}") int timeoutSeconds) {
+        this(pool.dataSource(), jsonMapper, timeoutSeconds);
+    }
+
+    PersonProfileRepository(DataSource dataSource, JsonMapper jsonMapper, int timeoutSeconds) {
         if (timeoutSeconds < 1) {
             throw new IllegalArgumentException("person profile query timeout은 1초 이상이어야 합니다");
         }
@@ -45,8 +53,8 @@ public class PersonProfileRepository {
         List<PersonProfileData> rows = jdbcTemplate.query("""
                 SELECT p.person_id,
                        p.person_name,
-                       p.start_year,
-                       p.ax_start_year,
+                       fp.career_started_on,
+                       fp.joined_company_on,
                        fp.certifications::text AS certifications_json,
                        fp.expert_activities,
                        fp.awards,
@@ -58,8 +66,8 @@ public class PersonProfileRepository {
                 """,
                 Map.of("personId", personId),
                 (rs, rowNum) -> {
-                    Date startYear = rs.getDate("start_year");
-                    Date axStartYear = rs.getDate("ax_start_year");
+                    Date startYear = rs.getDate("career_started_on");
+                    Date axStartYear = rs.getDate("joined_company_on");
                     OffsetDateTime generatedAt = rs.getObject("summary_generated_at", OffsetDateTime.class);
                     return new PersonProfileData(
                             rs.getString("person_name"),

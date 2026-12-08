@@ -13,7 +13,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-@SpringBootTest
+@SpringBootTest(properties = "app.search.history-pool.enabled=false")
 @Transactional
 class LatestErdMigrationTest {
 
@@ -60,15 +60,21 @@ class LatestErdMigrationTest {
     @Test
     void exposesOnlyCompletedSummaryAlongsideProfileFields() {
         seedCareerRow("T9011", "T9011-001");
+        var identityOnly = personProfileRepository.findByPersonId("T9011").orElseThrow();
+        assertThat(identityOnly.startYear()).isNull();
+        assertThat(identityOnly.axStartYear()).isNull();
+
         jdbcTemplate.update("""
-                INSERT INTO final.person_profile (person_id, awards, summary, summary_generated_at)
-                VALUES ('T9011', '포상', '요약', now())
+                INSERT INTO final.person_profile (person_id, career_started_on, awards, summary, summary_generated_at)
+                VALUES ('T9011', DATE '2020-01-01', '포상', '요약', now())
                 """);
 
         var pending = personProfileRepository.findByPersonId("T9011").orElseThrow();
         assertThat(pending.summary()).isNull();
         assertThat(pending.summaryGeneratedAt()).isNull();
         assertThat(pending.awards()).containsExactly("포상");
+        assertThat(pending.startYear()).isEqualTo("2020-01-01");
+        assertThat(pending.axStartYear()).isNull();
 
         jdbcTemplate.update("UPDATE final.person_profile SET summary_status = 'done' WHERE person_id = 'T9011'");
 

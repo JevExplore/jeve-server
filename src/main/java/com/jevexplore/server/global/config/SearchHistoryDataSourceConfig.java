@@ -27,6 +27,7 @@ public class SearchHistoryDataSourceConfig {
     private static final long MIN_CONNECTION_TIMEOUT_MS = 250L;
     private static final long IDLE_TIMEOUT_MS = 60_000L;
 
+    // 인물 상세의 부가 프로필 조회도 이 풀을 써서 공용 커넥션 대기로 그래프 응답이 늦어지지 않게 한다.
     @Bean(name = HOLDER, defaultCandidate = false, destroyMethod = "close")
     SearchHistoryDataSourceHolder searchHistoryDataSourceHolder(
             DataSource sharedDataSource,

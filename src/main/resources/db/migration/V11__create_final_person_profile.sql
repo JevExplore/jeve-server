@@ -3,6 +3,8 @@
 -- jeve-server GET /api/v1/people/{personId}가 Neo4j 프로젝트 이력과 합쳐 반환한다.
 CREATE TABLE IF NOT EXISTS final.person_profile (
     person_id                varchar(10)  PRIMARY KEY REFERENCES identity.person(person_id),
+    career_started_on       date,
+    joined_company_on       date,
     certifications           jsonb        NOT NULL DEFAULT '[]'::jsonb,
     expert_activities        text,
     awards                   text,
@@ -25,5 +27,5 @@ CREATE INDEX IF NOT EXISTS idx_person_profile_summary_pending
 
 COMMENT ON TABLE final.person_profile IS '인물 상세용 비정규화 프로필(자격증·전문활동·포상) 및 AI 3줄 요약';
 COMMENT ON COLUMN final.person_profile.certifications IS '자격증 목록 JSON 배열 ([{cert_name, issuer, acquired_date}])';
-COMMENT ON COLUMN final.person_profile.summary IS '확정 이력·프로필 기반 AI 3줄 요약 (실명 미포함)';
+COMMENT ON COLUMN final.person_profile.summary IS '확정 이력·프로필 기반 승인된 이력과 프로필 보유 항목을 바탕으로 생성한 AI 요약';
 COMMENT ON COLUMN final.person_profile.summary_status IS 'pending | processing | done | failed';

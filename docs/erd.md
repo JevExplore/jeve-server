@@ -610,6 +610,8 @@ User2 검토 카드. 경력 한 줄 × 갈래 하나
 | 컬럼 | 타입 | NULL 허용 | 기본값 | 키 |
 |---|---|---|---|---|
 | `person_id` | varchar(10) |  |  | PK FK → identity.person(person_id) |
+| `career_started_on` | date | YES |  |  | 원천에서 확인된 경력기산일 |
+| `joined_company_on` | date | YES |  |  | 원천에서 확인된 입사일 |
 | `certifications` | jsonb |  | `'[]'::jsonb` |  |
 | `expert_activities` | text | YES |  |  |
 | `awards` | text | YES |  |  |
