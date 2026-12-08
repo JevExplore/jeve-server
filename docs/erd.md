@@ -1,6 +1,6 @@
 # ERD (RDS PostgreSQL)
 
-2026-12-01 기준. `src/main/resources/db/migration`의 V1~V4(main), V5(#82), V6(#107), V7(#111), V8(#114)을 빈 DB에 차례로 돌린 결과를 그대로 옮김. dev RDS도 V7 뒤로 이 구조와 같음 (아래 "dev와 원본 ERD 차이"). 테이블 29개, 뷰 2개.
+Flyway V1~V11을 빈 DB에 적용한 스키마입니다. 테이블 30개, 뷰 2개.
 
 - 구조의 원본은 Flyway SQL이고 이 문서는 읽기용 정리. 둘이 다르면 SQL이 맞음
 - 그림으로 보려면 `docs/erd.dbml`을 dbdiagram.io 에디터에 그대로 붙여 넣음 (아래 "논리 묶음"별로 묶여 보임). 같은 내용의 SQL(`docs/erd-dbdiagram.sql`)은 에디터에 붙이면 문법 오류가 나고 Import → PostgreSQL로만 들어감. 둘 다 칸·PK·UNIQUE·FK는 마이그레이션 결과와 같고, CHECK는 Note로 옮김. 뷰와 인덱스는 없음. `erd.dbml`은 `scripts/erd/build.sh`가 만듦
@@ -610,6 +610,8 @@ User2 검토 카드. 경력 한 줄 × 갈래 하나
 | 컬럼 | 타입 | NULL 허용 | 기본값 | 키 |
 |---|---|---|---|---|
 | `person_id` | varchar(10) |  |  | PK FK → identity.person(person_id) |
+| `career_started_on` | date | YES |  |  | 원천에서 확인된 경력기산일 |
+| `joined_company_on` | date | YES |  |  | 원천에서 확인된 입사일 |
 | `certifications` | jsonb |  | `'[]'::jsonb` |  |
 | `expert_activities` | text | YES |  |  |
 | `awards` | text | YES |  |  |

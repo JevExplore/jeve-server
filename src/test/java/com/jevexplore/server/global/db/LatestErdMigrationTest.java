@@ -20,7 +20,7 @@ class LatestErdMigrationTest {
     private JdbcTemplate jdbcTemplate;
 
     @Test
-    void migratesAll29TablesAnd2ViewsWithoutCompatView() {
+    void migratesAll30TablesAnd2ViewsWithoutCompatView() {
         Integer tableCount = jdbcTemplate.queryForObject("""
                 SELECT count(*)
                 FROM information_schema.tables
@@ -42,11 +42,15 @@ class LatestErdMigrationTest {
         String queryHistory = jdbcTemplate.queryForObject(
                 "SELECT to_regclass('search.query_history')::text", String.class);
 
-        assertThat(tableCount).isEqualTo(29);
+        String personProfile = jdbcTemplate.queryForObject(
+                "SELECT to_regclass('final.person_profile')::text", String.class);
+
+        assertThat(tableCount).isEqualTo(30);
         assertThat(viewCount).isEqualTo(2);
         assertThat(oldAppUser).isNull();
         assertThat(newAppUser).isNotNull();
         assertThat(queryHistory).isNotNull();
+        assertThat(personProfile).isNotNull();
     }
 
     @Test
