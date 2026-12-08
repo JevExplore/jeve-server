@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -135,10 +136,14 @@ public class DictionaryEditService {
                 || hasNul(request.type()) || hasNul(request.code()) || hasNul(request.alias())) {
             throw new ApiException(ErrorStatus.BAD_REQUEST);
         }
+        String alias = request.alias();
+        if (alias == null || !StandardCharsets.UTF_8.newEncoder().canEncode(alias)) {
+            throw new ApiException(ErrorStatus.BAD_REQUEST);
+        }
         DictionaryType type = DictionaryType.from(request.type().strip())
                 .orElseThrow(() -> new ApiException(ErrorStatus.BAD_REQUEST));
         String code = request.code().strip();
-        String aliasText = AliasKeyNormalizer.trimText(request.alias());
+        String aliasText = AliasKeyNormalizer.trimText(alias);
         String aliasKey = AliasKeyNormalizer.normalize(aliasText);
         if (code.isEmpty() || aliasKey.isEmpty()) {
             throw new ApiException(ErrorStatus.BAD_REQUEST);

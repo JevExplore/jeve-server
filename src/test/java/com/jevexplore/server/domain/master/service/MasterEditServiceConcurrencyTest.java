@@ -17,13 +17,14 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeoutException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -67,18 +68,14 @@ class MasterEditServiceConcurrencyTest {
                         new DictionaryAliasRequest("tech", existingCode, name));
                 Future<?> loser = transaction.execute(status -> {
                     (masterFirst ? master : alias).run();
-                    CountDownLatch started = new CountDownLatch(1);
-                    Future<?> pending = pool.submit(() -> {
-                        started.countDown();
+                    var waitingPid = new CompletableFuture<Integer>();
+                    Future<?> pending = pool.submit(() -> transaction.executeWithoutResult(ignored -> {
+                        waitingPid.complete(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
                         (masterFirst ? alias : master).run();
-                    });
-                    try {
-                        assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                        throw new IllegalStateException(e);
-                    }
-                    assertThatThrownBy(() -> pending.get(150, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+                    }));
+                    assertThat(waitingOnCatalogLock(waitingPid, pending))
+                            .as("두 번째 요청이 첫 번째 트랜잭션의 advisory lock을 기다림")
+                            .isTrue();
                     return pending;
                 });
                 assertThatThrownBy(() -> loser.get(10, TimeUnit.SECONDS))
@@ -112,6 +109,24 @@ class MasterEditServiceConcurrencyTest {
                 }
             });
         }
+    }
+
+    private boolean waitingOnCatalogLock(CompletableFuture<Integer> waitingPid, Future<?> pending) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (!pending.isDone() && System.nanoTime() < deadline) {
+            Integer pid = waitingPid.getNow(null);
+            if (pid != null && Boolean.TRUE.equals(jdbc.queryForObject("""
+                    SELECT EXISTS (
+                        SELECT 1 FROM pg_locks
+                         WHERE pid = ? AND locktype = 'advisory' AND NOT granted
+                           AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+                    )
+                    """, Boolean.class, pid))) {
+                return true;
+            }
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(20));
+        }
+        return false;
     }
 
     @AfterEach
