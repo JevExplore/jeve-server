@@ -545,6 +545,38 @@ class SearchControllerTest {
         assertThat(agent.lastQuery()).doesNotContain("session_id").doesNotContain("program_code");
     }
 
+    @Test
+    void 인물_상세는_저장된_전문활동_원문과_기존_목록을_함께_반환한다() throws Exception {
+        String personId = "TPACT01";
+        String expertActivitiesRaw = "  **외부 기술 세미나** _(강의)_\r\n\r\n- 현업 사례 공유  ";
+        jdbcTemplate.update("""
+                INSERT INTO identity.person (person_id, person_name, start_year, ax_start_year)
+                VALUES (?, '테스트 인물', DATE '2020-01-01', DATE '2021-01-01')
+                """, personId);
+        jdbcTemplate.update("""
+                INSERT INTO final.person_profile (person_id, has_source_profile, expert_activities)
+                VALUES (?, true, ?)
+                """, personId, expertActivitiesRaw);
+        agent.respond(200, """
+                {"person_id": "TPACT01", "history": [{"code": "P0768", "name": "테스트 프로젝트"}]}
+                """);
+        String path = "/api/v1/people/" + personId;
+
+        mockMvc.perform(get(path).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.profileAvailable").value(true))
+                .andExpect(jsonPath("$.result.expertActivitiesRaw").value(expertActivitiesRaw))
+                .andExpect(jsonPath("$.result.expertActivities")
+                        .value(contains("**외부 기술 세미나** _(강의)_", "현업 사례 공유")))
+                .andExpect(jsonPath("$.result.history[0].name").value("테스트 프로젝트"));
+
+        jdbcTemplate.update("UPDATE final.person_profile SET expert_activities = NULL WHERE person_id = ?", personId);
+        mockMvc.perform(get(path).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.expertActivitiesRaw").value(nullValue()))
+                .andExpect(jsonPath("$.result.expertActivities").isEmpty());
+    }
+
     // ---- 질문 기록 (#81) ----
 
     @Test
