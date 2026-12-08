@@ -42,6 +42,8 @@ class SearchGraphServiceTest {
                 "김희동",
                 "2012-01-01",
                 "2015-03-01",
+                14,
+                true,
                 "14년 경력의 공공·통신 분야 PM입니다.\n대규모 클라우드 전환 프로젝트를 다수 수행했습니다.\n정보처리기사 및 AWS 자격과 사내 수상 이력을 보유하고 있습니다.",
                 "2026-12-08T03:00:00Z",
                 List.of(Map.of("name", "정보처리기사", "issuer", "한국산업인력공단", "acquiredDate", "2018-05-01")),
@@ -55,6 +57,8 @@ class SearchGraphServiceTest {
         assertThat(result.get("personName")).isEqualTo("김희동");
         assertThat(result.get("startYear")).isEqualTo("2012-01-01");
         assertThat(result.get("axStartYear")).isEqualTo("2015-03-01");
+        assertThat(result.get("careerYears")).isEqualTo(14);
+        assertThat(result.get("profileAvailable")).isEqualTo(true);
         assertThat(result.get("summary")).asString().contains("공공·통신 분야 PM");
         assertThat(result.get("summaryGeneratedAt")).isEqualTo("2026-12-08T03:00:00Z");
         assertThat(result.get("certifications")).isEqualTo(
@@ -80,6 +84,8 @@ class SearchGraphServiceTest {
         assertThat(result.get("personId")).isEqualTo("V0002");
         assertThat(result.get("skills")).isEqualTo(List.of("Python"));
         assertThat(result.get("summary")).isNull();
+        assertThat(result.get("careerYears")).isNull();
+        assertThat(result.get("profileAvailable")).isEqualTo(false);
         assertThat(result.get("certifications")).isEqualTo(List.of());
         assertThat(result.get("expertActivities")).isEqualTo(List.of());
         assertThat(result.get("awards")).isEqualTo(List.of());

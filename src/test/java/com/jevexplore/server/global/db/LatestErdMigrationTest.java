@@ -13,7 +13,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-@SpringBootTest(properties = "app.search.history-pool.enabled=false")
+@SpringBootTest(properties = {"app.search.history-pool.enabled=false", "app.as-of=2026-01-01"})
 @Transactional
 class LatestErdMigrationTest {
 
@@ -63,18 +63,27 @@ class LatestErdMigrationTest {
         var identityOnly = personProfileRepository.findByPersonId("T9011").orElseThrow();
         assertThat(identityOnly.startYear()).isNull();
         assertThat(identityOnly.axStartYear()).isNull();
+        assertThat(identityOnly.careerYears()).isNull();
+        assertThat(identityOnly.profileAvailable()).isFalse();
+
+        jdbcTemplate.update("INSERT INTO final.person_profile (person_id) VALUES ('T9011')");
+        assertThat(personProfileRepository.findByPersonId("T9011").orElseThrow().profileAvailable()).isFalse();
 
         jdbcTemplate.update("""
-                INSERT INTO final.person_profile (person_id, career_started_on, awards, summary, summary_generated_at)
-                VALUES ('T9011', DATE '2020-01-01', '포상', '요약', now())
+                UPDATE final.person_profile
+                   SET career_started_on = DATE '2020-01-02', has_source_profile = true,
+                       awards = '포상', summary = '요약', summary_generated_at = now()
+                 WHERE person_id = 'T9011'
                 """);
 
         var pending = personProfileRepository.findByPersonId("T9011").orElseThrow();
         assertThat(pending.summary()).isNull();
         assertThat(pending.summaryGeneratedAt()).isNull();
         assertThat(pending.awards()).containsExactly("포상");
-        assertThat(pending.startYear()).isEqualTo("2020-01-01");
+        assertThat(pending.startYear()).isEqualTo("2020-01-02");
         assertThat(pending.axStartYear()).isNull();
+        assertThat(pending.careerYears()).isEqualTo(5);
+        assertThat(pending.profileAvailable()).isTrue();
 
         jdbcTemplate.update("UPDATE final.person_profile SET summary_status = 'done' WHERE person_id = 'T9011'");
 
