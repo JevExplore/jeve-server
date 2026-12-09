@@ -45,6 +45,7 @@ dependencies {
 
 tasks.named('test') {
 	useJUnitPlatform()
-	// ConfigMapEnvNamesTest가 읽는 파일. 입력으로 안 적으면 이 파일만 바뀌었을 때 로컬에서 테스트가 UP-TO-DATE로 건너뜀
+	// 매니페스트만 바뀐 경우에도 매니페스트 검사가 다시 실행되도록 테스트 입력에 포함
 	inputs.file('k8s/configmap.yaml')
+	inputs.file('k8s/deployment.yaml')
 }
