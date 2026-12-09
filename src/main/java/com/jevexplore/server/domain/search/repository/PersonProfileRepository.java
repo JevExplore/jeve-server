@@ -12,8 +12,12 @@ import tools.jackson.databind.json.JsonMapper;
 
 import javax.sql.DataSource;
 import java.sql.Date;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -65,14 +69,17 @@ public class PersonProfileRepository {
                        fp.certifications::text AS certifications_json,
                        fp.expert_activities,
                        fp.awards,
+                       COALESCE(tech_usage.top_used_skills[1 : 5], ARRAY[]::varchar[]) AS top_used_skills,
+                       COALESCE(tech_usage.ranked_skills, ARRAY[]::varchar[]) AS ranked_skills,
                        ARRAY(
-                           SELECT tech.name
-                             FROM final.person_tech pt
-                             JOIN master.tech tech ON tech.tech_id = pt.tech_id
-                            WHERE pt.person_id = p.person_id AND pt.project_count > 0
-                            ORDER BY pt.project_count DESC, tech.name, tech.tech_id
-                            LIMIT 5
-                       ) AS top_used_skills,
+                           SELECT part.client_id
+                             FROM final.participation part
+                            WHERE part.person_id = p.person_id
+                            GROUP BY part.client_id
+                            ORDER BY COUNT(DISTINCT part.project_id)
+                                     + COUNT(*) FILTER (WHERE part.project_id IS NULL) DESC,
+                                     part.client_id
+                       ) AS ranked_client_codes,
                        main_domain.name AS primary_domain_name,
                        main_domain.project_count AS primary_domain_count,
                        CASE WHEN fp.summary_status = 'done' THEN fp.summary END AS summary,
@@ -80,6 +87,15 @@ public class PersonProfileRepository {
                   FROM identity.person p
                   LEFT JOIN final.person_profile fp ON fp.person_id = p.person_id
                   CROSS JOIN (SELECT COALESCE(CAST(NULLIF(:asOf, '') AS date), work.as_of_date()) AS as_of) settings
+                  LEFT JOIN LATERAL (
+                      SELECT array_agg(tech.name ORDER BY pt.project_count DESC, tech.name, tech.tech_id)
+                                 FILTER (WHERE pt.project_count > 0) AS top_used_skills,
+                             array_agg(tech.name ORDER BY pt.project_count DESC, tech.name, tech.tech_id)
+                                 AS ranked_skills
+                        FROM final.person_tech pt
+                        JOIN master.tech tech ON tech.tech_id = pt.tech_id
+                       WHERE pt.person_id = p.person_id
+                  ) tech_usage ON true
                   LEFT JOIN LATERAL (
                       SELECT domain.name, COUNT(DISTINCT part.project_id)::integer AS project_count
                         FROM final.participation part
@@ -100,6 +116,8 @@ public class PersonProfileRepository {
                     return new PersonProfileData(
                             rs.getString("person_name"),
                             List.of((String[]) rs.getArray("top_used_skills").getArray()),
+                            List.of((String[]) rs.getArray("ranked_skills").getArray()),
+                            List.of((String[]) rs.getArray("ranked_client_codes").getArray()),
                             domainName == null ? null : new PrimaryDomain(domainName, rs.getInt("primary_domain_count")),
                             startYear != null ? startYear.toLocalDate().toString() : null,
                             axStartYear != null ? axStartYear.toLocalDate().toString() : null,
@@ -178,9 +196,24 @@ public class PersonProfileRepository {
                     result.add(entry);
                 }
             }
+            result.sort(Comparator.comparing(
+                    entry -> acquiredDate(entry.get("acquiredDate")),
+                    Comparator.nullsLast(Comparator.reverseOrder())));
             return result;
         } catch (Exception ignored) {
             return List.of();
+        }
+    }
+
+    private static LocalDate acquiredDate(String date) {
+        if (date == null) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(date,
+                    date.length() == 8 ? DateTimeFormatter.BASIC_ISO_DATE : DateTimeFormatter.ISO_LOCAL_DATE);
+        } catch (DateTimeParseException ignored) {
+            return null;
         }
     }
 
@@ -229,6 +262,8 @@ public class PersonProfileRepository {
     public record PersonProfileData(
             String personName,
             List<String> topUsedSkills,
+            List<String> rankedSkills,
+            List<String> rankedClientCodes,
             PrimaryDomain primaryDomain,
             String startYear,
             String axStartYear,

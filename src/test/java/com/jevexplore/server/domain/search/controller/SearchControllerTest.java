@@ -574,10 +574,14 @@ class SearchControllerTest {
                        ('THI02', 'TPHIG', false, 'PHI1', 'CHI1', 'DHI1', 2, 'recorded', 1),
                        ('THI03', 'TPHIG', false, 'PHI2', 'CHI1', 'DHI1', 5, 'recorded', 1),
                        ('THI04', 'TPHIG', false, 'PHI3', 'CHI2', 'DHI2', 6, 'recorded', 1),
-                       ('THI05', 'TPHIG', true, NULL, 'CHI2', 'DHI2', 5, 'recorded', 1)
+                       ('THI05', 'TPHIG', true, NULL, 'CHI2', 'DHI2', 5, 'recorded', 1),
+                       ('THI06', 'TPHIG', false, 'PHI3', 'CHI2', 'DHI2', 2, 'recorded', 1),
+                       ('THI07', 'TPHIG', false, 'PHI3', 'CHI2', 'DHI2', 2, 'recorded', 1)
                 """);
         agent.respond(200, """
-                {"person_id": "TPHIG", "skills": ["그래프의 전체 기술"], "history": [{"code": "PHI1", "name": "예시 프로젝트 1"}]}
+                {"person_id": "TPHIG", "skills": ["그래프의 전체 기술", "기술 7", "기술 1", "기술 2"],
+                 "clients": [{"code": "CHI2", "name": "예시 고객사 2"}, {"code": "CHI1", "name": "예시 고객사 1"}],
+                 "history": [{"code": "PHI1", "name": "예시 프로젝트 1"}]}
                 """);
         String path = "/api/v1/people/TPHIG";
 
@@ -588,7 +592,8 @@ class SearchControllerTest {
                 .andExpect(jsonPath("$.result.topUsedSkills").value(contains("기술 2", "기술 3", "기술 5", "기술 6", "기술 4")))
                 .andExpect(jsonPath("$.result.primaryDomain.name").value("유통/물류/서비스"))
                 .andExpect(jsonPath("$.result.primaryDomain.projectCount").value(2))
-                .andExpect(jsonPath("$.result.skills[0]").value("그래프의 전체 기술"))
+                .andExpect(jsonPath("$.result.skills").value(contains("기술 2", "기술 1", "기술 7", "그래프의 전체 기술")))
+                .andExpect(jsonPath("$.result.clients[*].code").value(contains("CHI1", "CHI2")))
                 .andExpect(jsonPath("$.result.history[0].name").value("예시 프로젝트 1"));
 
         jdbcTemplate.update("UPDATE jev_api.profiles SET context = ? WHERE person_id = 'TPHIG'", "{\"career_history\": {}}");

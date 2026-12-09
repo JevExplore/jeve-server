@@ -41,6 +41,8 @@ class SearchGraphServiceTest {
         when(personProfileRepository.findByPersonId("V0001")).thenReturn(Optional.of(new PersonProfileData(
                 "김희동",
                 List.of("Java", "Spring"),
+                List.of("Spring", "Java"),
+                List.of(),
                 null,
                 "2012-01-01",
                 "2015-03-01",
@@ -67,7 +69,7 @@ class SearchGraphServiceTest {
                 List.of(Map.of("name", "정보처리기사", "issuer", "한국산업인력공단", "acquiredDate", "2018-05-01")));
         assertThat(result.get("expertActivities")).isEqualTo(List.of("사내 아키텍처 위원회 위원"));
         assertThat(result.get("awards")).isEqualTo(List.of("2023 Pride Awards Best PM"));
-        assertThat(result.get("skills")).isEqualTo(List.of("Java", "Spring"));
+        assertThat(result.get("skills")).isEqualTo(List.of("Spring", "Java"));
     }
 
     @Test

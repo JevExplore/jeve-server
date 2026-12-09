@@ -22,18 +22,20 @@ class PersonProfileRepositoryTest {
                   {"cert_name": "정보처리기사", "issuer": "한국산업인력공단", "acquired_date": "2018-05-01"},
                   {"name": "AWS SAA", "issuer": "AWS", "acquiredDate": "2023-10-01"},
                   "SQLD",
+                  {"name": "날짜 오류", "acquired_date": "2026-02-30"},
                   {"cert_name": "   "}
                 ]
                 """;
 
         List<Map<String, String>> parsed = repository.parseCertifications(json);
 
-        assertThat(parsed).hasSize(3);
-        assertThat(parsed.get(0)).containsEntry("name", "정보처리기사")
+        assertThat(parsed).hasSize(4);
+        assertThat(parsed.get(0)).containsEntry("name", "AWS SAA");
+        assertThat(parsed.get(1)).containsEntry("name", "정보처리기사")
                 .containsEntry("issuer", "한국산업인력공단")
                 .containsEntry("acquiredDate", "2018-05-01");
-        assertThat(parsed.get(1)).containsEntry("name", "AWS SAA");
         assertThat(parsed.get(2)).containsEntry("name", "SQLD").containsEntry("issuer", null);
+        assertThat(parsed.get(3)).containsEntry("name", "날짜 오류");
     }
 
     @Test
