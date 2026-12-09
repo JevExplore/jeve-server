@@ -10,10 +10,14 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 
 /**
  * 그래프 화면용 조회 (docs/search-agent-api.md 4~6절). 에이전트 응답 키만 camelCase로 바꿔서 넘기고,
@@ -57,6 +61,9 @@ public class SearchGraphService {
             merged.put("expertActivities", profile.expertActivities());
             merged.put("awards", profile.awards());
             merged.put("topUsedSkills", profile.topUsedSkills());
+            merged.computeIfPresent("skills", (key, items) -> orderByRank(items, profile.rankedSkills(), Function.identity()));
+            merged.computeIfPresent("clients", (key, items) -> orderByRank(items, profile.rankedClientCodes(),
+                    item -> item instanceof Map<?, ?> client ? client.get("code") : item));
             merged.put("primaryDomain", profile.primaryDomain());
             merged.put("currentTeam", findCurrentTeamSafely(personId));
         } else {
@@ -74,6 +81,19 @@ public class SearchGraphService {
             merged.put("currentTeam", null);
         }
         return merged;
+    }
+
+    private static Object orderByRank(Object value, List<String> orderedKeys, Function<Object, Object> key) {
+        if (!(value instanceof List<?> items) || items.size() < 2 || orderedKeys.isEmpty()) {
+            return value;
+        }
+        Map<String, Integer> ranks = new HashMap<>();
+        for (int index = 0; index < orderedKeys.size(); index++) {
+            ranks.putIfAbsent(orderedKeys.get(index), index);
+        }
+        List<Object> sorted = new ArrayList<>(items);
+        sorted.sort(Comparator.comparingInt(item -> ranks.getOrDefault(key.apply(item), orderedKeys.size())));
+        return sorted;
     }
 
     private String findCurrentTeamSafely(String personId) {
