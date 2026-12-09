@@ -83,11 +83,22 @@ spec:
                   name: jeve-server-bootstrap-admin
                   key: password
                   optional: true
+            # app-secrets는 server가 읽는 키만 넣음 (#168). OpenAI·Jev·Neo4j 값은 안 씀
+            - name: JWT_SECRET
+              valueFrom: { secretKeyRef: { name: app-secrets, key: JWT_SECRET } }
+            - name: INTERNAL_API_TOKEN
+              valueFrom: { secretKeyRef: { name: app-secrets, key: INTERNAL_API_TOKEN } }
+            # 로그인 Redis (application-dev.yml spring.data.redis)
+            - name: REDIS_HOST
+              valueFrom: { secretKeyRef: { name: app-secrets, key: REDIS_HOST } }
+            - name: REDIS_PORT
+              valueFrom: { secretKeyRef: { name: app-secrets, key: REDIS_PORT } }
+            - name: REDIS_PASSWORD
+              valueFrom: { secretKeyRef: { name: app-secrets, key: REDIS_PASSWORD } }
+          # rds-credentials는 위 DB_URL·DB_USERNAME·DB_PASSWORD로만 받음 (#168)
           envFrom:
             - configMapRef: { name: jeve-server-config }
             - configMapRef: { name: s3-config }
-            - secretRef: { name: rds-credentials }
-            - secretRef: { name: app-secrets }
           securityContext:
             runAsNonRoot: true
             allowPrivilegeEscalation: false
