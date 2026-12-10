@@ -178,7 +178,7 @@ class SearchServiceTest {
         assertThat(response.canFollowUp()).isFalse();
         var order = inOrder(histories, agent, sessions);
         order.verify(histories).storedQuery(user, historyId);
-        order.verify(agent).replay(before.questions(), step.cypher(), step.cypherParams(), user.toString());
+        order.verify(agent).replay(before.questions(), step.cypher(), step.cypherParams(), user.toString(), null);
         order.verify(histories).latestVisibleStep(user, historyId);
         order.verify(histories).storedQuery(user, historyId);
         order.verify(sessions).save("s-2", user, selected);
