@@ -1,5 +1,6 @@
 package com.jevexplore.server.domain.search.client;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.jevexplore.server.domain.search.dto.AgentSearchResponse;
 import com.jevexplore.server.global.exception.ApiException;
@@ -17,6 +18,7 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
 import java.net.http.HttpClient;
+import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -74,13 +76,22 @@ public class SearchAgentClient {
 
     /**
      * 저장된 쿼리로 결과 다시 만들기 (명세 8절). 이어 묻기 맥락은 cypherParams의 세션에 있고, 질문은 참고용이다.
-     * 응답은 질문 보내기의 ready와 같은 모양에 새 session_id
+     * 응답은 질문 보내기의 ready와 같은 모양에 새 session_id.
+     * period가 있으면 그 기간 결과만 다시 만든다 (#170). 없으면 period 칸을 안 보낸다
      */
     public AgentSearchResponse replay(List<String> questions, String cypher, Map<String, Object> cypherParams,
-                                      String userId) {
+                                      String userId, ReplayPeriod period) {
         int first = Math.max(0, questions.size() - REPLAY_QUESTION_LIMIT);
         return post("/search/replay", new ReplayRequest(questions.subList(first, questions.size()),
-                cypher, cypherParams, userId));
+                cypher, cypherParams, userId, period));
+    }
+
+    /** 다시 열 때 고른 기간. 에이전트는 YYYY-MM-DD 글자로 받는다 */
+    public record ReplayPeriod(String from, String to) {
+
+        public static ReplayPeriod of(LocalDate from, LocalDate to) {
+            return new ReplayPeriod(from.toString(), to.toString());
+        }
     }
 
     public static Optional<String> replayCypher(String cypher, Map<String, Object> cypherParams) {
@@ -204,6 +215,8 @@ public class SearchAgentClient {
             // 다시 열기(POST /search/replay)에서 저장된 기록을 지금 그래프로 다시 만들 수 없음 (jeve-graphdb#120).
             // 다시 시도해도 같아서 502가 아니라 409로, 화면은 "새 검색으로 다시 실행" 안내
             case "NOT_REPLAYABLE" -> ErrorStatus.SEARCH_HISTORY_NOT_REPLAYABLE;
+            // 기간 다시 조회인데 기간 필터 대상이 아니거나 기간을 넣을 수 없는 옛 Text2Cypher 기록 (jeve-graphdb#186)
+            case "PERIOD_UNAVAILABLE" -> ErrorStatus.SEARCH_PERIOD_UNAVAILABLE;
             case "UPSTREAM_FAILED" -> ErrorStatus.SEARCH_UPSTREAM_FAILED;
             default -> {
                 log.error("검색 에이전트 오류 status={}, error={}", e.getStatusCode().value(), errorKey);
@@ -226,7 +239,8 @@ public class SearchAgentClient {
             List<String> questions,
             String cypher,
             @JsonProperty("cypher_params") Map<String, Object> cypherParams,
-            @JsonProperty("user_id") String userId) {
+            @JsonProperty("user_id") String userId,
+            @JsonInclude(JsonInclude.Include.NON_NULL) ReplayPeriod period) {
     }
 
     private record QuestionRequest(
