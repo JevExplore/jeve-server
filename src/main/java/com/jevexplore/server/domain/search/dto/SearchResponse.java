@@ -5,6 +5,7 @@ import com.jevexplore.server.global.support.CamelCaseKeys;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -18,6 +19,8 @@ import java.util.UUID;
  * columns는 rows 칸 이름이라 값이지만 rows 키와 같은 규칙으로 바꿈 (화면이 columns 이름으로 rows 칸을 찾게).
  * 바꾼 이름이 겹치는 표는 columns, rows 맨 위 키 둘 다 원래 이름으로 둠 (값 유실 방지).
  * Text2Cypher 답(table, value)에만 있음. total이 null(전체 수 모름)이면 칸이 빠짐
+ * periods: 기간 필터 프리셋(all, y1, y3, y5)별 {from, to, total, rows} (#170). rows는 위 rows와 같은 규칙으로 키를 바꿈.
+ * periodUnavailable: 기간 필터를 못 쓰는 이유. 값(no_history 등)은 안 바꿈
  * historyId: 이 질문이 남은 질문 기록 (ready일 때). 결과 화면 주소에 씀 (이어 묻기는 sessionId로).
  * end면 기록 안 남아서 없음. 기록 저장이 실패했을 때도 없으니 프론트는 없을 때도 결과를 보여 줘야 함
  * questions: 결과 다시 열기(#145)에서만. 처음 질문부터 이어 물은 순서, 마지막이 이 결과의 질문.
@@ -67,6 +70,17 @@ public record SearchResponse(
                 description = "추천 후속 질문 목록")
         List<String> followUps,
         @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                description = "기간 필터 프리셋별 결과 (ready일 때). {all, y1, y3, y5}마다 {from, to, total, rows}. "
+                        + "최근 N년은 기준일 연도 - N년 1월 1일 ~ 기준일 연도 12월 31일, all은 from, to가 null. "
+                        + "rows는 위 rows와 같은 모양이고 100줄까지. 시간 안에 못 만든 기간은 그 칸만 null. "
+                        + "기간 필터를 못 쓰거나 기간을 골라 다시 연 응답이면 칸이 빠짐")
+        Map<String, Object> periods,
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                description = "기간 필터를 못 쓰는 이유. no_history(참여 조건 없는 질문), asked_period(질문에 기간이 있음), "
+                        + "not_parameterized(기간을 넣을 수 없는 Text2Cypher 결과). 쓸 수 있으면 칸이 빠짐",
+                allowableValues = {"no_history", "asked_period", "not_parameterized"})
+        String periodUnavailable,
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
                 description = "질문 기록 ID (결과 화면 주소용). end이거나 기록 저장이 실패했을 때는 없음. "
                         + "없어도 검색 결과는 그대로 보여 주고 주소만 기록 없이 둠")
         UUID historyId,
@@ -85,12 +99,12 @@ public record SearchResponse(
 
     public SearchResponse withHistoryId(UUID id) {
         return new SearchResponse(status, sessionId, notes, guide, notFound, shape, total, rows, columns, context,
-                people, evidence, followUps, id, questions, steps, selectedStep, canFollowUp);
+                people, evidence, followUps, periods, periodUnavailable, id, questions, steps, selectedStep, canFollowUp);
     }
 
     public SearchResponse withReplay(List<String> list, List<HistoryStepResponse> steps, int step, boolean canFollowUp) {
         return new SearchResponse(status, sessionId, notes, guide, notFound, shape, total, rows, columns, context,
-                people, evidence, followUps, historyId, list, steps, step, canFollowUp);
+                people, evidence, followUps, periods, periodUnavailable, historyId, list, steps, step, canFollowUp);
     }
 
     public static SearchResponse from(AgentSearchResponse agent) {
@@ -107,12 +121,39 @@ public record SearchResponse(
                 CamelCaseKeys.convertList(agent.notFound()),
                 CamelCaseKeys.convertMap(agent.shape()),
                 agent.total(),
-                collides ? CamelCaseKeys.convertValuesOnly(agent.rows()) : CamelCaseKeys.convertList(agent.rows()),
+                rowsOf(agent.rows(), collides),
                 collides ? agent.columns() : camelColumns,
                 CamelCaseKeys.convertMap(agent.context()),
                 CamelCaseKeys.convertList(agent.people()),
                 CamelCaseKeys.convertMap(agent.evidence()),
                 agent.followUps(),
+                periodsOf(agent.periods(), collides),
+                agent.periodUnavailable(),
                 null, null, null, null, null);
+    }
+
+    private static List<Map<String, Object>> rowsOf(List<Map<String, Object>> rows, boolean collides) {
+        return collides ? CamelCaseKeys.convertValuesOnly(rows) : CamelCaseKeys.convertList(rows);
+    }
+
+    /** 기간별 결과. 칸 이름(all, from, to, total, rows)은 그대로고 rows만 위 rows와 같은 규칙으로 바꿈 */
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> periodsOf(Map<String, Object> periods, boolean collides) {
+        if (periods == null) {
+            return null;
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        periods.forEach((key, value) -> {
+            if (!(value instanceof Map<?, ?> period)) {
+                out.put(key, null);  // 시간 안에 못 만든 기간
+                return;
+            }
+            Map<String, Object> copy = new LinkedHashMap<>((Map<String, Object>) period);
+            if (copy.get("rows") instanceof List<?> rows) {
+                copy.put("rows", rowsOf((List<Map<String, Object>>) rows, collides));
+            }
+            out.put(key, copy);
+        });
+        return out;
     }
 }

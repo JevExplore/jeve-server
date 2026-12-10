@@ -14,6 +14,9 @@ import java.util.Map;
  * total: Text2Cypher가 전체 수를 세다 시간이 모자라면 null
  * cypher, cypher_params: ready 결과를 만든 마지막 쿼리 (명세 2-4 [요청]). 질문 기록에만 저장하고 화면엔 안 내려감.
  * 에이전트가 아직 안 줘서 지금은 늘 null
+ * periods: 기간 필터 프리셋(all, y1, y3, y5)별 {from, to, total, rows} (jeve-graphdb#186). 못 쓰면 null.
+ * 기간을 골라 다시 연 응답도 null
+ * period_unavailable: 기간 필터를 못 쓰는 이유 (no_history | asked_period | not_parameterized)
  */
 public record AgentSearchResponse(
         String status,
@@ -30,6 +33,8 @@ public record AgentSearchResponse(
         Map<String, Object> evidence,
         @JsonProperty("follow_ups") List<String> followUps,
         String cypher,
-        @JsonProperty("cypher_params") Map<String, Object> cypherParams
+        @JsonProperty("cypher_params") Map<String, Object> cypherParams,
+        Map<String, Object> periods,
+        @JsonProperty("period_unavailable") String periodUnavailable
 ) {
 }
