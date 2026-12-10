@@ -72,7 +72,8 @@ public record SearchResponse(
         @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
                 description = "기간 필터 프리셋별 결과 (ready일 때). {all, y1, y3, y5}마다 {from, to, total, rows}. "
                         + "최근 N년은 기준일 연도 - N년 1월 1일 ~ 기준일 연도 12월 31일, all은 from, to가 null. "
-                        + "rows는 위 rows와 같은 모양이고 100줄까지. 시간 안에 못 만든 기간은 그 칸만 null. "
+                        + "rows는 위 rows와 같은 모양이고 100줄까지. personIds는 그 기간에 맞은 사람 id 전체(100줄로 자르기 전), "
+                        + "다 모르면 null. 시간 안에 못 만든 기간은 그 칸만 null. "
                         + "기간 필터를 못 쓰거나 기간을 골라 다시 연 응답이면 칸이 빠짐")
         Map<String, Object> periods,
         @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
@@ -136,7 +137,10 @@ public record SearchResponse(
         return collides ? CamelCaseKeys.convertValuesOnly(rows) : CamelCaseKeys.convertList(rows);
     }
 
-    /** 기간별 결과. 칸 이름(all, from, to, total, rows)은 그대로고 rows만 위 rows와 같은 규칙으로 바꿈 */
+    /**
+     * 기간별 결과. 칸 이름(all, from, to, total, rows)은 그대로고 rows만 위 rows와 같은 규칙으로 바꿈.
+     * person_ids(자르기 전 전체 사람 id)는 personIds로 이름만 바꾸고 값은 그대로
+     */
     @SuppressWarnings("unchecked")
     private static Map<String, Object> periodsOf(Map<String, Object> periods, boolean collides) {
         if (periods == null) {
@@ -151,6 +155,9 @@ public record SearchResponse(
             Map<String, Object> copy = new LinkedHashMap<>((Map<String, Object>) period);
             if (copy.get("rows") instanceof List<?> rows) {
                 copy.put("rows", rowsOf((List<Map<String, Object>>) rows, collides));
+            }
+            if (copy.containsKey("person_ids")) {
+                copy.put("personIds", copy.remove("person_ids"));
             }
             out.put(key, copy);
         });

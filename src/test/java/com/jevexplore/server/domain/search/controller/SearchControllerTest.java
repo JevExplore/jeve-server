@@ -922,7 +922,7 @@ class SearchControllerTest {
                              "y1": null,
                              "y3": {"from": "2023-01-01", "to": "2026-12-31", "total": 0, "rows": []},
                              "y5": {"from": "2021-01-01", "to": "2026-12-31", "total": 1,
-                                    "rows": [{"person_id": "V0002", "person_name": "나"}]}},
+                                    "rows": [{"person_id": "V0002", "person_name": "나"}], "person_ids": ["V0002"]}},
                  "period_unavailable": null}
                 """);
 
@@ -933,6 +933,8 @@ class SearchControllerTest {
                 .andExpect(jsonPath("$.result.periods.y5.from").value("2021-01-01"))
                 .andExpect(jsonPath("$.result.periods.y5.total").value(1))
                 .andExpect(jsonPath("$.result.periods.y5.rows[0].personId").value("V0002"))
+                .andExpect(jsonPath("$.result.periods.y5.personIds[0]").value("V0002"))
+                .andExpect(jsonPath("$.result.periods.y5.person_ids").doesNotExist())
                 .andExpect(jsonPath("$.result.periodUnavailable").doesNotExist());
     }
 
