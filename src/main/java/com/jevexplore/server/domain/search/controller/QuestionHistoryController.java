@@ -1,17 +1,21 @@
 package com.jevexplore.server.domain.search.controller;
 
+import com.jevexplore.server.domain.search.client.SearchAgentClient.ReplayPeriod;
 import com.jevexplore.server.domain.search.dto.QuestionHistoryListResponse;
 import com.jevexplore.server.domain.search.dto.QuestionHistoryResponse;
 import com.jevexplore.server.domain.search.dto.QuestionHistoryUpdateRequest;
 import com.jevexplore.server.domain.search.dto.SearchResponse;
 import com.jevexplore.server.domain.search.service.QuestionHistoryService;
 import com.jevexplore.server.domain.search.service.SearchService;
+import com.jevexplore.server.global.exception.ApiException;
+import com.jevexplore.server.global.exception.ErrorStatus;
 import com.jevexplore.server.global.response.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -22,6 +26,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.LocalDate;
 import java.util.UUID;
 
 @Tag(name = "질문 기록", description = "내가 물어본 질문 (사이드바, 홈 최근 검색). 질문 보내기가 성공하면 자동으로 남음")
@@ -52,12 +57,21 @@ public class QuestionHistoryController {
                     + "다시 시도해도 같으니 자동으로 다시 검색하지 말고 '다시 열 수 없음'을 보여 주고, 사용자가 새 검색을 고를 때만 "
                     + "question을 previousSessionId: null로 보냄 (자동으로 보내면 열 때마다 새 기록이 쌓이고 이어 물은 조건도 빠짐). "
                     + "없거나 남의 기록이면 404 SEARCH4043, 에이전트 실패는 502 SEARCH5021, "
-                    + "이어 물을 연결을 못 남기면(Redis 장애) 503 SEARCH5031 → 잠시 뒤 다시 열기")
+                    + "이어 물을 연결을 못 남기면(Redis 장애) 503 SEARCH5031 → 잠시 뒤 다시 열기. "
+                    + "from, to(YYYY-MM-DD)를 주면 그 기간 결과만 다시 만들어 rows, total, people, evidence를 채우고 periods는 빠짐. "
+                    + "둘 다 주거나 둘 다 빼야 하고 from이 to보다 늦으면 400 COMMON400. 질문 기록에 단계는 안 쌓이고 새 sessionId로 이어 물음. "
+                    + "기간 필터를 쓸 수 없는 결과(참여 조건 없음, 질문에 기간 있음, 기간을 넣을 수 없는 Text2Cypher 기록)면 409 SEARCH4092")
     @GetMapping("/{historyId}/result")
     public ApiResponse<SearchResponse> reopen(@PathVariable UUID historyId,
                                               @RequestParam(required = false) @Min(1) Integer step,
+                                              @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+                                              @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
                                               Authentication authentication) {
-        return ApiResponse.onSuccess(searchService.reopen(authentication.getName(), historyId, step));
+        if ((from == null) != (to == null) || (from != null && from.isAfter(to))) {
+            throw new ApiException(ErrorStatus.BAD_REQUEST);
+        }
+        ReplayPeriod period = from == null ? null : ReplayPeriod.of(from, to);
+        return ApiResponse.onSuccess(searchService.reopen(authentication.getName(), historyId, step, period));
     }
 
     @Operation(summary = "이름 변경·고정",

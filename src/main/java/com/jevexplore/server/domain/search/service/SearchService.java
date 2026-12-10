@@ -1,6 +1,7 @@
 package com.jevexplore.server.domain.search.service;
 
 import com.jevexplore.server.domain.search.client.SearchAgentClient;
+import com.jevexplore.server.domain.search.client.SearchAgentClient.ReplayPeriod;
 import com.jevexplore.server.domain.search.dto.AgentSearchResponse;
 import com.jevexplore.server.domain.search.dto.HistoryStepResponse;
 import com.jevexplore.server.domain.search.dto.SearchQuestionRequest;
@@ -92,6 +93,14 @@ public class SearchService {
      * questions는 처음 질문부터 이어 물은 순서 (#145). 화면이 질문 기록 상자를 채우고 마지막 질문을 결과 제목으로 씀
      */
     public SearchResponse reopen(String userId, UUID historyId, Integer requestedStep) {
+        return reopen(userId, historyId, requestedStep, null);
+    }
+
+    /**
+     * 기간을 골라 다시 열기 (#170). period가 있으면 에이전트가 그 기간 결과만 다시 만든다 (LLM은 안 부름).
+     * 세션 연결은 다시 열기와 같고 질문 기록에 단계는 안 쌓인다. 기간을 넣을 수 없는 기록이면 409 SEARCH4092
+     */
+    public SearchResponse reopen(String userId, UUID historyId, Integer requestedStep, ReplayPeriod period) {
         UUID user = UUID.fromString(userId);
         StoredQuery stored = questionHistoryService.storedQuery(user, historyId);
         int step = requestedStep == null ? stored.lastStep() : requestedStep;
@@ -107,7 +116,7 @@ public class SearchService {
         List<String> questions = stored.questions().subList(0, step);
         SearchResponse response;
         try {
-            response = SearchResponse.from(searchAgentClient.replay(questions, cypher.get(), saved.cypherParams(), userId));
+            response = SearchResponse.from(searchAgentClient.replay(questions, cypher.get(), saved.cypherParams(), userId, period));
         } catch (ApiException error) {
             if (error.getErrorStatus() != notReplayable) throw error;
             throw new ApiException(notReplayable, Map.of("selectedStep", step, "steps", describeSteps(stored, step)));
