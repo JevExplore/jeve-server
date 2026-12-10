@@ -28,6 +28,7 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 | `NOT_FOUND` **[추가]** | 404 | SEARCH4042 | 그래프에 없는 노드, 사람 |
 | `UPSTREAM_FAILED` | 502 | SEARCH5021 | LLM, Neo4j 호출 실패, 55초 초과 |
 | `NOT_REPLAYABLE` **[추가]** | 409 | SEARCH4091 | 다시 열기(8절)에서 저장된 기록을 지금 그래프로 다시 만들 수 없음. 다시 시도해도 같아서 새 검색으로 안내 |
+| `PERIOD_UNAVAILABLE` **[추가]** | 409 | SEARCH4092 | 기간 다시 조회(8절)인데 기간 필터를 쓸 수 없는 기록 |
 | `CONFIG_MISSING` | 500 | COMMON500 | 에이전트 설정 누락 |
 
 ### 식별자
@@ -242,6 +243,32 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
  "cypher": "MATCH (p:Person)-[:PARTICIPATED_IN]->(:Project)-[:IN_PROGRAM]->(:Program {id: $program}) RETURN p", "cypher_params": {"program": "B0012"}}
 ```
 
+### `ready`의 기간별 결과 `periods`, `period_unavailable` **[추가]** (jeve-graphdb#186, #170)
+
+결과 화면 기간 필터(전체, 최근 1·3·5년)를 서버에서 다시 검색한 결과. 기존 `rows`, `total`, `result_count`는 전체 기간 그대로.
+
+```json
+{"status": "ready", "...": "...",
+ "periods": {
+   "all": {"from": null, "to": null, "total": 5, "rows": [ ... ]},
+   "y1": {"from": "2025-01-01", "to": "2026-12-31", "total": 1, "rows": [ ... ]},
+   "y3": null,
+   "y5": {"from": "2021-01-01", "to": "2026-12-31", "total": 3, "rows": [ ... ]}
+ },
+ "period_unavailable": null}
+```
+
+- 최근 N년: 기준일 연도 - N년 1월 1일 ~ 기준일 연도 12월 31일 (화면 `recentPeriod`와 같은 기준)
+- `rows`는 기간마다 100줄까지, 모양은 위 `rows`와 같음. 55초 안에 못 돌린 기간은 그 칸만 `null`
+- `people`, `evidence`는 네 기간 결과 인물 합집합으로 한 번만 만듦
+- 기간 판단: 참여 선 한 줄이 조건과 기간에 같이 맞아야 함. 프로젝트 기간(`pj.start`, `pj.end`)이 선택 기간과 겹쳐야 하고, 참여 날짜(`r.start`, `r.end`)가 있으면 그것도 겹쳐야 함. 참여 날짜가 없으면 프로젝트 기간만, 프로젝트 날짜가 없으면 참여 날짜만 보고 둘 다 없으면 뺌. 입사 전 이력은 그 이력 날짜만 봄
+- 기간을 넣는 블록: 부정이 아닌 참여, 입사 전 이력, 비교 블록 양쪽. 기술 보유, 함께 일함, 입사 시기 등은 그대로
+- Text2Cypher 질문은 같은 Cypher에 `$period_from`, `$period_to` 값만 바꿔 실행 (LLM 다시 안 부름). 저장되는 `cypher_params`에는 둘 다 `null`
+- `period_unavailable`: 기간 필터를 못 쓰면 `periods: null`과 이유
+  - `no_history`: 참여 조건이 없는 질문 (예: "AIX 쓸 줄 아는 사람")
+  - `asked_period`: 질문에 기간이 이미 있음 (예: "2018년에 Spring 쓴 사람"). 지금 동작 그대로
+  - `not_parameterized`: Text2Cypher가 기간 파라미터 없는 Cypher를 만듦
+
 ### `end`
 
 검색할 수 없는 이유 안내 문구(`guide`)와 질문에서 찾지 못한 값 목록(`not_found`, `jeve-graphdb#81`).
@@ -380,6 +407,12 @@ jeve-graphdb#68(PR #72, 12/01 머지)에서 되묻기 제거 완료. 서버도 #
   - Text2Cypher 질문: 저장된 `cypher`를 쓰기·프로시저·확장 함수·`LOAD CSV`·관리 명령 검사 뒤, 읽기 모드 트랜잭션(3초, 500행)으로 실행
   - Neo4j가 Community 에디션이라 역할(`reader`) 기반 읽기 전용 계정은 없음. 대신 읽기 모드 트랜잭션의 쓰기는 Neo4j가 `Neo.ClientError.Statement.AccessMode`로 거부함 (`neo4j:5.26-community`에서 확인)
 - 오류는 1의 오류 키 그대로. 저장 기록이 손상됐거나, 저장 쿼리가 검사에 걸리거나, 결과 모양이 맞지 않으면 `NOT_REPLAYABLE`(409 → SEARCH4091). 일시적인 Neo4j 실패, 55초 초과는 `UPSTREAM_FAILED`
+- 기간 다시 조회 **[추가]** (jeve-graphdb#186, #170)
+  - 요청에 `"period": {"from": "2019-01-01", "to": "2020-12-31"}`(YYYY-MM-DD, from <= to)을 넣으면 그 기간 결과만 다시 만듦. 없으면 칸을 안 보냄
+  - `period`가 없으면 응답은 처음 검색처럼 `periods`까지. 있으면 `rows`, `total`, `people`, `evidence`가 그 기간 것이고 `periods`는 `null`
+  - 조건 블록 질문은 블록에 기간을 넣어 다시 만들고, Text2Cypher 질문은 저장된 Cypher에 `$period_from`, `$period_to` 값만 넣음. LLM은 안 부름
+  - 기간 필터 대상이 아니거나 이 작업 전에 저장된 Text2Cypher 기록(`$period_from` 없음)이면 `PERIOD_UNAVAILABLE`(409 → SEARCH4092)
+  - Spring API는 `GET /api/v1/search/histories/{historyId}/result?from=2019-01-01&to=2020-12-31` (`step`과 같이 써도 됨). 둘 다 주거나 둘 다 빼야 하고 아니면 400. 질문 기록에 단계는 안 쌓이고 새 `session_id`는 다시 열기와 같게 그 단계에 연결
 
 ## 7. Spring이 화면에 내려줄 때
 
