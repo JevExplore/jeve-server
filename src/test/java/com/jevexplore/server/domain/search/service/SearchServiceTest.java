@@ -1,6 +1,7 @@
 package com.jevexplore.server.domain.search.service;
 
 import com.jevexplore.server.domain.search.client.SearchAgentClient;
+import com.jevexplore.server.domain.search.client.SearchAgentClient.ReplayPeriod;
 import com.jevexplore.server.domain.search.dto.AgentSearchResponse;
 import com.jevexplore.server.domain.search.dto.SearchQuestionRequest;
 import com.jevexplore.server.domain.search.dto.SearchResponse;
@@ -13,6 +14,7 @@ import com.jevexplore.server.global.exception.ErrorStatus;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessResourceFailureException;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -22,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -130,7 +133,7 @@ class SearchServiceTest {
         when(histories.storedQuery(user, historyId)).thenReturn(
                 new StoredQuery(List.of("질문"), 1,
                         new SavedStep("MATCH (p) RETURN p", Map.of(), null, null), Map.of(), null));
-        when(agent.replay(any(), any(), any(), eq(user.toString()))).thenReturn(ready(null));
+        when(agent.replay(any(), any(), any(), eq(user.toString()), isNull())).thenReturn(ready(null));
 
         assertThatThrownBy(() -> service.reopen(user.toString(), historyId, null))
                 .isInstanceOf(ApiException.class)
@@ -145,7 +148,7 @@ class SearchServiceTest {
         when(histories.storedQuery(user, historyId)).thenReturn(
                 new StoredQuery(List.of("질문", "질문2", "질문3"), 3,
                         new SavedStep("MATCH (p) RETURN p", Map.of(), null, null), Map.of(), null));
-        when(agent.replay(any(), any(), any(), eq(user.toString()))).thenReturn(ready("s-9"));
+        when(agent.replay(any(), any(), any(), eq(user.toString()), isNull())).thenReturn(ready("s-9"));
         when(histories.latestVisibleStep(user, historyId)).thenReturn(3);
         when(sessions.save("s-9", user, new HistoryLink(historyId, 3))).thenReturn(false);
 
@@ -163,7 +166,7 @@ class SearchServiceTest {
         StoredQuery after = new StoredQuery(List.of("질문 1", "질문 2", "질문 3"), 3, step, Map.of(1, step, 2, step), null);
         when(histories.storedQuery(user, historyId)).thenReturn(before, after);
         when(histories.latestVisibleStep(user, historyId)).thenReturn(3);
-        when(agent.replay(before.questions(), step.cypher(), step.cypherParams(), user.toString())).thenReturn(ready("s-2"));
+        when(agent.replay(before.questions(), step.cypher(), step.cypherParams(), user.toString(), null)).thenReturn(ready("s-2"));
         HistoryLink selected = new HistoryLink(historyId, 2);
         when(sessions.save("s-2", user, selected)).thenReturn(true);
 
@@ -181,12 +184,47 @@ class SearchServiceTest {
         order.verify(sessions).save("s-2", user, selected);
     }
 
+    @Test
+    void 기간을_골라_다시_열면_그_기간을_에이전트에_넘기고_세션은_같은_단계에_잇는다() {
+        UUID historyId = UUID.randomUUID();
+        SavedStep step = new SavedStep("MATCH (p) RETURN p", Map.of(), 3, null);
+        StoredQuery stored = new StoredQuery(List.of("신한은행 프론트"), 1, step, Map.of(), null);
+        ReplayPeriod period = ReplayPeriod.of(LocalDate.of(2019, 1, 1), LocalDate.of(2020, 12, 31));
+        when(histories.storedQuery(user, historyId)).thenReturn(stored);
+        when(histories.latestVisibleStep(user, historyId)).thenReturn(1);
+        when(agent.replay(stored.questions(), step.cypher(), step.cypherParams(), user.toString(), period)).thenReturn(ready("s-p"));
+        when(sessions.save("s-p", user, new HistoryLink(historyId, 1))).thenReturn(true);
+
+        SearchResponse response = service.reopen(user.toString(), historyId, null, period);
+
+        assertThat(response.sessionId()).isEqualTo("s-p");
+        assertThat(response.canFollowUp()).isTrue();
+        assertThat(period).isEqualTo(new ReplayPeriod("2019-01-01", "2020-12-31"));
+        verify(agent).replay(stored.questions(), step.cypher(), step.cypherParams(), user.toString(), period);
+    }
+
+    @Test
+    void 기간을_넣을_수_없는_기록이면_SEARCH4092를_그대로_준다() {
+        UUID historyId = UUID.randomUUID();
+        SavedStep step = new SavedStep("MATCH (p) RETURN p", Map.of(), 3, null);
+        when(histories.storedQuery(user, historyId)).thenReturn(new StoredQuery(List.of("질문"), 1, step, Map.of(), null));
+        when(agent.replay(any(), any(), any(), eq(user.toString()), any()))
+                .thenThrow(new ApiException(ErrorStatus.SEARCH_PERIOD_UNAVAILABLE));
+
+        assertThatThrownBy(() -> service.reopen(user.toString(), historyId, null,
+                ReplayPeriod.of(LocalDate.of(2019, 1, 1), LocalDate.of(2020, 12, 31))))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getErrorStatus())
+                .isEqualTo(ErrorStatus.SEARCH_PERIOD_UNAVAILABLE);
+        verify(sessions, never()).save(any(), any(), any());
+    }
+
     private static HistoryLink link(UUID historyId) {
         return new HistoryLink(historyId, 1);
     }
 
     private static AgentSearchResponse ready(String sessionId) {
         return new AgentSearchResponse("ready", sessionId, List.of(), null, null, Map.of("type", "find"), 1L, List.of(),
-                null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null);
     }
 }
