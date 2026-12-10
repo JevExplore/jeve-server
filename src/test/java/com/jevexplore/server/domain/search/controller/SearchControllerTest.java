@@ -291,6 +291,7 @@ class SearchControllerTest {
             "404, SESSION_NOT_FOUND, 404, SEARCH4041",
             "502, UPSTREAM_FAILED, 502, SEARCH5021",
             "409, NOT_REPLAYABLE, 409, SEARCH4091",
+            "409, PERIOD_UNAVAILABLE, 409, SEARCH4092",
             "500, CONFIG_MISSING, 500, COMMON500"
     })
     void 에이전트_오류_키를_SEARCH_코드로_바꾼다(int agentStatus, String errorKey, int expectedStatus,
@@ -819,7 +820,8 @@ class SearchControllerTest {
                 .contains("\"questions\":[\"SOFA 사업 PM\"]")
                 .contains("\"cypher\":\"MATCH (p:Person) WHERE p.id IN $ids RETURN p\"")
                 .contains("\"cypher_params\":{\"ids\":[\"V0067\"]}")
-                .contains("\"user_id\":\"" + user.getUserId() + "\"");
+                .contains("\"user_id\":\"" + user.getUserId() + "\"")
+                .doesNotContain("\"period\"");
         // 다시 연 결과에서 이어 물으면 같은 기록에 붙음
         assertThat(sessionHistory.find(reopened, user.getUserId())).contains(new HistoryLink(UUID.fromString(historyId), 1));
     }
@@ -906,6 +908,92 @@ class SearchControllerTest {
             assertThat(replayQuestions.getLast()).isEqualTo("질문 " + selected);
             assertThat(sessionHistory.find(replaySession, userId)).contains(new HistoryLink(historyId, selected));
         }
+    }
+
+    // ---- 기간별 결과, 기간 다시 조회 (#170) ----
+
+    @Test
+    void 기간별_결과를_rows와_같은_규칙으로_내려준다() throws Exception {
+        agent.respond(200, """
+                {"status": "ready", "session_id": "s-p", "notes": [], "shape": {"type": "find"}, "total": 2,
+                 "rows": [{"person_id": "V0001", "person_name": "가"}, {"person_id": "V0002", "person_name": "나"}],
+                 "periods": {"all": {"from": null, "to": null, "total": 2,
+                                     "rows": [{"person_id": "V0001", "person_name": "가"}, {"person_id": "V0002", "person_name": "나"}]},
+                             "y1": null,
+                             "y3": {"from": "2023-01-01", "to": "2026-12-31", "total": 0, "rows": []},
+                             "y5": {"from": "2021-01-01", "to": "2026-12-31", "total": 1,
+                                    "rows": [{"person_id": "V0002", "person_name": "나"}]}},
+                 "period_unavailable": null}
+                """);
+
+        askQuestion("{\"question\": \"신한은행 프론트\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.periods.all.total").value(2))
+                .andExpect(jsonPath("$.result.periods.y1").value(nullValue()))
+                .andExpect(jsonPath("$.result.periods.y5.from").value("2021-01-01"))
+                .andExpect(jsonPath("$.result.periods.y5.total").value(1))
+                .andExpect(jsonPath("$.result.periods.y5.rows[0].personId").value("V0002"))
+                .andExpect(jsonPath("$.result.periodUnavailable").doesNotExist());
+    }
+
+    @Test
+    void 기간_필터를_못_쓰는_이유를_값_그대로_내려준다() throws Exception {
+        agent.respond(200, """
+                {"status": "ready", "session_id": "s-n", "notes": [], "shape": {"type": "find"}, "total": 0, "rows": [],
+                 "periods": null, "period_unavailable": "no_history"}
+                """);
+
+        askQuestion("{\"question\": \"AIX 쓸 줄 아는 사람\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.periods").doesNotExist())
+                .andExpect(jsonPath("$.result.periodUnavailable").value("no_history"));
+    }
+
+    @Test
+    void 기간을_골라_다시_열면_replay에_기간을_실어_보낸다() throws Exception {
+        String first = UUID.randomUUID().toString();
+        agent.respond(200, readyWithQuery(first));
+        String historyId = historyIdOf(askQuestion("{\"question\": \"신한은행 프론트\", \"previousSessionId\": null}"));
+
+        String reopened = UUID.randomUUID().toString();
+        agent.respond(200, ready(reopened, 2));
+        mockMvc.perform(get("/api/v1/search/histories/" + historyId + "/result")
+                        .param("from", "2019-01-01").param("to", "2020-12-31")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.sessionId").value(reopened))
+                .andExpect(jsonPath("$.result.total").value(2))
+                .andExpect(jsonPath("$.result.selectedStep").value(1));
+
+        assertThat(agent.lastPath()).isEqualTo("/search/replay");
+        assertThat(agent.lastBody()).contains("\"period\":{\"from\":\"2019-01-01\",\"to\":\"2020-12-31\"}");
+        // 질문 기록에 단계는 안 쌓이고, 이어 묻기는 같은 기록에 붙음
+        assertThat(questionHistoryRepository.findVisible(UUID.fromString(historyId), user.getUserId()).get().lastStep()).isEqualTo(1);
+        assertThat(sessionHistory.find(reopened, user.getUserId())).contains(new HistoryLink(UUID.fromString(historyId), 1));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "from, 2019-01-01, , ",
+            "to, 2020-12-31, , ",
+            "from, 2021-01-01, to, 2020-12-31",
+            "from, 2019-13-01, to, 2020-12-31"
+    })
+    void 기간_다시_열기_값이_잘못되면_400(String key1, String value1, String key2, String value2) throws Exception {
+        String first = UUID.randomUUID().toString();
+        agent.respond(200, readyWithQuery(first));
+        String historyId = historyIdOf(askQuestion("{\"question\": \"신한은행 프론트\", \"previousSessionId\": null}"));
+        String path = "/api/v1/search/histories/" + historyId + "/result";
+        var request = get(path).param(key1, value1).header("Authorization", "Bearer " + token);
+        if (key2 != null) {
+            request = request.param(key2, value2);
+        }
+        String before = agent.lastPath();
+
+        mockMvc.perform(request)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("COMMON400"));
+        assertThat(agent.lastPath()).isEqualTo(before);
     }
 
     private static String readyWithQuery(String sessionId) {
