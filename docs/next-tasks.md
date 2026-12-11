@@ -105,7 +105,7 @@ kubectl --context p2-3 -n p2-3 run "$candidate" --image=postgres:18 --restart=Ne
 
 ### 확인용 계정
 
-- dev 관리자: 서버 담당자가 `jeve-server-bootstrap-admin` Secret으로 만든 ADMIN 계정 (README 'dev 초기 관리자'). 아이디·비밀번호는 담당자에게 직접 받음. 문서·이슈에 안 적음
+- dev 관리자: 서버 담당자가 `jeve-server-bootstrap-admin` Secret으로 만든 ADMIN 계정 (`api-guide.md` 'dev 초기 관리자'). 아이디·비밀번호는 담당자에게 직접 받음. 문서·이슈에 안 적음
 - 테스트 USER: 관리자로 로그인해서 `POST /api/v1/admin/users` `{loginId, password(12자 이상), displayName, role: "USER"}`로 만듦 (Swagger에서 해도 됨). 확인 끝나면 `PATCH /api/v1/admin/users/{userId}/active` `{active: false}`로 막아 둠
 
 ## 1. 머지 전 확인 (#87, 12/01 끝남)
@@ -248,7 +248,7 @@ main 머지가 곧 배포. #86, #89, #91, #94는 11/29에 머지·배포 끝남
 
 > **dev는 이미 차 있음 (12/01 확인, 통계 행 수).** Flyway 전에 넣은 데이터: `master` 고객사 60·도메인 10·사업 묶음 51·프로젝트 1,064·기술 150·역할 20, `dictionary.rule`·`rule_version` 781·`catalog` 1, `identity.person` 200, `source.document` 200·`row` 4,300, `work.career` 4,300, `final.participation` 3,782·`participation_segment` 4,300·`person_tech` 3,277·`segment_role` 4,762·`segment_tech` 10,315. 그래서 아래 `seed.sql`은 dev에 그대로 돌리면 첫 빈 표 검사에서 멈춤 (그게 맞음). **`alias_text`(V6) 781건 백필은 12/02 완료**(S3 `n_data/dictionary/{client,tech,role}.json` 기준 `781/781` 매칭, `NULL` 0건). dev에 남은 일은 "들어 있는 마스터·사전이 원본 `n_data`와 같은지 대조"
 
-원칙은 README '마스터·별칭 사전 저장 원칙' (#90). RDS가 유일한 원본이고 처음 한 번만 JSON에서 넣음.
+원칙은 `api-guide.md` '마스터·별칭 사전 저장 원칙' (#90). RDS가 유일한 원본이고 처음 한 번만 JSON에서 넣음.
 
 - [ ] 로컬에서 먼저: 마스터 JSON, 시작 사전을 넣는 `seed.sql` 만들기. 표는 Flyway가 이미 만든 것에 데이터만 넣음
   - 원본 위치: 팀 공용 `n_data` 폴더 (git에 없음. jeve-jev README의 `JEVE_DATA_DIR`). dev jev 파드는 S3 `n_data/n_master`, `n_data/dictionary`에서 받아 씀 (jeve-jev `Feat/3-fastApiServer` `k8s/deployment.yaml` init 컨테이너). 로컬 확인과 dev 적재에 같은 파일을 쓰고, 파일별 `shasum -a 256` 값을 적재 기록(이슈 댓글)에 남김
