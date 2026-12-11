@@ -152,4 +152,4 @@ docker compose up -d --wait  # PostgreSQL 18, Redis 7.2
 
 </div>
 
-2026.11.02 ~ 2026.12.11
+2026.11.02 ~ 2026.12.18
