@@ -19,7 +19,7 @@ Flyway V1~V11을 빈 DB에 순서대로 적용한 스키마입니다. 테이블 
 | `source`, `work`, `final`, `ops` | 나머지 | jev(`main`, #48)가 공용 RDS에 직접 동기화 (`JEVE_SYNC_FINAL_RDS` 스위치로 초기 `final.*` 보호) |
 | `jev_api` (Flyway 밖) | 8개 | jev 전용 작업 큐·검토 카드·호환용 outbox 런타임 스키마 (`app/db.py`가 자체 관리) |
 
-- 마스터·사전은 RDS가 유일한 원본 (README "마스터·별칭 사전 저장 원칙", `docs/next-tasks.md` 3절)
+- 마스터·사전은 RDS가 유일한 원본 (`docs/api-guide.md` "마스터·별칭 사전 저장 원칙", `docs/next-tasks.md` 3절)
 - 사람을 가리키는 칸 중 `work.review_task.assignee_id`, `answered_by`, `work.decision_log.actor_id`, `final.approval.approved_by`, `master.change_log.requested_by`, `changed_by`는 `auth.app_user.user_id` 값을 넣지만 FK는 없음. 계정을 지우지 않고 `is_active=false`로 막는 이유
 
 ## 흐름
