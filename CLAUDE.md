@@ -181,7 +181,7 @@ S3 클라이언트
 
 - 커밋 전 검사: `./gradlew build` (테스트가 로컬 PostgreSQL, Redis에 붙으니 `docker compose up -d --wait` 먼저). macOS에서 `JAVA_HOME`이 깨져 있으면 `export JAVA_HOME=$(/usr/libexec/java_home -v 21)`
 - `git status`에 `.idea/`, `*.iml`, `HELP.md`, `build/`가 섞여 있으면 빼고 커밋한다. 개인 계정 정보가 들어가고 팀원끼리 계속 충돌한다
-- `main`에 push되면 `deploy.yml`이 돌아 바로 배포된다. 머지가 곧 배포
+- 자동 배포는 꺼 뒀다(AWS를 쓸 수 없음). `main`에 머지해도 배포가 돌지 않고, 배포할 때는 Actions에서 `deploy`를 `main`으로 수동 실행한다
   - 배포 job은 self-hosted 러너(`runs-on: self-hosted`)에서 돈다. 배포가 queued로 멈춰 있으면 러너가 꺼져 있는지부터 확인한다
 - `develop`은 더 쓰지 않는다. 브랜치는 `main`에서 따고 PR base도 `main`
 
@@ -218,7 +218,7 @@ S3 클라이언트
    - 머지 커밋 제목은 `[타입] 핵심 변경 요약 (#PR번호)` 형식으로 한다 (레포 기본 설정 `PR_TITLE` + `BLANK`와 동일)
    - 머지 커밋 본문은 기본으로 비운다 (PR 본문·체크리스트·CodeRabbit 주석을 복사하지 않음). 변경 축이 여러 개라 부연이 필요할 때만 핵심 1~3줄을 개조식으로 적는다
    - CLI 머지: `gh pr merge <PR번호> --merge --subject "<PR 제목> (#<PR번호>)" --body ""`
-   - `main`에 push되면 배포가 도는 레포가 있다(레포 정보 참고). 그 레포는 머지가 곧 배포다
+   - 머지해도 배포는 돌지 않는다. 자동 배포는 꺼 뒀고, 배포할 때는 Actions에서 `deploy`를 `main`으로 수동 실행한다(레포 정보 참고)
 8. **정리.** 머지 후 연결한 이슈가 닫혔는지 확인한다. `main`으로 옮겨 pull한다. 원격, 로컬 브랜치 삭제는 물어보고 한다
 
 본문은 임시 파일에 쓰고 `--body-file`로 넘긴다.
