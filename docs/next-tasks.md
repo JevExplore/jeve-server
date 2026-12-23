@@ -5,7 +5,7 @@
 처음 보는 사람이 알아야 할 것
 - 레포: `jeve-server`(이 레포, Spring), `jeve-client`(React), `jeve-jev`(정규화 서버, FastAPI), `jeve-agent`(검색 에이전트 배포용, 실제 에이전트 코드는 `jeve-graphdb/agent/`), `jeve-graphdb`(Neo4j·검색 에이전트). 이슈 번호는 따로 말 안 하면 이 레포 것
 - dev 환경: EKS 클러스터(이름은 `.github/workflows/deploy.yml`의 `EKS_CLUSTER`)의 `p2-3` 네임스페이스, 공용 RDS PostgreSQL 18(팀당 DB 하나, 동시 연결 50, VPC 안에서만 접속. 접속 값은 `rds-credentials` Secret)
-- `main` 머지가 곧 dev 배포 (`.github/workflows/deploy.yml`, self-hosted 러너). 배포 역할 `gha-p2-3`은 Secret을 못 만듦
+- dev 배포는 `.github/workflows/deploy.yml` 수동 실행 (self-hosted 러너). 자동 배포는 꺼 둠. 배포 역할 `gha-p2-3`은 Secret을 못 만듦
 - 작업 규칙(이슈 → 브랜치 → PR, 커밋 형식, 하지 말 것)은 `CLAUDE.md`. DB 테이블 구조와 누가 어떤 테이블을 쓰는지는 `docs/erd.md`
 - 비밀번호, 토큰은 화면이나 셸 기록, 문서, 이슈에 남기지 않는다. kubectl 명령은 전부 `--context p2-3`을 붙인다 (현재 컨텍스트가 다른 클러스터여도 엉뚱한 곳에 안 만들게). `skala-admin-sa@class-2` 컨텍스트는 쓰지 않음
 - `talent_v2`는 RDS → Neo4j 적재 테스트용 사본. 손으로 고치지 않고 `scripts/talent_v2/refresh.sql`로만 다시 복사. 예전 구조 `talent_v2_bak_20261201`
@@ -218,15 +218,16 @@ kubectl --context p2-3 -n p2-3 run "$candidate" --image=postgres:18 --restart=Ne
 
 ## 2. 머지 (하나 머지하고 배포 끝난 걸 본 뒤 다음, 12/01 #82 → #107 → #111 → #95 끝남)
 
-main 머지가 곧 배포. #86, #89, #91, #94는 11/29에 머지·배포 끝남
-- 배포 확인은 "가장 최근 실행"이 아니라 그 머지 커밋으로 시작한 실행으로 봄 (머지 직후엔 최근 실행이 이전 것일 수 있음). 배포 job은 시작할 때 main 최신을 받아서, 실행 요약의 `배포 커밋`이 그 머지를 포함하는지도 봄
+지금은 자동 배포를 꺼 둬서 머지만으로는 배포가 안 됨. 머지한 뒤 Actions에서 `deploy`를 `main`으로 수동 실행함. #86, #89, #91, #94는 11/29에 머지·배포 끝남
+- 배포 확인은 머지한 뒤에 누른 수동 실행으로 봄 (누른 직후엔 목록에 이전 실행이 먼저 보일 수 있음). 배포 job은 시작할 때 main 최신을 받아서, 실행 요약의 `배포 커밋`이 그 머지를 포함하는지까지 봐야 함
   - `배포 커밋`은 Actions 실행 요약 화면에만 나와서(`gh run view` 기본 출력엔 없음) 웹에서 읽음. 실행이 아직 목록에 없거나 실패하면 거기서 멈춤
   ```bash
   (
     set -e
     pr=82   # 확인할 PR 번호
     merge_sha=$(gh pr view "$pr" --json mergeCommit -q '.mergeCommit.oid // empty')
-    run_id=$(gh run list -w deploy -b main -e push --commit "${merge_sha:?머지 커밋 확인}" \
+    : "${merge_sha:?머지 커밋 확인}"
+    run_id=$(gh run list -w deploy -b main -e workflow_dispatch -L 1 \
       --json databaseId -q '.[0].databaseId // empty')
     gh run watch "${run_id:?실행이 목록에 나타난 뒤 다시}" --exit-status
     gh run view "$run_id" --web
@@ -235,7 +236,7 @@ main 머지가 곧 배포. #86, #89, #91, #94는 11/29에 머지·배포 끝남
     git merge-base --is-ancestor "$merge_sha" "${deployed_sha:?}" && echo deployed
   )
   ```
-  - 그 실행이 cancelled면: 같은 배포 그룹에서 뒤에 들어온 main 푸시가 대기 중인 실행을 밀어낸 것. 그 뒤 성공한 실행(`gh run list -w deploy -b main -s success`)의 요약에서 배포 커밋을 읽어서 같은 `merge-base` 검사를 함
+  - 그 실행이 cancelled면: 같은 배포 그룹에서 뒤에 들어온 실행이 대기 중인 실행을 밀어낸 것. 그 뒤 성공한 실행(`gh run list -w deploy -b main -s success`)의 요약에서 배포 커밋을 읽어서 같은 `merge-base` 검사를 함
 
 - [x] #82 질문 기록 (1절 확인 끝난 뒤). #95(5절)보다 먼저. 머지 방식은 Merge commit. 배포 뒤
    - `jeve-search-history-redis` 파드 Running, 새 서버 Pod 두 개 다 `SEARCH_HISTORY_REDIS_HOST=jeve-search-history-redis`

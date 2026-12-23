@@ -1,12 +1,7 @@
 name: deploy
 
 on:
-  push:
-    branches: [main]
-    # 문서만 바뀐 머지는 build·배포 안 돎 (Actions 시간 절약). 코드가 하나라도 섞이면 그대로 돎
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
+  # AWS를 쓸 수 없어 main 머지 때 자동 배포는 끔. 배포할 환경이 생기면 push 트리거(branches: [main], 문서는 paths-ignore)를 다시 넣음
   workflow_dispatch:
 
 permissions:
