@@ -25,6 +25,7 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 |---|---|---|---|
 | `INVALID_PREVIOUS` | 400 | SEARCH4001 | `previous_session_id`로 이어서 검색할 수 없음 |
 | `SESSION_NOT_FOUND` | 404 | SEARCH4041 | 없거나 끝났거나 남의 세션 |
+| `INVALID_CONDITION` **[추가]** | 400 | COMMON400 | 조건 빼기(9절)에서 그 세션에 없거나 뺄 수 없는 조건 |
 | `NOT_FOUND` **[추가]** | 404 | SEARCH4042 | 그래프에 없는 노드, 사람 |
 | `UPSTREAM_FAILED` | 502 | SEARCH5021 | LLM, Neo4j 호출 실패, 55초 초과 |
 | `NOT_REPLAYABLE` **[추가]** | 409 | SEARCH4091 | 다시 열기(8절)에서 저장된 기록을 지금 그래프로 다시 만들 수 없음. 다시 시도해도 같아서 새 검색으로 안내 |
@@ -271,13 +272,27 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
   - `asked_period`: 질문에 기간이 이미 있음 (예: "2018년에 Spring 쓴 사람"). 지금 동작 그대로
   - `not_parameterized`: Text2Cypher가 기간 파라미터 없는 Cypher를 만듦
 
+### `ready`의 조건별 인원 `conditions` **[추가]** (jeve-graphdb#212, #180)
+
+사람을 찾거나 세는 답이 0명이면 조건을 하나씩 뺐을 때의 인원을 줌. 화면은 "Kafka 빼면 3명"처럼 보여 주고, 고르면 `key`를 9절로 보냄.
+
+```json
+{"status": "ready", "total": 0, "...": "...",
+ "conditions": [{"key": "0.client", "label": "SKT", "total": 0}, {"key": "0.tech", "label": "Kafka", "total": 3}]}
+```
+
+- `label`은 질문에 쓴 말. `key`는 그 응답의 `session_id`와 같이만 씀
+- 답이 있거나, Text2Cypher 답이거나, 기간을 골라 다시 연 결과이거나, 하나 빼면 조건이 안 남으면 `[]`
+- LLM은 안 부름. 시간 안에 못 센 조건은 목록에서 빠짐
+
 ### `end`
 
-검색할 수 없는 이유 안내 문구(`guide`)와 질문에서 찾지 못한 값 목록(`not_found`, `jeve-graphdb#81`).
+검색하지 못한 이유(`reason`, jeve-graphdb#211), 안내 문구(`guide`)와 질문에서 찾지 못한 값 목록(`not_found`, `jeve-graphdb#81`).
 
 ```json
 {
   "status": "end",
+  "reason": "not_found",
   "guide": "고객사 목록에서 'LG전자'에 맞는 회사를 찾지 못해 검색할 수 없어요.\n'몽고'에 맞는 항목이 목록에 없어서 검색할 수 없어요.",
   "not_found": [
     {"field": "client", "text": "LG전자", "spans": [{"start": 0, "end": 4}]},
@@ -288,6 +303,7 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 
 | 칸 | 설명 |
 |---|---|
+| `reason` **[추가]** | 화면 안내를 고르는 값. `empty`(Text2Cypher 결과 0건), `not_found`(목록에 없는 이름), `no_data`(데이터에 없는 정보), `no_condition`(조건 없는 사람 찾기), `off_topic`(인재 검색과 무관), `blocked`(지시를 바꾸려는 질문), `too_complex`(조회로 못 바꿈), `timeout`(시간 초과). 키 없이 도는 모드의 안내는 `null` (Spring 응답에서는 칸이 빠짐) |
 | `guide` | 검색할 수 없는 이유 안내 문구 |
 | `not_found` | 찾지 못한 표현 목록. 다른 이유(결과 없음, 지원하지 않는 질문 등)로 끝난 `end`는 빈 배열 `[]` |
 | `not_found[].field` | 찾지 못한 분류 (`client`, `tech`, `role`, `domain`, `project` 등) |
@@ -416,6 +432,13 @@ jeve-graphdb#68(PR #72, 12/01 머지)에서 되묻기 제거 완료. 서버도 #
   - 기간 필터 대상이 아니거나 이 작업 전에 저장된 Text2Cypher 기록(`$period_from` 없음)이면 `PERIOD_UNAVAILABLE`(409 → SEARCH4092)
   - Spring API는 `GET /api/v1/search/histories/{historyId}/result?from=2019-01-01&to=2020-12-31` (`step`과 같이 써도 됨). 둘 다 주거나 둘 다 빼야 하고 아니면 400. 질문 기록에 단계는 안 쌓이고 새 `session_id`는 다시 열기와 같게 그 단계에 연결
 
+## 9. 조건 빼고 다시 검색 `POST /search/refine` **[추가]** (jeve-graphdb#212, #180)
+
+- 요청 `{"session_id": "s-1", "remove": "0.tech", "user_id": "..."}`. `remove`는 2절 `conditions`의 `key`
+- 응답: 2절 `ready`와 같은 모양에 새 `session_id`와 `question`("Kafka 조건 빼기"). 이어 묻는 질문은 뺀 뒤의 조건에서 이어짐
+- LLM, Jev를 안 부름. 앞 검색에서 정한 값을 그대로 씀
+- Spring API는 `POST /api/v1/search/refine` `{"sessionId": "s-1", "remove": "0.tech"}`. 질문 기록에는 이어 물은 것과 같은 규칙으로 붙고 질문은 `question`으로 남김. 다시 열기도 되고, 없거나 남의 세션이면 404 `SEARCH4041`
+
 ## 7. Spring이 화면에 내려줄 때
 
 - 키를 camelCase로 (`person_id` → `personId`, `follow_ups` → `followUps`, `not_found` → `notFound`, `edge_ids` → `edgeIds`). `attrs`를 포함해 안쪽 객체, 배열 안 객체 키까지 바꿈 (#53). 값은 안 바꿈
@@ -424,5 +447,5 @@ jeve-graphdb#68(PR #72, 12/01 머지)에서 되묻기 제거 완료. 서버도 #
 - 바꾼 이름이 겹치는 표(`project_count_2025`, `project_count2025` → 둘 다 `projectCount2025`)는 그 응답만 `columns`, `rows` 맨 위 키를 원래 이름으로 둠. 바꾸면 두 칸이 한 키로 합쳐져 값 하나가 사라져서. 화면은 늘 `columns` 이름으로 `rows`를 찾으면 됨 (#98)
 - `total`이 `null`이면 응답에서 칸이 빠짐. 화면은 `table`, `value`에서 `total`이 없으면 "500건 이상"으로 봄 (위 2절 `total`)
 - 인물 요약, 상세에 RDB 인사 정보를 붙임: RDB(`identity.person`)에 사번, 팀, 등급 칸이 아직 없어서 안 함
-- Spring API 경로 (#53에서 만듦, 에이전트 응답을 키만 바꿔서 넘김): `POST /api/v1/search/questions`, `GET /api/v1/graph/nodes/{id}/neighbors`, `POST /api/v1/graph/query`, `GET /api/v1/people/{personId}?sessionId=&programCode=`, `GET /api/v1/search/histories/{historyId}/result`(8절, #81). people의 두 쿼리는 선택이고 Spring이 내부 API의 `session_id`, `program_code`로 그대로 넘김
+- Spring API 경로 (#53에서 만듦, 에이전트 응답을 키만 바꿔서 넘김): `POST /api/v1/search/questions`, `POST /api/v1/search/refine`(9절), `GET /api/v1/graph/nodes/{id}/neighbors`, `POST /api/v1/graph/query`, `GET /api/v1/people/{personId}?sessionId=&programCode=`, `GET /api/v1/search/histories/{historyId}/result`(8절, #81). people의 두 쿼리는 선택이고 Spring이 내부 API의 `session_id`, `program_code`로 그대로 넘김
 - Spring의 인물 상세는 RDS 프로필 응답을 합친다. `careerYears`는 원천에서 확인된 경력기산일부터 설정 기준일까지 만 연수이고, 확인된 날짜가 없으면 `null`이다. `profileAvailable`이 `false`면 RDS 프로필이 미적재됐거나 조회할 수 없다는 의미다. 이때도 기존 그래프 프로젝트 이력은 반환한다.

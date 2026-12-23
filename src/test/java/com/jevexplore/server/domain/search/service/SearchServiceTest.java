@@ -224,7 +224,7 @@ class SearchServiceTest {
     }
 
     private static AgentSearchResponse ready(String sessionId) {
-        return new AgentSearchResponse("ready", sessionId, List.of(), null, null, Map.of("type", "find"), 1L, List.of(),
-                null, null, null, null, null, null, null, null, null);
+        return new AgentSearchResponse("ready", sessionId, List.of(), null, null, null, Map.of("type", "find"), 1L, List.of(),
+                null, null, null, null, null, null, null, null, null, null, null);
     }
 }

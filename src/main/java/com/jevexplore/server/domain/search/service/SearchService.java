@@ -5,6 +5,7 @@ import com.jevexplore.server.domain.search.client.SearchAgentClient.ReplayPeriod
 import com.jevexplore.server.domain.search.dto.AgentSearchResponse;
 import com.jevexplore.server.domain.search.dto.HistoryStepResponse;
 import com.jevexplore.server.domain.search.dto.SearchQuestionRequest;
+import com.jevexplore.server.domain.search.dto.SearchRefineRequest;
 import com.jevexplore.server.domain.search.dto.SearchResponse;
 import com.jevexplore.server.domain.search.repository.HistoryLink;
 import com.jevexplore.server.domain.search.repository.QuestionHistoryRepository.ResultQuery;
@@ -17,11 +18,14 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.IntStream;
 
 /**
@@ -41,25 +45,48 @@ public class SearchService {
     private final SearchSessionHistoryRepository sessionHistory;
 
     public SearchResponse sendQuestion(String userId, SearchQuestionRequest request) {
+        return searchAndRecord(userId, request.previousSessionId(),
+                () -> searchAgentClient.sendQuestion(request.question(), request.previousSessionId(), userId),
+                agent -> request.question());
+    }
+
+    /**
+     * 조건 하나를 빼고 다시 검색 (#180). LLM은 안 부른다. 질문 기록에는 이어 물은 것과 같게 한 단계로 붙고,
+     * 질문은 에이전트가 준 말("Kafka 조건 빼기")로 남긴다
+     */
+    public SearchResponse refine(String userId, SearchRefineRequest request) {
+        return searchAndRecord(userId, request.sessionId(), () -> {
+            AgentSearchResponse agent = searchAgentClient.refine(request.sessionId(), request.remove(), userId);
+            if (!READY.equals(agent.status()) || !StringUtils.hasText(agent.question())) {
+                log.warn("검색 에이전트 조건 빼기 응답이 ready·question 형식이 아님");
+                throw new ApiException(ErrorStatus.SEARCH_UPSTREAM_FAILED);
+            }
+            return agent;
+        }, AgentSearchResponse::question);
+    }
+
+    /** 에이전트로 검색하고 ready면 앞 세션(previousSessionId)의 기록에 붙임. question은 기록에 남길 질문 */
+    private SearchResponse searchAndRecord(String userId, String previousSessionId, Supplier<AgentSearchResponse> search,
+                                           Function<AgentSearchResponse, String> question) {
         UUID user = UUID.fromString(userId);
         // 에이전트를 기다리는 동안 TTL이 끝나지 않게 연결은 먼저 읽어 둠. 소유권·숨김·단계는 쓸 때 SQL에서 다시 봄
         Optional<HistoryLink> previous = Optional.empty();
         boolean linkUnknown = false;
         try {
-            previous = sessionHistory.find(request.previousSessionId(), user);
+            previous = sessionHistory.find(previousSessionId, user);
         } catch (DataAccessException e) {
             // 연결이 있는지 모르는 상태. 에이전트 응답 뒤 한 번 더 봄
             log.warn("질문 기록 연결 조회 실패: {}", e.getClass().getSimpleName());
             linkUnknown = true;
         }
-        AgentSearchResponse agent = searchAgentClient.sendQuestion(request.question(), request.previousSessionId(), userId);
+        AgentSearchResponse agent = search.get();
         SearchResponse response = SearchResponse.from(agent);
         if (!READY.equals(response.status())) {
             return response;
         }
         if (linkUnknown) {
             // 그사이 Redis가 돌아왔으면 평소처럼. 또 실패하면 새 기록을 만들면 이어 묻기가 갈라지니 기록 없이 결과만
-            Optional<Optional<HistoryLink>> retried = findAgain(request.previousSessionId(), user);
+            Optional<Optional<HistoryLink>> retried = findAgain(previousSessionId, user);
             if (retried.isEmpty()) {
                 return response;
             }
@@ -69,7 +96,7 @@ public class SearchService {
         // 기록 저장이 실패해도 검색은 이미 됐으니 결과는 historyId 없이 그대로 줌
         Optional<HistoryLink> recorded;
         try {
-            recorded = questionHistoryService.recordQuestion(user, previous.orElse(null), request.question(),
+            recorded = questionHistoryService.recordQuestion(user, previous.orElse(null), question.apply(agent),
                     resultCount(response), resultQuery(agent));
         } catch (DataAccessException e) {
             log.warn("질문 기록 저장 실패: {}", e.getClass().getSimpleName());

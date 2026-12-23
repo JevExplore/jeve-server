@@ -224,9 +224,9 @@ class SearchControllerTest {
     }
 
     @Test
-    void end면_guide만_준다() throws Exception {
+    void end면_사유와_guide만_준다() throws Exception {
         agent.respond(200, """
-                {"status": "end", "guide": "거주지 정보는 데이터에 없어요."}
+                {"status": "end", "reason": "no_data", "guide": "거주지 정보는 데이터에 없어요."}
                 """);
 
         askQuestion("""
@@ -234,7 +234,9 @@ class SearchControllerTest {
                 """)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result.status").value("end"))
+                .andExpect(jsonPath("$.result.reason").value("no_data"))
                 .andExpect(jsonPath("$.result.guide").value("거주지 정보는 데이터에 없어요."))
+                .andExpect(jsonPath("$.result.conditions").doesNotExist())
                 .andExpect(jsonPath("$.result.notFound").doesNotExist())
                 .andExpect(jsonPath("$.result.sessionId").doesNotExist())
                 .andExpect(jsonPath("$.result.rows").doesNotExist());
@@ -273,7 +275,7 @@ class SearchControllerTest {
     @Test
     void end의_빈_not_found_배열도_그대로_전달한다() throws Exception {
         agent.respond(200, """
-                {"status": "end", "guide": "조건에 맞는 결과가 없어요.", "not_found": []}
+                {"status": "end", "reason": null, "guide": "조건에 맞는 결과가 없어요.", "not_found": []}
                 """);
 
         askQuestion("""
@@ -281,6 +283,7 @@ class SearchControllerTest {
                 """)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result.status").value("end"))
+                .andExpect(jsonPath("$.result.reason").doesNotHaveJsonPath())
                 .andExpect(jsonPath("$.result.notFound").isArray())
                 .andExpect(jsonPath("$.result.notFound").isEmpty());
     }
@@ -666,6 +669,78 @@ class SearchControllerTest {
         assertThat(rows.get(0).question()).isEqualTo("처음 질문");
         assertThat(rows.get(0).lastStep()).isEqualTo(2);
         assertThat(rows.get(0).resultCount()).isEqualTo(2);
+    }
+
+    @Test
+    void 결과가_0명이면_조건별_인원을_주고_하나를_빼면_같은_기록에_한_단계로_붙는다() throws Exception {
+        String first = UUID.randomUUID().toString();
+        agent.respond(200, """
+                {"status": "ready", "session_id": "%s", "notes": [], "shape": {"type": "find"}, "total": 0, "rows": [],
+                 "conditions": [{"key": "0.client", "label": "SKT", "total": 0}, {"key": "0.tech", "label": "Kafka", "total": 3}]}
+                """.formatted(first));
+        String historyId = historyIdOf(askQuestion("{\"question\": \"SKT에서 Kafka 쓴 사람\", \"previousSessionId\": null}")
+                .andExpect(jsonPath("$.result.conditions", hasSize(2)))
+                .andExpect(jsonPath("$.result.conditions[1].key").value("0.tech"))
+                .andExpect(jsonPath("$.result.conditions[1].label").value("Kafka"))
+                .andExpect(jsonPath("$.result.conditions[1].total").value(3))
+                .andExpect(jsonPath("$.result.question").doesNotExist()));
+
+        String second = UUID.randomUUID().toString();
+        agent.respond(200, """
+                {"status": "ready", "session_id": "%s", "notes": [], "shape": {"type": "find"}, "total": 3, "rows": [],
+                 "conditions": [], "question": "Kafka 조건 빼기"}
+                """.formatted(second));
+        refine(first, "0.tech")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.question").value("Kafka 조건 빼기"))
+                .andExpect(jsonPath("$.result.conditions").isEmpty())
+                .andExpect(jsonPath("$.result.historyId").value(historyId));
+        assertThat(agent.lastPath()).isEqualTo("/search/refine");
+        assertThat(agent.lastBody())
+                .contains("\"session_id\":\"" + first + "\"")
+                .contains("\"remove\":\"0.tech\"")
+                .contains("\"user_id\":\"" + user.getUserId() + "\"");
+
+        QuestionHistoryRow row = questionHistoryRepository.findVisible(user.getUserId(), 10).get(0);
+        assertThat(row.question()).isEqualTo("SKT에서 Kafka 쓴 사람");
+        assertThat(row.lastStep()).isEqualTo(2);
+        assertThat(row.resultCount()).isEqualTo(3);
+        assertThat(sessionHistory.find(second, user.getUserId())).contains(new HistoryLink(UUID.fromString(historyId), 2));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "400, INVALID_CONDITION, 400, COMMON400",
+            "404, SESSION_NOT_FOUND, 404, SEARCH4041",
+            "502, UPSTREAM_FAILED, 502, SEARCH5021"
+    })
+    void 조건_빼기_오류도_화면_코드로_바꾼다(int agentStatus, String errorKey, int expectedStatus, String expectedCode)
+            throws Exception {
+        agent.respond(agentStatus, "{\"error\": \"" + errorKey + "\"}");
+
+        refine("s-1", "0.tech")
+                .andExpect(status().is(expectedStatus))
+                .andExpect(jsonPath("$.code").value(expectedCode));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "{\"status\": \"ready\", \"session_id\": \"s-2\", \"shape\": {\"type\": \"find\"}, \"total\": 1, \"rows\": []}",
+            "{\"status\": \"end\", \"guide\": \"안내\"}"
+    })
+    void 조건_빼기_응답에_질문_이름이_없으면_기록을_남기지_않고_502(String body) throws Exception {
+        agent.respond(200, body);
+
+        refine("s-1", "0.tech")
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.code").value("SEARCH5021"));
+        assertThat(questionHistoryRepository.findVisible(user.getUserId(), 10)).isEmpty();
+    }
+
+    @Test
+    void 조건_빼기에_세션이나_조건이_비면_400() throws Exception {
+        refine("", "0.tech").andExpect(status().isBadRequest());
+        refine("s-1", " ").andExpect(status().isBadRequest());
     }
 
     @Test
@@ -1149,6 +1224,13 @@ class SearchControllerTest {
                 .header("Authorization", "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body));
+    }
+
+    private ResultActions refine(String sessionId, String remove) throws Exception {
+        return mockMvc.perform(post("/api/v1/search/refine")
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"sessionId\": \"%s\", \"remove\": \"%s\"}".formatted(sessionId, remove)));
     }
 
     /** 다음 요청에 줄 응답을 정해 두고, 받은 요청 경로와 본문을 기록함 */
