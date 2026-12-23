@@ -68,6 +68,7 @@ curl -X POST localhost:8080/api/v1/admin/users \
 질문 보내기(`POST /api/v1/search/questions`)가 ready로 끝나면 자동으로 남아요. 응답의 `historyId`가 그 기록이에요. 기록 저장이 실패하면(DB 잠금 등, 쿼리 제한 `SEARCH_HISTORY_QUERY_TIMEOUT_SECONDS` 기본 2초) `historyId` 없이 결과만 와요. 그때도 결과는 보여 주세요
 
 - 새 검색(`previousSessionId: null`)이면 새 기록. 이어 물을 때 `previousSessionId`만 보내면 서버가 그 세션의 기록을 찾아 붙여요 (프론트가 기록 ID를 따로 안 보냄)
+- 조건 빼고 다시 검색(`POST /api/v1/search/refine`)도 이어 묻기와 같게 한 단계로 붙어요. 질문은 "Kafka 조건 빼기"처럼 응답의 `question`으로 남아요
 - 세션 → 기록 연결은 Redis(`search:session-history:{sessionId}`, TTL `SEARCH_SESSION_HISTORY_TTL` 기본 24시간). 지나면 그 세션에서 이어 물어도 새 기록
   - 연결에 그 세션이 시작된 단계(`last_step`)도 같이 둠. 기록의 마지막 단계가 그 단계일 때만 이어 붙여서, 두 탭에서 같은 결과로 따로 이어 물으면 먼저 온 쪽만 기록에 남고 늦은 쪽은 `historyId` 없이 결과만. 저장에 실패한 세션도 이후 질문이 그 기록에 안 붙음
   - `SEARCH_HISTORY_REDIS_HOST`(+ `_PORT`, `_PASSWORD`, `_DATABASE`)를 주면 로그인·refresh token Redis와 따로 붙어요. 로그인용 Redis는 noeviction이라 검색 키로 메모리가 차면 로그인도 막혀서요. 비우면 같이 써요. dev는 `k8s/search-history-redis.yaml`(48mb, allkeys-lru, 저장 안 함)을 배포할 때 같이 띄워서 따로 써요

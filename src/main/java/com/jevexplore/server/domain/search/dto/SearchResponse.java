@@ -12,8 +12,8 @@ import java.util.UUID;
 
 /**
  * 에이전트 응답을 화면용 camelCase로 바꾼 것. status에 해당하는 칸만 내려감
- * - ready: sessionId, notes, shape, total, rows, columns, context, people, evidence, followUps
- * - end: guide, notFound (jeve-graphdb#81)
+ * - ready: sessionId, notes, shape, total, rows, columns, context, people, evidence, followUps, conditions
+ * - end: reason, guide, notFound (jeve-graphdb#81, #211)
  * shape, rows, context, people, evidence, notFound는 모양이 바뀔 수 있어서 값은 그대로 두고 키 이름만 안쪽까지 바꿈
  * (person_id → personId). top_n, days 같은 값은 안 바꿈
  * columns는 rows 칸 이름이라 값이지만 rows 키와 같은 규칙으로 바꿈 (화면이 columns 이름으로 rows 칸을 찾게).
@@ -23,6 +23,7 @@ import java.util.UUID;
  * periodUnavailable: 기간 필터를 못 쓰는 이유. 값(no_history 등)은 안 바꿈
  * historyId: 이 질문이 남은 질문 기록 (ready일 때). 결과 화면 주소에 씀 (이어 묻기는 sessionId로).
  * end면 기록 안 남아서 없음. 기록 저장이 실패했을 때도 없으니 프론트는 없을 때도 결과를 보여 줘야 함
+ * conditions, question: 결과 0명일 때 뺄 수 있는 조건과, 조건을 빼고 다시 검색한 질문 이름 (#180)
  * questions: 결과 다시 열기(#145)에서만. 처음 질문부터 이어 물은 순서, 마지막이 이 결과의 질문.
  * 질문 보내기 응답에는 없음 (프론트가 화면에서 이미 앎)
  */
@@ -37,6 +38,13 @@ public record SearchResponse(
         @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
                 description = "질문 해석·조건 안내 문구 (ready일 때)")
         List<String> notes,
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                description = "검색하지 못한 사유 (end일 때). 화면 안내를 고르는 값. empty(결과 0건), not_found(목록에 없는 이름), "
+                        + "no_data(데이터에 없는 정보), no_condition(조건 없음), off_topic(인재 검색과 무관), blocked(지시를 바꾸려는 질문), "
+                        + "too_complex(조회로 못 바꿈), timeout(시간 초과). 모르면 칸이 빠짐",
+                allowableValues = {"empty", "not_found", "no_data", "no_condition", "off_topic", "blocked", "too_complex", "timeout"},
+                example = "not_found")
+        String reason,
         @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
                 description = "검색할 수 없는 이유 안내 문구 (end일 때)", example = "'몽고'에 맞는 항목이 목록에 없어서 검색할 수 없어요.")
         String guide,
@@ -82,6 +90,13 @@ public record SearchResponse(
                 allowableValues = {"no_history", "asked_period", "not_parameterized"})
         String periodUnavailable,
         @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                description = "찾은 사람이 0명일 때 하나씩 빼 볼 수 있는 조건 (ready일 때, [{key, label, total}]). total은 그 조건만 뺐을 때의 인원. "
+                        + "key를 POST /search/refine의 remove로 보내면 빼고 다시 검색함. 답이 있거나 뺄 조건이 없으면 빈 배열")
+        List<Map<String, Object>> conditions,
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                description = "조건을 빼고 다시 검색한 응답에서만. 질문 기록과 화면 제목에 쓰는 말", example = "Kafka 조건 빼기")
+        String question,
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
                 description = "질문 기록 ID (결과 화면 주소용). end이거나 기록 저장이 실패했을 때는 없음. "
                         + "없어도 검색 결과는 그대로 보여 주고 주소만 기록 없이 둠")
         UUID historyId,
@@ -99,13 +114,14 @@ public record SearchResponse(
 ) {
 
     public SearchResponse withHistoryId(UUID id) {
-        return new SearchResponse(status, sessionId, notes, guide, notFound, shape, total, rows, columns, context,
-                people, evidence, followUps, periods, periodUnavailable, id, questions, steps, selectedStep, canFollowUp);
+        return new SearchResponse(status, sessionId, notes, reason, guide, notFound, shape, total, rows, columns, context,
+                people, evidence, followUps, periods, periodUnavailable, conditions, question, id, questions, steps, selectedStep, canFollowUp);
     }
 
     public SearchResponse withReplay(List<String> list, List<HistoryStepResponse> steps, int step, boolean canFollowUp) {
-        return new SearchResponse(status, sessionId, notes, guide, notFound, shape, total, rows, columns, context,
-                people, evidence, followUps, periods, periodUnavailable, historyId, list, steps, step, canFollowUp);
+        return new SearchResponse(status, sessionId, notes, reason, guide, notFound, shape, total, rows, columns, context,
+                people, evidence, followUps, periods, periodUnavailable, conditions, question,
+                historyId, list, steps, step, canFollowUp);
     }
 
     public static SearchResponse from(AgentSearchResponse agent) {
@@ -118,6 +134,7 @@ public record SearchResponse(
                 agent.status(),
                 agent.sessionId(),
                 agent.notes(),
+                agent.reason(),
                 agent.guide(),
                 CamelCaseKeys.convertList(agent.notFound()),
                 CamelCaseKeys.convertMap(agent.shape()),
@@ -130,6 +147,8 @@ public record SearchResponse(
                 agent.followUps(),
                 periodsOf(agent.periods(), collides),
                 agent.periodUnavailable(),
+                CamelCaseKeys.convertList(agent.conditions()),
+                agent.question(),
                 null, null, null, null, null);
     }
 

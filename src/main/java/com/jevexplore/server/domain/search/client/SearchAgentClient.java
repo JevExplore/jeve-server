@@ -74,6 +74,11 @@ public class SearchAgentClient {
         return post("/search/questions", new QuestionRequest(question, previousSessionId, userId));
     }
 
+    /** 앞 검색에서 조건 하나를 빼고 다시 검색 (명세 9절). 응답은 ready와 같은 모양에 question이 더 있다 */
+    public AgentSearchResponse refine(String sessionId, String remove, String userId) {
+        return post("/search/refine", new RefineRequest(sessionId, remove, userId));
+    }
+
     /**
      * 저장된 쿼리로 결과 다시 만들기 (명세 8절). 이어 묻기 맥락은 cypherParams의 세션에 있고, 질문은 참고용이다.
      * 응답은 질문 보내기의 ready와 같은 모양에 새 session_id.
@@ -210,6 +215,8 @@ public class SearchAgentClient {
         }
         return switch (errorKey) {
             case "INVALID_PREVIOUS" -> ErrorStatus.SEARCH_INVALID_PREVIOUS;
+            // 조건 빼기인데 그 세션에 없거나 뺄 수 없는 조건 (jeve-graphdb#212). 화면이 준 key를 그대로 보내면 안 남
+            case "INVALID_CONDITION" -> ErrorStatus.BAD_REQUEST;
             case "SESSION_NOT_FOUND" -> ErrorStatus.SEARCH_SESSION_NOT_FOUND;
             case "NOT_FOUND" -> ErrorStatus.SEARCH_NOT_FOUND;
             // 다시 열기(POST /search/replay)에서 저장된 기록을 지금 그래프로 다시 만들 수 없음 (jeve-graphdb#120).
@@ -246,6 +253,12 @@ public class SearchAgentClient {
     private record QuestionRequest(
             String question,
             @JsonProperty("previous_session_id") String previousSessionId,
+            @JsonProperty("user_id") String userId) {
+    }
+
+    private record RefineRequest(
+            @JsonProperty("session_id") String sessionId,
+            String remove,
             @JsonProperty("user_id") String userId) {
     }
 
