@@ -140,7 +140,7 @@ com.jevexplore.server
 ### 나중에 따로 이슈로 하는 것
 S3 클라이언트
 - 테스트 설정은 `src/test/resources/config/application.yml`: Redis DB 15(로컬 서버 키를 안 지우게), 커넥션 풀 3(설정이 다른 `@SpringBootTest`마다 컨텍스트가 따로 떠서 PostgreSQL 연결 수를 안 넘게)
-- PR CI(`.github/workflows/ci.yml`)가 PostgreSQL·Redis 서비스 컨테이너를 띄우고 `./gradlew test`를 돌린다. CI에는 `.env`가 없어서 `JWT_SECRET`, `DB_*`, `REDIS_*`를 환경변수로 주고, 시드 계정 로그인 테스트 때문에 `SPRING_PROFILES_ACTIVE=local`로 돌린다. 새 필수 환경변수를 만들면 `ci.yml`에도 넣는다
+- PR과 `main` 머지 뒤에 CI(`.github/workflows/ci.yml`)가 PostgreSQL·Redis 서비스 컨테이너를 띄우고 `./gradlew test`를 돌린다. CI에는 `.env`가 없어서 `JWT_SECRET`, `DB_*`, `REDIS_*`를 환경변수로 주고, 시드 계정 로그인 테스트 때문에 `SPRING_PROFILES_ACTIVE=local`로 돌린다. 새 필수 환경변수를 만들면 `ci.yml`에도 넣는다
 
 
 ## 코드 규칙

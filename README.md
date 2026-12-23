@@ -106,7 +106,7 @@ access token은 응답 본문으로, refresh token은 HttpOnly 쿠키로 내려�
   <img src="assets/readme/cicd.png" alt="CI/CD 흐름" width="1120">
 </p>
 
-PR마다 `ci.yml`이 `./gradlew test`를 돌립니다. 배포는 `deploy.yml`이 self-hosted runner에서 이미지를 빌드해 ECR에 올린 뒤 EKS `p2-3`에 올리는 방식입니다. 프로젝트 기간에는 `main`에 머지될 때마다 돌았고, 지금은 수동 실행만 남겨 뒀습니다. AWS 권한은 OIDC 임시 권한으로 받고, 이미지 태그는 `<서비스>-<커밋>-<run>-<시도>`라 덮어쓰지 않습니다.
+PR마다, 그리고 `main`에 머지된 뒤에 `ci.yml`이 `./gradlew test`를 돌립니다. 배포는 `deploy.yml`이 self-hosted runner에서 이미지를 빌드해 ECR에 올린 뒤 EKS `p2-3`에 올리는 방식입니다. 프로젝트 기간에는 `main`에 머지될 때마다 돌았고, 지금은 수동 실행만 남겨 뒀습니다. AWS 권한은 OIDC 임시 권한으로 받고, 이미지 태그는 `<서비스>-<커밋>-<run>-<시도>`라 덮어쓰지 않습니다.
 
 서버는 2개 Pod로 띄우고 `maxUnavailable 0`으로 굴려서, 새 Pod가 준비될 때까지 이전 Pod가 요청을 받습니다.
 
