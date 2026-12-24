@@ -123,6 +123,24 @@ class SearchServiceTest {
     }
 
     @Test
+    void 질문_수와_단계_수가_안_맞는_기록이어도_검색_결과는_준다() {
+        UUID historyId = UUID.randomUUID();
+        when(sessions.find("s-1", user)).thenReturn(Optional.of(link(historyId)));
+        when(agent.sendQuestion(eq("이어서"), eq("s-1"), eq(user.toString()))).thenReturn(ready("s-2"));
+        when(histories.recordQuestion(eq(user), eq(link(historyId)), eq("이어서"), any(), any()))
+                .thenReturn(Optional.of(new HistoryLink(historyId, 3)));
+        when(histories.storedQuery(user, historyId)).thenReturn(
+                new StoredQuery(List.of("처음", "이어서"), 3, null, Map.of(), Map.of(), null));
+
+        SearchResponse response = service.sendQuestion(user.toString(), new SearchQuestionRequest("이어서", "s-1"));
+
+        assertThat(response.status()).isEqualTo("ready");
+        assertThat(response.historyId()).isEqualTo(historyId);
+        assertThat(response.steps()).isNull();
+        assertThat(response.selectedStep()).isEqualTo(3);
+    }
+
+    @Test
     void 앞_질문을_저장_못_한_세션이면_기록에_안_섞고_이후도_안_붙게_표시한다() {
         UUID historyId = UUID.randomUUID();
         when(sessions.find("s-1", user)).thenReturn(Optional.of(link(historyId)));

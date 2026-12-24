@@ -20,7 +20,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
-import tools.jackson.core.JacksonException;
 
 import java.util.List;
 import java.util.Map;
@@ -125,7 +124,8 @@ public class SearchService {
     private List<HistoryStepResponse> savedSteps(UUID userId, UUID historyId) {
         try {
             return describeSteps(questionHistoryService.storedQuery(userId, historyId), 0);
-        } catch (DataAccessException | JacksonException | ApiException e) {
+        } catch (RuntimeException e) {
+            // DB 오류, 못 읽는 jsonb, 지워진 기록, 질문 수가 단계 수와 안 맞는 기록
             log.warn("질문 기록 단계 조회 실패: {}", e.getClass().getSimpleName());
             return null;
         }
