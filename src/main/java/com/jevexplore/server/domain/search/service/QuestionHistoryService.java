@@ -47,8 +47,8 @@ public class QuestionHistoryService {
 
     /**
      * 검색 결과가 나왔을 때 기록 저장 (SearchService). previous가 없으면 새 기록.
-     * 있으면 그 단계에 이어 붙임. 그사이 지운 기록이면 새 기록 (검색은 이미 됐으니 실패로 주지 않음).
-     * 기록은 있는데 단계가 안 맞으면(다른 탭이 먼저 이어 물음, 저장 못 한 세션) empty → 기록에 안 섞고 결과만
+     * 있으면 그 단계에 이어 붙임 (마지막 단계가 아니면 갈래로, 거기서 이미 한 질문이면 그 단계의 결과만 바꿈). 그사이 지운 기록이면 새 기록 (검색은 이미 됐으니 실패로 주지 않음).
+     * 앞 질문을 저장 못 한 세션이면 empty → 기록에 안 섞고 결과만
      */
     Optional<HistoryLink> recordQuestion(UUID userId, HistoryLink previous, String question,
                                          Integer resultCount, ResultQuery query) {

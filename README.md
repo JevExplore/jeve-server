@@ -98,7 +98,7 @@ access token은 응답 본문으로, refresh token은 HttpOnly 쿠키로 내려�
 
 </div>
 
-표는 Flyway(V1~V11)가 서버 기동 때 만듭니다.
+표는 Flyway(V1~V12)가 서버 기동 때 만듭니다.
 
 ## 배포
 

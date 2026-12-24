@@ -151,7 +151,7 @@ erDiagram
 
 #### `search.query_history`
 
-User1 질문 기록. 꼬리 질문은 followups 배열에, last_step은 단계 번호 겸 낙관적 버전
+User1 질문 기록. 꼬리 질문은 followups 배열에, last_step은 마지막 단계 번호, step_parents는 갈라진 단계의 앞 단계 번호
 
 | 컬럼 | 타입 | NULL 허용 | 기본값 | 키 |
 |---|---|---|---|---|
@@ -169,8 +169,11 @@ User1 질문 기록. 꼬리 질문은 followups 배열에, last_step은 단계 �
 | `is_pinned` | boolean |  | `false` |  |
 | `result_count` | integer | O |  |  |
 | `archived_steps` | jsonb |  | `'{}'` |  |
+| `step_parents` | jsonb |  | `'{}'` |  |
 
 - V10의 `archive_previous_query_step` 트리거는 `last_step`이 증가할 때 직전 쿼리·파라미터·인원·시각을 단계 번호로 보관합니다.
+- `step_parents`는 바로 앞 단계가 아닌 단계에서 이어 물은 것만 적습니다. `{"5": 2}`면 5단계는 2단계에서 갈라진 질문입니다.
+- 앞 단계와 질문이 모두 같은 단계는 하나만 둡니다. 다시 물으면 그 단계의 쿼리·파라미터·인원·시각을 새 결과로 바꿉니다(마지막 단계가 아니면 `archived_steps` 안에서).
 - CHECK `last_step >= 1`
 - CHECK `(result_count IS NULL) OR (result_count >= 0)`
 
@@ -785,6 +788,7 @@ Neo4j 반영 이벤트 큐 (participation, person_tech)
 | V9 | #139 | 참여 중 개월 수 기준일을 접속 설정값 `jeve.as_of`로 받음. `work.as_of_date()` 추가, 트리거·`refresh_planned_durations()`가 이 함수 사용. 기존 줄은 여기서 다시 세지 않음(롤아웃 뒤 `PlannedDurationRefresher`나 SQL). 테이블·칸 변경 없음 |
 | V10 | #146 | 단계가 증가할 때 직전 결과 정보를 `search.query_history.archived_steps`에 저장 |
 | V11 | #159 | `final.person_profile`에 비정규화 프로필과 요약 처리 상태를 저장 |
+| V12 | #184 | `search.query_history.step_parents`. 지난 단계에서 이어 물은 질문의 앞 단계 번호 |
 
 V2에서 바뀐 것 (dev에 이미 있던 스키마 기준)
 - 로그인 계정을 `identity.app_user` → `auth.app_user`로 옮김. 롤링 배포 동안 예전 파드가 쓰게 `identity.app_user` 호환 뷰를 뒀다가 V3에서 지움 (V3 이후로는 V2 이전 이미지로 롤백 못 함)
@@ -830,6 +834,7 @@ dev와 원본 ERD 차이 (V3에서 맞춘 것)
 | V5 | `search.query_history.title` | 질문 기록 이름 바꾸기 (client 사이드바). NULL이면 화면은 `question_text`를 보여 줌 (#81) |
 | V5 | `search.query_history.is_pinned` | 기록 고정 (#81) |
 | V5 | `search.query_history.result_count` | 결과 인원 수. 최근 검색 목록에 표시. 모르면 NULL, 0 이상 (CHECK) (#81) |
+| V12 | `search.query_history.step_parents` | 지난 질문에서 갈라서 이어 물은 단계가 어디서 갈라졌는지. 단계 번호는 물은 순서라 번호만으로는 앞 질문을 알 수 없음. 비어 있으면 바로 앞 단계가 앞 질문이라 기존 기록은 채우지 않음 (#184) |
 | V6 | `dictionary.rule_version.alias_text` | 별칭 원래 표기(`SK Telecom`, `SKT`). `alias_key`는 정규화한 키(소문자·공백 정리)라 원래 표기가 사전 파일과 검토 답(jev `register_alias`의 `text`)에만 있고 DB에서는 사라졌음. 관리자 사전 화면이 원래 표기를 보여 주려고 더함. 매칭은 그대로 `alias_key`로만 함. NULL 허용, 비면 화면은 `alias_key`를 보여 줌. 시드 적재와 사전 편집 API가 쓰기 전에 넣어야 원래 표기가 처음부터 남아서 이때 더함 (#106) |
 
 ## 직접 확인
