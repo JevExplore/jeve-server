@@ -1,5 +1,6 @@
 package com.jevexplore.server.domain.search.controller;
 
+import com.jevexplore.server.domain.search.dto.ComparePeopleRequest;
 import com.jevexplore.server.domain.search.dto.GraphQueryRequest;
 import com.jevexplore.server.domain.search.dto.SimilarPeopleRequest;
 import com.jevexplore.server.domain.search.service.SearchGraphService;
@@ -86,5 +87,17 @@ public class SearchGraphController {
             @Valid @RequestBody SimilarPeopleRequest request,
             Authentication authentication) {
         return ApiResponse.onSuccess(searchGraphService.similarPeople(authentication.getName(), personId, request));
+    }
+
+    @Operation(summary = "여러 인물 비교",
+            description = "고른 사람 2~5명이 무엇을 얼마나 했는지. result는 {people: [{personId, name, busy, projects}], together: [{people, months, total, projects}], "
+                    + "kinds: [{kind: role | tech | client | domain, total, rows: [{name, cells}]}]}. cells는 people과 같은 순서이고 안 해 본 것은 null. "
+                    + "칸은 {months, ongoing, last, level}: 개월 수(보유로만 등록한 기술이면 null), 지금 하는 중인지, 마지막 달(\"2026-03\", 모르면 null), 기술 숙련도. "
+                    + "together는 같은 프로젝트에 참여한 두 사람과 겹친 개월 수(다른 때 있었으면 0, 날짜를 몰라 알 수 없으면 null). "
+                    + "실패: 400 COMMON400, 404 SEARCH4042(없는 사람), 502 SEARCH5021")
+    @PostMapping("/people/compare")
+    public ApiResponse<Map<String, Object>> comparePeople(@Valid @RequestBody ComparePeopleRequest request,
+                                                          Authentication authentication) {
+        return ApiResponse.onSuccess(searchGraphService.comparePeople(authentication.getName(), request));
     }
 }
