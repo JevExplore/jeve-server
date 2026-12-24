@@ -71,6 +71,7 @@ curl -X POST localhost:8080/api/v1/admin/users \
 - 버튼으로 다시 검색(`POST /api/v1/search/refine`, 조건 빼기·더하기·정렬 바꾸기)도 이어 묻기와 같게 한 단계로 붙어요. 질문은 "Kafka 조건 빼기"처럼 응답의 `question`으로 남아요
 - 세션 → 기록 연결은 Redis(`search:session-history:{sessionId}`, TTL `SEARCH_SESSION_HISTORY_TTL` 기본 24시간). 지나면 그 세션에서 이어 물어도 새 기록
   - 연결에 그 세션이 보여 준 단계 번호도 같이 둠. 이어 물으면 그 단계 다음으로 저장함. 마지막 단계가 아니면 거기서 갈라진 것으로 저장해서, 지난 질문으로 돌아가 다시 묻거나 두 탭에서 같은 결과로 따로 이어 물어도 모두 기록에 남음 (#184)
+  - 같은 단계에서 이미 한 질문을 다시 하면 새 단계를 안 만들고 그 단계의 결과만 새것으로 바꿈. 답을 못 받아 다시 보내거나 같은 버튼을 또 눌러도 기록에 한 번만 남음. 이때 `selectedStep`은 마지막 단계가 아닐 수 있음 (#184)
   - 저장에 실패한 질문의 세션은 이후 질문도 그 기록에 안 붙고 `historyId` 없이 결과만 옴
 - 기록에 저장된 결과면 응답에 `steps`(전체 단계 `{step, parentStep, question, resultCount, askedAt, replayable}`)와 `selectedStep`(이 결과의 단계 번호)이 같이 와요. 단계 번호는 물은 순서이고 `parentStep`은 이어 물은 앞 단계 번호(처음 질문은 null)예요. 다른 탭에서 물은 단계도 들어 있어요. 단계 목록을 못 읽으면 `steps` 없이 `selectedStep`만 와요
   - `SEARCH_HISTORY_REDIS_HOST`(+ `_PORT`, `_PASSWORD`, `_DATABASE`)를 주면 로그인·refresh token Redis와 따로 붙어요. 로그인용 Redis는 noeviction이라 검색 키로 메모리가 차면 로그인도 막혀서요. 비우면 같이 써요. dev는 `k8s/search-history-redis.yaml`(48mb, allkeys-lru, 저장 안 함)을 배포할 때 같이 띄워서 따로 써요

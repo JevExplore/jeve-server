@@ -173,6 +173,7 @@ User1 질문 기록. 꼬리 질문은 followups 배열에, last_step은 마지�
 
 - V10의 `archive_previous_query_step` 트리거는 `last_step`이 증가할 때 직전 쿼리·파라미터·인원·시각을 단계 번호로 보관합니다.
 - `step_parents`는 바로 앞 단계가 아닌 단계에서 이어 물은 것만 적습니다. `{"5": 2}`면 5단계는 2단계에서 갈라진 질문입니다.
+- 앞 단계와 질문이 모두 같은 단계는 하나만 둡니다. 다시 물으면 그 단계의 쿼리·파라미터·인원·시각을 새 결과로 바꿉니다(마지막 단계가 아니면 `archived_steps` 안에서).
 - CHECK `last_step >= 1`
 - CHECK `(result_count IS NULL) OR (result_count >= 0)`
 

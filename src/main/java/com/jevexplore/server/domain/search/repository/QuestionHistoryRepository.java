@@ -82,10 +82,20 @@ public class QuestionHistoryRepository {
      * parentStep에서 이어 물은 질문을 붙이고 단계를 하나 올림. 결과 인원과 다시 열 쿼리를 같은 UPDATE에서 바꿈
      * (따로 쓰면 하나만 실패했을 때 목록 인원과 다시 연 결과가 어긋남).
      * parentStep이 마지막 단계가 아니면(지난 질문에서 다시 물음, 다른 탭이 먼저 이어 물음) step_parents에 앞 단계 번호를 남겨 갈래로 저장(#184).
-     * 반영되면 새 last_step, 내 기록이 아니거나 지운 기록이거나 없는 단계면 empty
+     * 그 단계에서 같은 질문을 이미 물었으면 새 단계를 안 만들고 그 단계의 결과만 바꿈 (답을 못 받아 다시 보냄, 같은 버튼을 또 누름).
+     * 저장된 단계 번호, 내 기록이 아니거나 지운 기록이거나 없는 단계면 empty
      */
     public Optional<Integer> appendFollowup(UUID historyId, UUID userId, int parentStep, String question,
                                             Integer resultCount, ResultQuery query) {
+        MapSqlParameterSource source = withQuery(params(historyId, userId)
+                .addValue("parentStep", parentStep)
+                .addValue("question", question)
+                .addValue("resultCount", resultCount), query);
+        // 같은 질문 둘이 동시에 와도 하나만 붙음. 늦은 쪽은 잠금이 풀린 뒤 NOT EXISTS를 다시 보고 0건이 되어 아래로 감
+        return append(source).or(() -> replaceSame(source));
+    }
+
+    private Optional<Integer> append(MapSqlParameterSource source) {
         return jdbc.query("""
                 UPDATE search.query_history
                    SET followups = followups || jsonb_build_array(CAST(:question AS text)),
@@ -98,12 +108,41 @@ public class QuestionHistoryRepository {
                        updated_at = now()
                  WHERE history_id = :historyId AND user_id = :userId AND is_hidden = false
                    AND :parentStep BETWEEN 1 AND last_step
+                   AND NOT EXISTS (
+                       SELECT 1 FROM jsonb_array_elements_text(followups) WITH ORDINALITY AS asked(question, parent)
+                        WHERE asked.question = :question
+                          AND COALESCE((step_parents ->> (asked.parent + 1)::text)::int, asked.parent) = :parentStep)
                 RETURNING last_step
-                """, withQuery(params(historyId, userId)
-                .addValue("parentStep", parentStep)
-                .addValue("question", question)
-                .addValue("resultCount", resultCount), query),
-                (rs, i) -> rs.getInt("last_step")).stream().findFirst();
+                """, source, (rs, i) -> rs.getInt("last_step")).stream().findFirst();
+    }
+
+    /**
+     * parentStep에서 같은 질문으로 저장한 단계의 결과를 새 결과로 바꿈. 마지막 단계는 본 컬럼에, 그 앞 단계는 archived_steps에 있음.
+     * updated_at은 마지막 단계를 물은 시각이라 앞 단계를 바꿀 때는 그대로 둠
+     */
+    private Optional<Integer> replaceSame(MapSqlParameterSource source) {
+        return jdbc.query("""
+                UPDATE search.query_history AS history
+                   SET result_count = CASE WHEN last_step = same.step THEN CAST(:resultCount AS int) ELSE result_count END,
+                       cypher = CASE WHEN last_step = same.step THEN :cypher ELSE cypher END,
+                       cypher_params = CASE WHEN last_step = same.step THEN CAST(:cypherParams AS jsonb) ELSE cypher_params END,
+                       updated_at = CASE WHEN last_step = same.step THEN now() ELSE updated_at END,
+                       archived_steps = CASE WHEN last_step = same.step THEN archived_steps
+                                             ELSE archived_steps || jsonb_build_object(same.step::text, jsonb_build_object(
+                                                 'cypher', CAST(:cypher AS text),
+                                                 'cypherParams', CAST(:cypherParams AS jsonb),
+                                                 'resultCount', CAST(:resultCount AS int),
+                                                 'askedAt', now())) END
+                  FROM (SELECT saved.history_id, max(asked.parent + 1)::int AS step
+                          FROM search.query_history AS saved,
+                               jsonb_array_elements_text(saved.followups) WITH ORDINALITY AS asked(question, parent)
+                         WHERE saved.history_id = :historyId AND saved.user_id = :userId
+                           AND asked.question = :question
+                           AND COALESCE((saved.step_parents ->> (asked.parent + 1)::text)::int, asked.parent) = :parentStep
+                         GROUP BY saved.history_id) AS same
+                 WHERE history.history_id = same.history_id AND history.is_hidden = false
+                RETURNING same.step
+                """, source, (rs, i) -> rs.getInt("step")).stream().findFirst();
     }
 
     /** 쿼리가 없으면 ''와 {} (다시 열기 불가) */
