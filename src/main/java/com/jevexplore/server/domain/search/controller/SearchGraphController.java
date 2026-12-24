@@ -60,6 +60,7 @@ public class SearchGraphController {
             description = "인물 상세 모달. Neo4j 프로젝트 이력(programProjects, history, clients, skills)에 "
                     + "RDS identity.person·final.person_profile(personName, startYear, axStartYear, careerYears, profileAvailable, summary, "
                     + "summaryGeneratedAt, certifications, expertActivities, awards)을 합쳐 반환. "
+                    + "summarySource는 요약을 만든 방법(ai, rule. 요약이 없으면 null). "
                     + "programCode를 주면 그 사업 프로젝트를 따로 묶음(programProjects). "
                     + "currentTeam은 현재 부서, topUsedSkills는 사용 프로젝트 수 상위 기술 최대 5개, "
                     + "primaryDomain은 입사 후 프로젝트 수 상위 산업 분야(name, projectCount). "

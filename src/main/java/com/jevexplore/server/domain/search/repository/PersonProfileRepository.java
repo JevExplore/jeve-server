@@ -83,6 +83,9 @@ public class PersonProfileRepository {
                        main_domain.name AS primary_domain_name,
                        main_domain.project_count AS primary_domain_count,
                        CASE WHEN fp.summary_status = 'done' THEN fp.summary END AS summary,
+                       CASE WHEN fp.summary_status = 'done' AND btrim(fp.summary) <> '' THEN
+                           CASE WHEN fp.summary_model = 'rule' THEN 'rule' ELSE 'ai' END
+                       END AS summary_source,
                        CASE WHEN fp.summary_status = 'done' THEN fp.summary_generated_at END AS summary_generated_at
                   FROM identity.person p
                   LEFT JOIN final.person_profile fp ON fp.person_id = p.person_id
@@ -124,6 +127,7 @@ public class PersonProfileRepository {
                             rs.getObject("career_years", Integer.class),
                             rs.getBoolean("profile_available"),
                             blankToNull(rs.getString("summary")),
+                            rs.getString("summary_source"),
                             generatedAt != null ? generatedAt.toInstant().toString() : null,
                             parseCertifications(rs.getString("certifications_json")),
                             splitLines(rs.getString("expert_activities")),
@@ -270,6 +274,8 @@ public class PersonProfileRepository {
             Integer careerYears,
             boolean profileAvailable,
             String summary,
+            /** 요약을 만든 방법. ai 또는 rule(LLM 없이 이력을 세서 만듦). 요약이 없으면 null */
+            String summarySource,
             String summaryGeneratedAt,
             List<Map<String, String>> certifications,
             List<String> expertActivities,

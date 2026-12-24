@@ -61,6 +61,7 @@ public class SearchGraphService {
             merged.put("careerYears", profile.careerYears());
             merged.put("profileAvailable", profile.profileAvailable());
             merged.put("summary", profile.summary());
+            merged.put("summarySource", profile.summarySource());
             merged.put("summaryGeneratedAt", profile.summaryGeneratedAt());
             merged.put("certifications", profile.certifications());
             merged.put("expertActivities", profile.expertActivities());
@@ -77,6 +78,7 @@ public class SearchGraphService {
             merged.put("careerYears", null);
             merged.put("profileAvailable", false);
             merged.putIfAbsent("summary", null);
+            merged.putIfAbsent("summarySource", null);
             merged.putIfAbsent("summaryGeneratedAt", null);
             merged.putIfAbsent("certifications", List.of());
             merged.putIfAbsent("expertActivities", List.of());
