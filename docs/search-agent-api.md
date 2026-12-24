@@ -74,7 +74,9 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
   },
   "people": [ ... ],
   "evidence": {"nodes": [ ... ], "edges": [ ... ]},
-  "follow_ups": ["이 중 React를 써 본 사람", "이 중 PL을 맡은 사람"]
+  "order": "recommended",
+  "orders": [{"key": "default", "label": "추천순", "selected": true}, {"key": "name", "label": "이름순", "selected": false}],
+  "suggestions": [{"key": "tech:S0036", "label": "Java 써 본 사람", "total": 4}]
 }
 ```
 
@@ -89,7 +91,9 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 | `context` | **[추가]** | 질문에서 정해진 조건. 화면 필터 초기값과 제목. 없는 칸은 `null` |
 | `people` | **[추가]** | 결과 인물 요약. 사람이 나오는 답(`find`, `top_n`)에서만. 아래 2-2 |
 | `evidence` | **[추가]** | 결과 인물이 조건에 맞은 근거 경로. 아래 2-3 (graphdb #42) |
-| `follow_ups` | **[추가]** | 이어서 물어볼 만한 질문 0~3개. 없으면 빈 배열 |
+| `order` | **[추가]** | 줄의 순서 (jeve-graphdb#215). `recommended` 추천순, `experience` 고른 값의 경험순, `hire` 입사일순, `career` 경력순, `question` 질문이 정한 순서, `name` 이름순. 사람 목록이 아니면 `null`. 추천순과 경험순이면 `rows`(기간별 `rows`도) 줄마다 `reasons`(이유 두 개까지)와 `weak`(약한 점 또는 `null`) |
+| `orders` | **[추가]** | 고를 수 있는 정렬 기준 (jeve-graphdb#222). `key`를 9절 `order`로 보냄. 사람 찾기가 아니거나 고를 것이 없으면 빈 배열 |
+| `suggestions` | **[추가]** | 5명 이상일 때 더해 볼 조건과 더했을 때 남는 인원 (jeve-graphdb#222). `key`를 9절 `add`로 보냄. 전에 있던 `follow_ups`(질문 문장) 대신임 |
 
 `context`
 
@@ -134,7 +138,8 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
   "phases": ["1차", "2차", "3차"],
   "skills": ["프로젝트 관리", "이슈관리"],
   "project_count": 30,
-  "colleague_count": 75
+  "colleague_count": 75,
+  "busy": "2027-03까지 투입 예정"
 }
 ```
 
@@ -146,6 +151,7 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
 | `skills` | 숙련 순 상위 5개. 기술 master 이름 |
 | `project_count` | 전체 참여 프로젝트 수 |
 | `colleague_count` | 같은 프로젝트에 참여한 서로 다른 사람 수 |
+| `busy` | 지금 하는 일이 끝나는 달. 끝나는 날을 모르면 "투입 중", 지금 하는 일이 없으면 `null` (jeve-graphdb#222) |
 
 - 등급(Master 등), 전문가 여부, 팀 같은 인사 정보는 에이전트가 안 줌. 나중에 Spring이 RDB에서 붙일 예정이고 지금 화면 응답에는 없음 (7절)
 
@@ -272,17 +278,21 @@ HTTP 상태 + `{"error": "<키>"}`. 키별로 Spring이 화면 오류 코드로 
   - `asked_period`: 질문에 기간이 이미 있음 (예: "2018년에 Spring 쓴 사람"). 지금 동작 그대로
   - `not_parameterized`: Text2Cypher가 기간 파라미터 없는 Cypher를 만듦
 
-### `ready`의 조건별 인원 `conditions` **[추가]** (jeve-graphdb#212, #180)
+### `ready`의 조건별 인원 `conditions`, 조건이 하나만 안 맞는 사람 `near` **[추가]** (jeve-graphdb#212, #222, #180)
 
-사람을 찾거나 세는 답이 0명이면 조건을 하나씩 뺐을 때의 인원을 줌. 화면은 "Kafka 빼면 3명"처럼 보여 주고, 고르면 `key`를 9절로 보냄.
+사람을 찾는 답이 5명 미만이면(세는 답과 순위는 0명이면) 조건을 하나씩 뺐을 때의 인원을 줌. 화면은 "Kafka 빼면 3명"처럼 보여 주고, 고르면 `key`를 9절 `remove`로 보냄.
 
 ```json
-{"status": "ready", "total": 0, "...": "...",
- "conditions": [{"key": "0.client", "label": "SKT", "total": 0}, {"key": "0.tech", "label": "Kafka", "total": 3}]}
+{"status": "ready", "total": 1, "...": "...",
+ "conditions": [{"key": "0.tech", "label": "Kafka", "broader": null, "total": 3}, {"key": "0.wider", "label": "SKT", "broader": "통신", "total": 6}],
+ "near": [{"person_id": "V0012", "person_name": "김민수", "missing": "0.tech", "reasons": ["SKT 24개월, 마지막 2026-06"], "weak": null, "busy": null}]}
 ```
 
 - `label`은 질문에 쓴 말. `key`는 그 응답의 `session_id`와 같이만 씀
-- 답이 있거나, Text2Cypher 답이거나, 기간을 골라 다시 연 결과이거나, 하나 빼면 조건이 안 남으면 `[]`
+- `broader`가 있으면 빼는 대신 그 고객사의 도메인으로 넓히는 것
+- 풀어도 인원이 그대로인 조건은 안 옴. 0명일 때 빼기만은 0명짜리도 옴 (하나를 빼고 더 뺄 수 있어서)
+- `near`는 사람을 찾는 답에만. `missing`은 안 맞는 조건의 `key`. 기간, 횟수, 고객사 넓히기, 나머지 조건 순으로 6명까지. `busy`는 지금 하는 일
+- 답이 충분하거나, Text2Cypher 답이거나, 기간을 골라 다시 연 결과이거나, 하나 빼면 조건이 안 남으면 `[]`
 - LLM은 안 부름. 시간 안에 못 센 조건은 목록에서 빠짐
 
 ### `end`
@@ -432,16 +442,40 @@ jeve-graphdb#68(PR #72, 12/01 머지)에서 되묻기 제거 완료. 서버도 #
   - 기간 필터 대상이 아니거나 이 작업 전에 저장된 Text2Cypher 기록(`$period_from` 없음)이면 `PERIOD_UNAVAILABLE`(409 → SEARCH4092)
   - Spring API는 `GET /api/v1/search/histories/{historyId}/result?from=2019-01-01&to=2020-12-31` (`step`과 같이 써도 됨). 둘 다 주거나 둘 다 빼야 하고 아니면 400. 질문 기록에 단계는 안 쌓이고 새 `session_id`는 다시 열기와 같게 그 단계에 연결
 
-## 9. 조건 빼고 다시 검색 `POST /search/refine` **[추가]** (jeve-graphdb#212, #180)
+## 9. 버튼으로 다시 검색 `POST /search/refine` **[추가]** (jeve-graphdb#212, #222, #180, #182)
 
-- 요청 `{"session_id": "s-1", "remove": "0.tech", "user_id": "..."}`. `remove`는 2절 `conditions`의 `key`
-- 응답: 2절 `ready`와 같은 모양에 새 `session_id`와 `question`("Kafka 조건 빼기"). 이어 묻는 질문은 뺀 뒤의 조건에서 이어짐
+- 요청 `{"session_id": "s-1", "remove": "0.tech", "user_id": "..."}`. `remove`, `add`, `order` 중 하나만 보냄
+  - `remove`: 빼거나 넓힐 조건. 2절 `conditions`의 `key`
+  - `add`: 더할 조건. 2절 `suggestions`의 `key`
+  - `order`: 바꿀 정렬 기준. 2절 `orders`의 `key`. 사람은 그대로고 순서만 바뀜
+- 응답: 2절 `ready`와 같은 모양에 새 `session_id`와 `question`("Kafka 조건 빼기", "Java 써 본 사람만 보기", "이름순으로 보기"). 이어 묻는 질문은 바꾼 뒤의 조건에서 이어짐
 - LLM, Jev를 안 부름. 앞 검색에서 정한 값을 그대로 씀
-- Spring API는 `POST /api/v1/search/refine` `{"sessionId": "s-1", "remove": "0.tech"}`. 질문 기록에는 이어 물은 것과 같은 규칙으로 붙고 질문은 `question`으로 남김. 다시 열기도 되고, 없거나 남의 세션이면 404 `SEARCH4041`
+- 쓸 수 없는 `key`면 400 `INVALID_CONDITION`. 에이전트가 막 떠서 이력을 읽는 중이면 `add`, `order`는 502 `UPSTREAM_FAILED` (다시 시도하면 됨)
+- Spring API는 `POST /api/v1/search/refine` `{"sessionId": "s-1", "remove": "0.tech"}` (`add`, `order`도 같은 이름). 질문 기록에는 이어 물은 것과 같은 규칙으로 붙고 질문은 `question`으로 남김. 다시 열기도 되고, 없거나 남의 세션이면 404 `SEARCH4041`
+
+## 10. 예시 질문 `GET /search/examples` **[추가]** (jeve-graphdb#222, #182)
+
+- 응답 `{"questions": ["PM 해 본 사람", "SKT 프로젝트에서 Java 써 본 사람"]}`. 그래프에 있는 이름으로 만들고 5명 이상 나오는 것만. 0~3개, 날마다 바뀜
+- 누르면 2절 질문 보내기로 보냄. LLM 없이 규칙으로 나뉘는 문장이라 빠름
+- Spring API는 `GET /api/v1/search/examples`
+
+## 11. 비슷한 인재 `POST /graph/people/{person_id}/similar` **[추가]** (jeve-graphdb#224, #182)
+
+- 요청 `{"result_people": ["V0002"], "user_id": "..."}`. `result_people`은 지금 화면의 결과 인물 (500명까지, 선택)
+- 응답
+
+```json
+{"people": [{"person_id": "V0002", "name": "이서연", "in_result": true, "busy": "2027-03까지 투입 예정",
+             "overlap": [{"kind": "role", "names": ["PM"]}, {"kind": "tech", "names": ["Java", "Spring"]}]}]}
+```
+
+- 5명까지. 지금 결과에 있는 사람(`in_result`)이 먼저. `overlap`은 겹치는 것으로 `kind`는 `role`, `tech`, `client`, `domain`이고 종류마다 이름 세 개까지
+- 비교할 이력이 없으면 빈 배열. 에이전트가 막 떠서 이력을 읽는 중이면 502 `UPSTREAM_FAILED` (다시 시도하면 됨). 없는 사람이면 404 `NOT_FOUND`
+- Spring API는 `POST /api/v1/people/{personId}/similar` `{"resultPeople": ["V0002"]}`
 
 ## 7. Spring이 화면에 내려줄 때
 
-- 키를 camelCase로 (`person_id` → `personId`, `follow_ups` → `followUps`, `not_found` → `notFound`, `edge_ids` → `edgeIds`). `attrs`를 포함해 안쪽 객체, 배열 안 객체 키까지 바꿈 (#53). 값은 안 바꿈
+- 키를 camelCase로 (`person_id` → `personId`, `in_result` → `inResult`, `not_found` → `notFound`, `edge_ids` → `edgeIds`). `attrs`를 포함해 안쪽 객체, 배열 안 객체 키까지 바꿈 (#53). 값은 안 바꿈
 - `evidence.paths`처럼 데이터가 키인 객체(인물 ID 키)는 안쪽 키를 바꾸지 않음
 - 예외로 `columns` 값은 `rows` 키와 같은 규칙으로 바꿈 (`["person_id", "count"]` → `["personId", "count"]`). 화면이 `columns` 이름으로 `rows` 칸을 찾아서 (#98)
 - 바꾼 이름이 겹치는 표(`project_count_2025`, `project_count2025` → 둘 다 `projectCount2025`)는 그 응답만 `columns`, `rows` 맨 위 키를 원래 이름으로 둠. 바꾸면 두 칸이 한 키로 합쳐져 값 하나가 사라져서. 화면은 늘 `columns` 이름으로 `rows`를 찾으면 됨 (#98)

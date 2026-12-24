@@ -4,6 +4,7 @@ import com.jevexplore.server.domain.search.client.SearchAgentClient;
 import com.jevexplore.server.domain.search.client.SearchAgentClient.ReplayPeriod;
 import com.jevexplore.server.domain.search.dto.AgentSearchResponse;
 import com.jevexplore.server.domain.search.dto.HistoryStepResponse;
+import com.jevexplore.server.domain.search.dto.SearchExamplesResponse;
 import com.jevexplore.server.domain.search.dto.SearchQuestionRequest;
 import com.jevexplore.server.domain.search.dto.SearchRefineRequest;
 import com.jevexplore.server.domain.search.dto.SearchResponse;
@@ -51,18 +52,23 @@ public class SearchService {
     }
 
     /**
-     * 조건 하나를 빼고 다시 검색 (#180). LLM은 안 부른다. 질문 기록에는 이어 물은 것과 같게 한 단계로 붙고,
-     * 질문은 에이전트가 준 말("Kafka 조건 빼기")로 남긴다
+     * 버튼으로 다시 검색 (조건 빼기, 더하기, 정렬 바꾸기. #180, #182). LLM은 안 부른다. 질문 기록에는 이어 물은 것과 같게 한 단계로 붙고,
+     * 질문은 에이전트가 준 말("Kafka 조건 빼기", "이름순으로 보기")로 남긴다
      */
     public SearchResponse refine(String userId, SearchRefineRequest request) {
         return searchAndRecord(userId, request.sessionId(), () -> {
-            AgentSearchResponse agent = searchAgentClient.refine(request.sessionId(), request.remove(), userId);
+            AgentSearchResponse agent = searchAgentClient.refine(request, userId);
             if (!READY.equals(agent.status()) || !StringUtils.hasText(agent.question())) {
-                log.warn("검색 에이전트 조건 빼기 응답이 ready·question 형식이 아님");
+                log.warn("검색 에이전트 다시 검색 응답이 ready·question 형식이 아님");
                 throw new ApiException(ErrorStatus.SEARCH_UPSTREAM_FAILED);
             }
             return agent;
         }, AgentSearchResponse::question);
+    }
+
+    /** 검색 홈과 안내에 보여 줄 예시 질문. 에이전트가 아직 못 만들면 빈 목록 */
+    public SearchExamplesResponse examples() {
+        return SearchExamplesResponse.from(searchAgentClient.examples());
     }
 
     /** 에이전트로 검색하고 ready면 앞 세션(previousSessionId)의 기록에 붙임. question은 기록에 남길 질문 */

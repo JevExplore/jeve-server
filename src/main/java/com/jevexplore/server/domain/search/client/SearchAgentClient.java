@@ -3,6 +3,7 @@ package com.jevexplore.server.domain.search.client;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.jevexplore.server.domain.search.dto.AgentSearchResponse;
+import com.jevexplore.server.domain.search.dto.SearchRefineRequest;
 import com.jevexplore.server.global.exception.ApiException;
 import com.jevexplore.server.global.exception.ErrorStatus;
 import lombok.extern.slf4j.Slf4j;
@@ -74,9 +75,14 @@ public class SearchAgentClient {
         return post("/search/questions", new QuestionRequest(question, previousSessionId, userId));
     }
 
-    /** 앞 검색에서 조건 하나를 빼고 다시 검색 (명세 9절). 응답은 ready와 같은 모양에 question이 더 있다 */
-    public AgentSearchResponse refine(String sessionId, String remove, String userId) {
-        return post("/search/refine", new RefineRequest(sessionId, remove, userId));
+    /** 앞 검색에서 조건 하나를 빼거나 더하거나, 정렬만 바꿔 다시 검색 (명세 9절). 응답은 ready와 같은 모양에 question이 더 있다 */
+    public AgentSearchResponse refine(SearchRefineRequest request, String userId) {
+        return post("/search/refine", new RefineRequest(request.sessionId(), request.remove(), request.add(), request.order(), userId));
+    }
+
+    /** 예시 질문 (명세 10절) */
+    public Map<String, Object> examples() {
+        return call(() -> restClient.get().uri("/search/examples").retrieve().body(MAP));
     }
 
     /**
@@ -165,6 +171,16 @@ public class SearchAgentClient {
                 .body(MAP));
     }
 
+    /** 경력이 비슷한 사람 (명세 11절). 그래프에 없는 사람이면 SEARCH4042 */
+    public Map<String, Object> similarPeople(String personId, List<String> resultPeople, String userId) {
+        return call(() -> restClient.post()
+                .uri("/graph/people/{personId}/similar", personId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(new SimilarRequest(resultPeople, userId))
+                .retrieve()
+                .body(MAP));
+    }
+
     private AgentSearchResponse post(String path, Object body) {
         return call(() -> restClient.post()
                 .uri(path)
@@ -215,7 +231,7 @@ public class SearchAgentClient {
         }
         return switch (errorKey) {
             case "INVALID_PREVIOUS" -> ErrorStatus.SEARCH_INVALID_PREVIOUS;
-            // 조건 빼기인데 그 세션에 없거나 뺄 수 없는 조건 (jeve-graphdb#212). 화면이 준 key를 그대로 보내면 안 남
+            // 조건 빼기, 더하기, 정렬 바꾸기인데 그 세션에서 쓸 수 없는 key (jeve-graphdb#212, #222). 화면이 준 key를 그대로 보내면 안 남
             case "INVALID_CONDITION" -> ErrorStatus.BAD_REQUEST;
             case "SESSION_NOT_FOUND" -> ErrorStatus.SEARCH_SESSION_NOT_FOUND;
             case "NOT_FOUND" -> ErrorStatus.SEARCH_NOT_FOUND;
@@ -258,7 +274,14 @@ public class SearchAgentClient {
 
     private record RefineRequest(
             @JsonProperty("session_id") String sessionId,
-            String remove,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String remove,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String add,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String order,
+            @JsonProperty("user_id") String userId) {
+    }
+
+    private record SimilarRequest(
+            @JsonProperty("result_people") List<String> resultPeople,
             @JsonProperty("user_id") String userId) {
     }
 

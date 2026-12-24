@@ -12,7 +12,7 @@ import java.util.UUID;
 
 /**
  * 에이전트 응답을 화면용 camelCase로 바꾼 것. status에 해당하는 칸만 내려감
- * - ready: sessionId, notes, shape, total, rows, columns, context, people, evidence, followUps, conditions
+ * - ready: sessionId, notes, shape, total, rows, columns, context, people, evidence, order, orders, suggestions, conditions, near
  * - end: reason, guide, notFound (jeve-graphdb#81, #211)
  * shape, rows, context, people, evidence, notFound는 모양이 바뀔 수 있어서 값은 그대로 두고 키 이름만 안쪽까지 바꿈
  * (person_id → personId). top_n, days 같은 값은 안 바꿈
@@ -23,7 +23,8 @@ import java.util.UUID;
  * periodUnavailable: 기간 필터를 못 쓰는 이유. 값(no_history 등)은 안 바꿈
  * historyId: 이 질문이 남은 질문 기록 (ready일 때). 결과 화면 주소에 씀 (이어 묻기는 sessionId로).
  * end면 기록 안 남아서 없음. 기록 저장이 실패했을 때도 없으니 프론트는 없을 때도 결과를 보여 줘야 함
- * conditions, question: 결과 0명일 때 뺄 수 있는 조건과, 조건을 빼고 다시 검색한 질문 이름 (#180)
+ * orders, suggestions, conditions: 누르면 LLM 없이 다시 검색하는 버튼 (정렬 기준, 더할 조건, 빼거나 넓힐 조건. #180, #182)
+ * near: 조건이 하나만 안 맞는 사람. question: 버튼으로 다시 검색한 질문 이름
  * questions: 결과 다시 열기(#145)에서만. 처음 질문부터 이어 물은 순서, 마지막이 이 결과의 질문.
  * 질문 보내기 응답에는 없음 (프론트가 화면에서 이미 앎)
  */
@@ -75,8 +76,19 @@ public record SearchResponse(
                 description = "근거 서브그래프 ({nodes, edges, paths?})")
         Map<String, Object> evidence,
         @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
-                description = "추천 후속 질문 목록")
-        List<String> followUps,
+                description = "사람 줄의 순서 (ready일 때). recommended(추천순), experience(고른 값의 경험순), hire(입사일순), career(경력순), "
+                        + "question(질문이 정한 순서), name(이름순). recommended와 experience는 rows 줄마다 reasons(이유 두 개까지)와 "
+                        + "weak(약한 점 또는 null)가 있음. 사람 목록이 아니면 칸이 빠짐",
+                example = "recommended")
+        String order,
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                description = "고를 수 있는 정렬 기준 (ready일 때, [{key, label, selected}]). key를 POST /search/refine의 order로 보내면 순서만 바꿔 다시 줌. "
+                        + "사람 찾기가 아니거나 고를 것이 없으면 빈 배열")
+        List<Map<String, Object>> orders,
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                description = "결과가 5명 이상일 때 더해 볼 조건 (ready일 때, [{key, label, total}]). total은 더했을 때 남는 인원. "
+                        + "key를 POST /search/refine의 add로 보내면 더하고 다시 검색함. 없으면 빈 배열")
+        List<Map<String, Object>> suggestions,
         @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
                 description = "기간 필터 프리셋별 결과 (ready일 때). {all, y1, y3, y5}마다 {from, to, total, rows}. "
                         + "최근 N년은 기준일 연도 - N년 1월 1일 ~ 기준일 연도 12월 31일, all은 from, to가 null. "
@@ -90,11 +102,16 @@ public record SearchResponse(
                 allowableValues = {"no_history", "asked_period", "not_parameterized"})
         String periodUnavailable,
         @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
-                description = "찾은 사람이 0명일 때 하나씩 빼 볼 수 있는 조건 (ready일 때, [{key, label, total}]). total은 그 조건만 뺐을 때의 인원. "
-                        + "key를 POST /search/refine의 remove로 보내면 빼고 다시 검색함. 답이 있거나 뺄 조건이 없으면 빈 배열")
+                description = "찾은 사람이 5명 미만일 때 하나씩 빼거나 넓혀 볼 수 있는 조건 (ready일 때, [{key, label, broader, total}]). "
+                        + "세는 답과 순위는 0명일 때만. total은 그 조건만 풀었을 때의 인원. broader가 있으면 빼는 대신 그 도메인으로 넓히는 것. "
+                        + "key를 POST /search/refine의 remove로 보내면 풀고 다시 검색함. 답이 충분하거나 뺄 조건이 없으면 빈 배열")
         List<Map<String, Object>> conditions,
         @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
-                description = "조건을 빼고 다시 검색한 응답에서만. 질문 기록과 화면 제목에 쓰는 말", example = "Kafka 조건 빼기")
+                description = "조건이 하나만 안 맞는 사람 (ready일 때, [{personId, personName, missing, reasons, weak, busy}]). "
+                        + "missing은 안 맞는 조건으로 conditions의 key. 6명까지")
+        List<Map<String, Object>> near,
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                description = "버튼으로 다시 검색한 응답에서만. 질문 기록과 화면 제목에 쓰는 말", example = "Kafka 조건 빼기")
         String question,
         @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
                 description = "질문 기록 ID (결과 화면 주소용). end이거나 기록 저장이 실패했을 때는 없음. "
@@ -115,12 +132,12 @@ public record SearchResponse(
 
     public SearchResponse withHistoryId(UUID id) {
         return new SearchResponse(status, sessionId, notes, reason, guide, notFound, shape, total, rows, columns, context,
-                people, evidence, followUps, periods, periodUnavailable, conditions, question, id, questions, steps, selectedStep, canFollowUp);
+                people, evidence, order, orders, suggestions, periods, periodUnavailable, conditions, near, question, id, questions, steps, selectedStep, canFollowUp);
     }
 
     public SearchResponse withReplay(List<String> list, List<HistoryStepResponse> steps, int step, boolean canFollowUp) {
         return new SearchResponse(status, sessionId, notes, reason, guide, notFound, shape, total, rows, columns, context,
-                people, evidence, followUps, periods, periodUnavailable, conditions, question,
+                people, evidence, order, orders, suggestions, periods, periodUnavailable, conditions, near, question,
                 historyId, list, steps, step, canFollowUp);
     }
 
@@ -144,10 +161,13 @@ public record SearchResponse(
                 CamelCaseKeys.convertMap(agent.context()),
                 CamelCaseKeys.convertList(agent.people()),
                 CamelCaseKeys.convertMap(agent.evidence()),
-                agent.followUps(),
+                agent.order(),
+                CamelCaseKeys.convertList(agent.orders()),
+                CamelCaseKeys.convertList(agent.suggestions()),
                 periodsOf(agent.periods(), collides),
                 agent.periodUnavailable(),
                 CamelCaseKeys.convertList(agent.conditions()),
+                CamelCaseKeys.convertList(agent.near()),
                 agent.question(),
                 null, null, null, null, null);
     }

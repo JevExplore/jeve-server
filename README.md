@@ -51,9 +51,9 @@ JevE는 엔티티 정규화 Agent와 관계형 인재 지식 그래프를 결정
 |:---:|:---:|:---:|
 | 인증 | `/api/v1/auth/login`, `/refresh`, `/logout`, `/api/v1/me` | JWT 발급, refresh token 회전, 로그인 시도 제한 |
 | 계정 (ADMIN) | `/api/v1/admin/users` | 계정 생성, 막기, 비밀번호 초기화 |
-| 검색 | `/api/v1/search/questions` | 질문을 검색 에이전트로 중계하고 질문 기록 저장 |
+| 검색 | `/api/v1/search/questions`, `/refine`, `/examples` | 질문과 버튼을 검색 에이전트로 중계하고 질문 기록 저장. 예시 질문 |
 | 질문 기록 | `/api/v1/search/histories` | 기록 목록, 이름 바꾸기, 고정, 숨기기, 결과 다시 열기 |
-| 그래프·인물 | `/api/v1/graph/*`, `/api/v1/people/{personId}` | 이웃 노드 펼치기, 필터 조회, 인물 상세 |
+| 그래프·인물 | `/api/v1/graph/*`, `/api/v1/people/{personId}`, `/similar` | 이웃 노드 펼치기, 필터 조회, 인물 상세, 비슷한 인재 |
 | 마스터 (ADMIN) | `/api/v1/admin/masters` | 고객사·프로젝트·기술·사업 묶음 조회와 추가 |
 | 별칭 사전 (ADMIN) | `/api/v1/admin/dictionary` | 별칭 조회, 추가, 비활성화 |
 | 검토 (ADMIN) | `/api/v1/admin/reviews`, `/dashboard/summary`, `/changes` | 정규화 API로 중계. 검토 카드, 관리자 홈, 처리 내역 |

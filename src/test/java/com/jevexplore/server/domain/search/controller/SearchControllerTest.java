@@ -366,8 +366,7 @@ class SearchControllerTest {
                  "evidence": {"nodes": [{"id": "P0768", "kind": "project", "name": "KEPLA 1차", "code": "P0768",
                                          "caption": "2022-01 ~ 2022-12"}],
                               "edges": [{"id": "V0067-PARTICIPATED_IN-P0768", "type": "PARTICIPATED_IN",
-                                         "source": "V0067", "target": "P0768", "role": "PM"}]},
-                 "follow_ups": ["이 중 PL을 맡은 사람"]}
+                                         "source": "V0067", "target": "P0768", "role": "PM"}]}}
                 """);
 
         askQuestion("{\"question\": \"KEPLA 같이 한 사람\"}")
@@ -377,8 +376,7 @@ class SearchControllerTest {
                 .andExpect(jsonPath("$.result.people[0].personId").value("V0067"))
                 .andExpect(jsonPath("$.result.people[0].projectCount").value(30))
                 .andExpect(jsonPath("$.result.people[0].project_count").doesNotExist())
-                .andExpect(jsonPath("$.result.evidence.edges[0].type").value("PARTICIPATED_IN"))
-                .andExpect(jsonPath("$.result.followUps[0]").value("이 중 PL을 맡은 사람"));
+                .andExpect(jsonPath("$.result.evidence.edges[0].type").value("PARTICIPATED_IN"));
     }
 
     @Test
@@ -706,6 +704,96 @@ class SearchControllerTest {
         assertThat(row.lastStep()).isEqualTo(2);
         assertThat(row.resultCount()).isEqualTo(3);
         assertThat(sessionHistory.find(second, user.getUserId())).contains(new HistoryLink(UUID.fromString(historyId), 2));
+    }
+
+    @Test
+    void 순서와_버튼을_그대로_주고_버튼으로_다시_검색하면_같은_기록에_붙는다() throws Exception {
+        String first = UUID.randomUUID().toString();
+        agent.respond(200, """
+                {"status": "ready", "session_id": "%s", "notes": [], "shape": {"type": "find"}, "total": 1, "order": "recommended",
+                 "rows": [{"person_id": "V0067", "person_name": "김민수", "reasons": ["PM 24개월"], "weak": null}],
+                 "orders": [{"key": "default", "label": "추천순", "selected": true}, {"key": "name", "label": "이름순", "selected": false}],
+                 "suggestions": [{"key": "tech:S0036", "label": "Java 써 본 사람", "total": 1}],
+                 "conditions": [{"key": "0.wider", "label": "SKT", "broader": "통신", "total": 4}],
+                 "near": [{"person_id": "V0001", "person_name": "이서연", "missing": "0.wider", "reasons": [], "weak": null, "busy": "투입 중"}]}
+                """.formatted(first));
+        String historyId = historyIdOf(askQuestion("{\"question\": \"SKT PM\", \"previousSessionId\": null}")
+                .andExpect(jsonPath("$.result.order").value("recommended"))
+                .andExpect(jsonPath("$.result.rows[0].reasons[0]").value("PM 24개월"))
+                .andExpect(jsonPath("$.result.orders[1].key").value("name"))
+                .andExpect(jsonPath("$.result.orders[0].selected").value(true))
+                .andExpect(jsonPath("$.result.suggestions[0].total").value(1))
+                .andExpect(jsonPath("$.result.conditions[0].broader").value("통신"))
+                .andExpect(jsonPath("$.result.near[0].personId").value("V0001"))
+                .andExpect(jsonPath("$.result.near[0].missing").value("0.wider")));
+
+        for (String change : List.of("\"order\": \"name\"", "\"add\": \"tech:S0036\"")) {
+            String next = UUID.randomUUID().toString();
+            agent.respond(200, """
+                    {"status": "ready", "session_id": "%s", "notes": [], "shape": {"type": "find"}, "total": 1, "rows": [],
+                     "question": "버튼으로 다시 보기"}
+                    """.formatted(next));
+            refineWith("{\"sessionId\": \"%s\", %s}".formatted(first, change))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.result.historyId").value(historyId));
+            assertThat(agent.lastPath()).isEqualTo("/search/refine");
+            assertThat(agent.lastBody()).contains(change.replace(": ", ":")).doesNotContain("remove");
+            first = next;
+        }
+        assertThat(questionHistoryRepository.findVisible(user.getUserId(), 10).get(0).lastStep()).isEqualTo(3);
+    }
+
+    @Test
+    void 버튼은_하나만_보내야_한다() throws Exception {
+        for (String change : List.of("", ", \"add\": \"free\", \"order\": \"name\"", ", \"remove\": \"0.tech\", \"add\": \"\"", ", \"order\": \" \"")) {
+            refineWith("{\"sessionId\": \"s-1\"" + change + "}")
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("COMMON400"));
+        }
+        assertThat(agent.lastPath()).isNull();
+    }
+
+    @Test
+    void 예시_질문을_준다() throws Exception {
+        agent.respond(200, "{\"questions\": [\"PM 해 본 사람\", \"SKT 프로젝트에서 Java 써 본 사람\"]}");
+        mockMvc.perform(get("/api/v1/search/examples").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.questions", hasSize(2)))
+                .andExpect(jsonPath("$.result.questions[0]").value("PM 해 본 사람"));
+        assertThat(agent.lastMethod()).isEqualTo("GET");
+        assertThat(agent.lastPath()).isEqualTo("/search/examples");
+
+        agent.respond(200, "{}");
+        mockMvc.perform(get("/api/v1/search/examples").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.questions").isEmpty());
+        mockMvc.perform(get("/api/v1/search/examples")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void 비슷한_인재는_지금_결과_인물을_같이_넘긴다() throws Exception {
+        agent.respond(200, """
+                {"people": [{"person_id": "V0002", "name": "이서연", "in_result": true, "busy": "2027-03까지 투입 예정",
+                             "overlap": [{"kind": "tech", "names": ["Java"]}]}]}
+                """);
+        similarPeople("V0067", "{\"resultPeople\": [\"V0002\"]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.people[0].personId").value("V0002"))
+                .andExpect(jsonPath("$.result.people[0].inResult").value(true))
+                .andExpect(jsonPath("$.result.people[0].overlap[0].names[0]").value("Java"));
+        assertThat(agent.lastPath()).isEqualTo("/graph/people/V0067/similar");
+        assertThat(agent.lastBody())
+                .contains("\"result_people\":[\"V0002\"]")
+                .contains("\"user_id\":\"" + user.getUserId() + "\"");
+
+        similarPeople("V0067", "{}").andExpect(status().isOk());
+        assertThat(agent.lastBody()).contains("\"result_people\":[]");
+
+        similarPeople("V0067", "{\"resultPeople\": [\"V 1\"]}").andExpect(status().isBadRequest());
+        agent.respond(404, "{\"error\": \"NOT_FOUND\"}");
+        similarPeople("V9999", "{}")
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("SEARCH4042"));
     }
 
     @ParameterizedTest
@@ -1227,10 +1315,21 @@ class SearchControllerTest {
     }
 
     private ResultActions refine(String sessionId, String remove) throws Exception {
+        return refineWith("{\"sessionId\": \"%s\", \"remove\": \"%s\"}".formatted(sessionId, remove));
+    }
+
+    private ResultActions refineWith(String body) throws Exception {
         return mockMvc.perform(post("/api/v1/search/refine")
                 .header("Authorization", "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"sessionId\": \"%s\", \"remove\": \"%s\"}".formatted(sessionId, remove)));
+                .content(body));
+    }
+
+    private ResultActions similarPeople(String personId, String body) throws Exception {
+        return mockMvc.perform(post("/api/v1/people/" + personId + "/similar")
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body));
     }
 
     /** 다음 요청에 줄 응답을 정해 두고, 받은 요청 경로와 본문을 기록함 */
