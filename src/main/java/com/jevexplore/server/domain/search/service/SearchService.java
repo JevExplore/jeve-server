@@ -20,6 +20,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
+import tools.jackson.core.JacksonException;
 
 import java.util.List;
 import java.util.Map;
@@ -111,19 +112,30 @@ public class SearchService {
             return response;
         }
         if (recorded.isEmpty()) {
-            // 다른 탭이 먼저 이어 물었거나 이미 떨어진 세션. 기록에 안 섞고 이후도 안 붙게
+            // 앞 질문을 저장 못 한 세션. 기록에 안 섞고 이후도 안 붙게
             previous.ifPresent(link -> remember(response, user, link.detached()));
             return response;
         }
-        remember(response, user, recorded.get());
-        return response.withHistoryId(recorded.get().historyId());
+        HistoryLink link = recorded.get();
+        remember(response, user, link);
+        return response.withHistoryId(link.historyId()).withSteps(savedSteps(user, link.historyId()), link.step());
+    }
+
+    /** 방금 저장한 기록의 전체 단계 (다른 탭에서 물은 것도 들어감). 못 읽으면 null. 검색과 저장은 이미 됐으니 결과는 그대로 줌 */
+    private List<HistoryStepResponse> savedSteps(UUID userId, UUID historyId) {
+        try {
+            return describeSteps(questionHistoryService.storedQuery(userId, historyId), 0);
+        } catch (DataAccessException | JacksonException | ApiException e) {
+            log.warn("질문 기록 단계 조회 실패: {}", e.getClass().getSimpleName());
+            return null;
+        }
     }
 
     /**
      * 저장된 기록의 결과 다시 열기 (#81). 저장된 쿼리로 에이전트가 결과를 다시 만들고 새 sessionId를 줌.
-     * 다시 연 단계에 세션을 연결한다. 기록의 마지막 단계와 일치할 때만 이어 묻기가 이 기록에 붙는다.
+     * 다시 연 단계에 세션을 연결한다. 여기서 이어 물으면 그 단계 다음으로 저장되고, 마지막 단계가 아니면 갈래가 된다(#184).
      * ready에 새 sessionId가 없으면 이어 물을 수 없는 응답이라 502, 세션 연결을 못 남기면 503.
-     * questions는 처음 질문부터 이어 물은 순서 (#145). 화면이 질문 기록 상자를 채우고 마지막 질문을 결과 제목으로 씀
+     * questions는 처음 질문부터 갈래를 따라 이 단계까지 이어 물은 순서 (#145). 마지막 질문이 결과 제목
      */
     public SearchResponse reopen(String userId, UUID historyId, Integer requestedStep) {
         return reopen(userId, historyId, requestedStep, null);
@@ -146,7 +158,7 @@ public class SearchService {
         if (cypher.isEmpty()) {
             throw new ApiException(notReplayable, Map.of("selectedStep", step, "steps", describeSteps(stored, step)));
         }
-        List<String> questions = stored.questions().subList(0, step);
+        List<String> questions = stored.questionsTo(step);
         SearchResponse response;
         try {
             response = SearchResponse.from(searchAgentClient.replay(questions, cypher.get(), saved.cypherParams(), userId, period));
@@ -167,13 +179,13 @@ public class SearchService {
         if (!sessionHistory.save(response.sessionId(), user, new HistoryLink(historyId, step))) {
             throw new ApiException(ErrorStatus.SEARCH_HISTORY_LINK_UNAVAILABLE);
         }
-        return response.withHistoryId(historyId).withReplay(questions, describeSteps(current, 0), step, step == current.lastStep());
+        return response.withHistoryId(historyId).withQuestions(questions).withSteps(describeSteps(current, 0), step);
     }
 
     private static List<HistoryStepResponse> describeSteps(StoredQuery stored, int failedStep) {
         return IntStream.rangeClosed(1, stored.lastStep()).mapToObj(number -> {
             SavedStep details = stored.step(number);
-            return new HistoryStepResponse(number, stored.questions().get(number - 1),
+            return new HistoryStepResponse(number, stored.parentOf(number), stored.questions().get(number - 1),
                     details == null ? null : details.resultCount(),
                     details == null ? (number == 1 ? stored.createdAt() : null) : details.askedAt(),
                     number != failedStep && replayCypher(details).isPresent());

@@ -25,8 +25,8 @@ import java.util.UUID;
  * end면 기록 안 남아서 없음. 기록 저장이 실패했을 때도 없으니 프론트는 없을 때도 결과를 보여 줘야 함
  * orders, suggestions, conditions: 누르면 LLM 없이 다시 검색하는 버튼 (정렬 기준, 더할 조건, 빼거나 넓힐 조건. #180, #182)
  * near: 조건이 하나만 안 맞는 사람. question: 버튼으로 다시 검색한 질문 이름
- * questions: 결과 다시 열기(#145)에서만. 처음 질문부터 이어 물은 순서, 마지막이 이 결과의 질문.
- * 질문 보내기 응답에는 없음 (프론트가 화면에서 이미 앎)
+ * questions: 결과 다시 열기(#145)에서만. 처음 질문부터 갈래를 따라 이어 물은 순서, 마지막이 이 결과의 질문.
+ * steps, selectedStep: 기록에 저장된 결과면 늘 있음. 화면이 질문 기록을 갈래로 그리는 데 씀 (#184)
  */
 @Schema(description = "자연어 검색 응답. status(ready | end)에 따라 해당하는 칸만 내려감")
 @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -118,15 +118,19 @@ public record SearchResponse(
                         + "없어도 검색 결과는 그대로 보여 주고 주소만 기록 없이 둠")
         UUID historyId,
         @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
-                description = "이 기록의 질문 목록 (결과 다시 열기에서만). 처음 질문부터 이어 물은 순서, 마지막이 이 결과의 질문. "
+                description = "이 결과까지 이어 물은 질문 (결과 다시 열기에서만). 처음 질문부터 갈래를 따라온 순서, 마지막이 이 결과의 질문. "
                         + "질문 보내기 응답에는 없음",
                 example = "[\"KEPLA 같이 한 사람\", \"이 중 Java 쓴 사람\"]")
         List<String> questions,
-        @Schema(description = "기록 전체 단계. replayable은 재현 요청 가능 여부이며, 실행 중 에이전트가 거절할 수 있음.")
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                description = "기록 전체 단계 (다른 탭에서 물은 것 포함). 기록에 저장된 결과면 질문 보내기, 버튼으로 다시 검색, 다시 열기 모두에 있음. "
+                        + "parentStep은 이어 물은 앞 단계 번호이고 처음 질문이면 null. 같은 앞 단계가 둘 이상이면 거기서 갈라진 것. "
+                        + "replayable은 재현 요청 가능 여부이며, 실행 중 에이전트가 거절할 수 있음")
         List<HistoryStepResponse> steps,
-        @Schema(description = "표시 중인 결과의 단계 번호 (1부터).")
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED, description = "이 결과의 단계 번호 (1부터). 기록에 저장되지 않았으면 없음")
         Integer selectedStep,
-        @Schema(description = "선택한 단계가 기록의 마지막 단계여서 같은 기록에 이어 물을 수 있는지.")
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                description = "이 결과에서 이어 물으면 같은 기록에 남는지. 지난 단계에서도 갈래로 남아서 기록에 저장된 결과면 늘 true")
         Boolean canFollowUp
 ) {
 
@@ -135,10 +139,17 @@ public record SearchResponse(
                 people, evidence, order, orders, suggestions, periods, periodUnavailable, conditions, near, question, id, questions, steps, selectedStep, canFollowUp);
     }
 
-    public SearchResponse withReplay(List<String> list, List<HistoryStepResponse> steps, int step, boolean canFollowUp) {
+    public SearchResponse withQuestions(List<String> list) {
         return new SearchResponse(status, sessionId, notes, reason, guide, notFound, shape, total, rows, columns, context,
                 people, evidence, order, orders, suggestions, periods, periodUnavailable, conditions, near, question,
-                historyId, list, steps, step, canFollowUp);
+                historyId, list, steps, selectedStep, canFollowUp);
+    }
+
+    /** 기록에 저장된 단계. 어느 단계에서든 이어 물을 수 있어서 canFollowUp은 늘 true */
+    public SearchResponse withSteps(List<HistoryStepResponse> list, int step) {
+        return new SearchResponse(status, sessionId, notes, reason, guide, notFound, shape, total, rows, columns, context,
+                people, evidence, order, orders, suggestions, periods, periodUnavailable, conditions, near, question,
+                historyId, questions, list, step, true);
     }
 
     public static SearchResponse from(AgentSearchResponse agent) {

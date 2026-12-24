@@ -79,26 +79,28 @@ public class QuestionHistoryRepository {
     }
 
     /**
-     * 같은 검색에서 이어 물은 질문을 붙이고 단계를 하나 올림. 결과 인원과 다시 열 쿼리를 같은 UPDATE에서 바꿈
+     * parentStep에서 이어 물은 질문을 붙이고 단계를 하나 올림. 결과 인원과 다시 열 쿼리를 같은 UPDATE에서 바꿈
      * (따로 쓰면 하나만 실패했을 때 목록 인원과 다시 연 결과가 어긋남).
-     * 마지막 단계가 expectedStep일 때만 (다른 탭이 먼저 이어 물었으면 안 붙임). 반영되면 새 last_step,
-     * 내 기록이 아니거나 지운 기록이거나 단계가 안 맞으면 empty
+     * parentStep이 마지막 단계가 아니면(지난 질문에서 다시 물음, 다른 탭이 먼저 이어 물음) step_parents에 앞 단계 번호를 남겨 갈래로 저장(#184).
+     * 반영되면 새 last_step, 내 기록이 아니거나 지운 기록이거나 없는 단계면 empty
      */
-    public Optional<Integer> appendFollowup(UUID historyId, UUID userId, int expectedStep, String question,
+    public Optional<Integer> appendFollowup(UUID historyId, UUID userId, int parentStep, String question,
                                             Integer resultCount, ResultQuery query) {
         return jdbc.query("""
                 UPDATE search.query_history
                    SET followups = followups || jsonb_build_array(CAST(:question AS text)),
                        last_step = last_step + 1,
+                       step_parents = CASE WHEN last_step = :parentStep THEN step_parents
+                                           ELSE step_parents || jsonb_build_object((last_step + 1)::text, CAST(:parentStep AS int)) END,
                        result_count = CAST(:resultCount AS int),
                        cypher = :cypher,
                        cypher_params = CAST(:cypherParams AS jsonb),
                        updated_at = now()
                  WHERE history_id = :historyId AND user_id = :userId AND is_hidden = false
-                   AND last_step = :expectedStep
+                   AND :parentStep BETWEEN 1 AND last_step
                 RETURNING last_step
                 """, withQuery(params(historyId, userId)
-                .addValue("expectedStep", expectedStep)
+                .addValue("parentStep", parentStep)
                 .addValue("question", question)
                 .addValue("resultCount", resultCount), query),
                 (rs, i) -> rs.getInt("last_step")).stream().findFirst();
@@ -112,11 +114,11 @@ public class QuestionHistoryRepository {
         return source.addValue("cypher", cypher).addValue("cypherParams", jsonMapper.writeValueAsString(params));
     }
 
-    /** 결과 다시 열기용. 처음 질문 + 이어 물은 질문 순서대로, 저장된 쿼리. 내 기록이 아니거나 지운 기록이면 empty */
+    /** 결과 다시 열기용. 단계 번호 순서의 질문, 단계마다 저장된 쿼리와 앞 단계 번호. 내 기록이 아니거나 지운 기록이면 empty */
     public Optional<StoredQuery> findStoredQuery(UUID historyId, UUID userId) {
         return jdbc.query("""
                 SELECT question_text, followups::text AS followups, cypher, cypher_params::text AS cypher_params, last_step, result_count,
-                       created_at, updated_at, archived_steps::text AS archived_steps
+                       created_at, updated_at, archived_steps::text AS archived_steps, step_parents::text AS step_parents
                   FROM search.query_history
                  WHERE history_id = :historyId AND user_id = :userId AND is_hidden = false
                 """, params(historyId, userId), (rs, i) -> {
@@ -129,10 +131,12 @@ public class QuestionHistoryRepository {
                             });
                     Map<Integer, SavedStep> archived = jsonMapper.readValue(rs.getString("archived_steps"),
                             new TypeReference<Map<Integer, SavedStep>>() {});
+                    Map<Integer, Integer> parents = jsonMapper.readValue(rs.getString("step_parents"),
+                            new TypeReference<Map<Integer, Integer>>() {});
                     int lastStep = rs.getInt("last_step");
                     SavedStep latest = new SavedStep(rs.getString("cypher"), cypherParams,
                             (Integer) rs.getObject("result_count"), toInstant(rs.getTimestamp("updated_at")));
-                    return new StoredQuery(questions, lastStep, latest, archived, toInstant(rs.getTimestamp("created_at")));
+                    return new StoredQuery(questions, lastStep, latest, archived, parents, toInstant(rs.getTimestamp("created_at")));
                 }).stream().findFirst();
     }
 
@@ -195,10 +199,29 @@ public class QuestionHistoryRepository {
                                      Integer resultCount, int lastStep, Instant createdAt, Instant updatedAt) {
     }
 
+    /** questions는 물은 순서 (n번째가 n단계). parents는 바로 앞 단계가 아닌 단계에서 갈라진 것만 {단계: 앞 단계} */
     public record StoredQuery(List<String> questions, int lastStep, SavedStep latest, Map<Integer, SavedStep> archived,
-                              Instant createdAt) {
+                              Map<Integer, Integer> parents, Instant createdAt) {
         public SavedStep step(int number) {
             return number == lastStep ? latest : archived.get(number);
+        }
+
+        /** 이 단계가 이어 물은 앞 단계. 처음 질문이면 null. 앞 단계일 수 없는 값이면 바로 앞 단계로 봄 (끝없이 돌지 않게) */
+        public Integer parentOf(int number) {
+            if (number <= 1) {
+                return null;
+            }
+            Integer parent = parents.get(number);
+            return parent == null || parent < 1 || parent >= number ? Integer.valueOf(number - 1) : parent;
+        }
+
+        /** 처음 질문부터 갈래를 따라 이 단계까지 이어 물은 질문 */
+        public List<String> questionsTo(int number) {
+            List<String> path = new ArrayList<>();
+            for (Integer step = number; step != null; step = parentOf(step)) {
+                path.add(questions.get(step - 1));
+            }
+            return List.copyOf(path.reversed());
         }
     }
 

@@ -832,7 +832,7 @@ class SearchControllerTest {
     }
 
     @Test
-    void 같은_세션에서_두_번_이어_물으면_먼저_온_것만_기록에_붙는다() throws Exception {
+    void 같은_결과에서_두_번_이어_물으면_둘_다_기록에_갈래로_남는다() throws Exception {
         String first = UUID.randomUUID().toString();
         agent.respond(200, ready(first, 5));
         String historyId = historyIdOf(askQuestion("{\"question\": \"처음 질문\", \"previousSessionId\": null}"));
@@ -841,22 +841,30 @@ class SearchControllerTest {
         agent.respond(200, ready(UUID.randomUUID().toString(), 2));
         askQuestion("{\"question\": \"이 중 AWS\", \"previousSessionId\": \"" + first + "\"}")
                 .andExpect(jsonPath("$.result.historyId").value(historyId));
-        // 탭 B: 같은 처음 결과에서 다른 걸 이어 물음 → 결과는 주지만 기록엔 안 섞음
+        // 탭 B: 같은 처음 결과에서 다른 걸 이어 물음 → 1단계에서 갈라져 저장. 탭 A의 질문도 목록에 있음
         String tabB = UUID.randomUUID().toString();
         agent.respond(200, ready(tabB, 1));
         askQuestion("{\"question\": \"이 중 PM\", \"previousSessionId\": \"" + first + "\"}")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result.status").value("ready"))
-                .andExpect(jsonPath("$.result.historyId").doesNotExist());
-        // 탭 B에서 더 이어 물어도 안 붙음 (새 기록도 안 생김)
-        agent.respond(200, ready(UUID.randomUUID().toString(), 1));
+                .andExpect(jsonPath("$.result.historyId").value(historyId))
+                .andExpect(jsonPath("$.result.selectedStep").value(3))
+                .andExpect(jsonPath("$.result.canFollowUp").value(true))
+                .andExpect(jsonPath("$.result.steps[*].question").value(contains("처음 질문", "이 중 AWS", "이 중 PM")))
+                .andExpect(jsonPath("$.result.steps[*].parentStep").value(contains(null, 1, 1)));
+        // 탭 B에서 더 이어 물으면 그 갈래에 붙음
+        agent.respond(200, ready(UUID.randomUUID().toString(), 4));
         askQuestion("{\"question\": \"그중 시니어\", \"previousSessionId\": \"" + tabB + "\"}")
-                .andExpect(jsonPath("$.result.historyId").doesNotExist());
+                .andExpect(jsonPath("$.result.historyId").value(historyId))
+                .andExpect(jsonPath("$.result.steps[3].parentStep").value(3));
 
         List<QuestionHistoryRow> rows = questionHistoryRepository.findVisible(user.getUserId(), 10);
         assertThat(rows).hasSize(1);
-        assertThat(rows.get(0).lastStep()).isEqualTo(2);
-        assertThat(rows.get(0).resultCount()).isEqualTo(2);
+        assertThat(rows.get(0).lastStep()).isEqualTo(4);
+        assertThat(rows.get(0).resultCount()).isEqualTo(4);
+        // 갈라진 단계만 따로 적음
+        assertThat(jdbcTemplate.queryForObject("SELECT step_parents::text FROM search.query_history WHERE history_id = ?",
+                String.class, UUID.fromString(historyId))).isEqualTo("{\"3\": 1}");
     }
 
     @Test
@@ -1020,7 +1028,7 @@ class SearchControllerTest {
         mockMvc.perform(get(path).param("step", "2").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result.selectedStep").value(2))
-                .andExpect(jsonPath("$.result.canFollowUp").value(false))
+                .andExpect(jsonPath("$.result.canFollowUp").value(true))
                 .andExpect(jsonPath("$.result.questions").value(contains("KEPLA 같이 한 사람", "이 중 Java 쓴 사람")))
                 .andExpect(jsonPath("$.result.steps[2].question").value("그중 DBA"));
         assertThat(agent.lastBody()).contains("\"cypher\":\"MATCH (m) RETURN m\"", "\"kind\":\"second\"")
@@ -1030,12 +1038,21 @@ class SearchControllerTest {
         agent.respond(200, readyWithQuery(UUID.randomUUID().toString()));
         askQuestion("{\"question\":\"과거 분기\",\"previousSessionId\":\"" + reopened + "\"}")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result.historyId").doesNotExist());
-        assertThat(questionHistoryRepository.findVisible(UUID.fromString(historyId), user.getUserId()).orElseThrow().lastStep())
-                .isEqualTo(3);
+                .andExpect(jsonPath("$.result.historyId").value(historyId))
+                .andExpect(jsonPath("$.result.selectedStep").value(4))
+                .andExpect(jsonPath("$.result.steps[3].parentStep").value(2));
+
+        // 갈라진 단계를 열면 그 갈래의 질문만 (그중 DBA는 빠짐)
+        agent.respond(200, ready(UUID.randomUUID().toString(), 1));
+        mockMvc.perform(get(path).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.questions").value(contains("KEPLA 같이 한 사람", "이 중 Java 쓴 사람", "과거 분기")))
+                .andExpect(jsonPath("$.result.steps", hasSize(4)))
+                .andExpect(jsonPath("$.result.steps[2].replayable").value(true));
+        assertThat(agent.lastBody()).doesNotContain("그중 DBA");
 
         agent.reset();
-        mockMvc.perform(get(path).param("step", "4").header("Authorization", "Bearer " + token))
+        mockMvc.perform(get(path).param("step", "5").header("Authorization", "Bearer " + token))
                 .andExpect(status().isBadRequest());
         assertThat(agent.lastPath()).isNull();
     }
@@ -1063,7 +1080,7 @@ class SearchControllerTest {
                     .andExpect(jsonPath("$.result.questions[0]").value("질문 1"))
                     .andExpect(jsonPath("$.result.steps", hasSize(102)))
                     .andExpect(jsonPath("$.result.selectedStep").value(selected))
-                    .andExpect(jsonPath("$.result.canFollowUp").value(selected == 102));
+                    .andExpect(jsonPath("$.result.canFollowUp").value(true));
 
             List<String> replayQuestions = JsonPath.read(agent.lastBody(), "$.questions");
             assertThat(replayQuestions).hasSize(100)
@@ -1259,7 +1276,8 @@ class SearchControllerTest {
         mockMvc.perform(get(path).param("step", "2").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result.selectedStep").value(2))
-                .andExpect(jsonPath("$.result.canFollowUp").value(false))
+                .andExpect(jsonPath("$.result.canFollowUp").value(true))
+                .andExpect(jsonPath("$.result.steps[*].parentStep").value(contains(null, 1, 2)))
                 .andExpect(jsonPath("$.result.steps[1].replayable").value(true));
         assertThat(agent.lastBody()).contains("\"cypher\":\"MATCH (p) RETURN p\"");
     }
