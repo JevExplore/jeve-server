@@ -70,13 +70,15 @@ curl -X POST localhost:8080/api/v1/admin/users \
 - 새 검색(`previousSessionId: null`)이면 새 기록. 이어 물을 때 `previousSessionId`만 보내면 서버가 그 세션의 기록을 찾아 붙여요 (프론트가 기록 ID를 따로 안 보냄)
 - 버튼으로 다시 검색(`POST /api/v1/search/refine`, 조건 빼기·더하기·정렬 바꾸기)도 이어 묻기와 같게 한 단계로 붙어요. 질문은 "Kafka 조건 빼기"처럼 응답의 `question`으로 남아요
 - 세션 → 기록 연결은 Redis(`search:session-history:{sessionId}`, TTL `SEARCH_SESSION_HISTORY_TTL` 기본 24시간). 지나면 그 세션에서 이어 물어도 새 기록
-  - 연결에 그 세션이 시작된 단계(`last_step`)도 같이 둠. 기록의 마지막 단계가 그 단계일 때만 이어 붙여서, 두 탭에서 같은 결과로 따로 이어 물으면 먼저 온 쪽만 기록에 남고 늦은 쪽은 `historyId` 없이 결과만. 저장에 실패한 세션도 이후 질문이 그 기록에 안 붙음
+  - 연결에 그 세션이 보여 준 단계 번호도 같이 둠. 이어 물으면 그 단계 다음으로 저장함. 마지막 단계가 아니면 거기서 갈라진 것으로 저장해서, 지난 질문으로 돌아가 다시 묻거나 두 탭에서 같은 결과로 따로 이어 물어도 모두 기록에 남음 (#184)
+  - 저장에 실패한 질문의 세션은 이후 질문도 그 기록에 안 붙고 `historyId` 없이 결과만 옴
+- 기록에 저장된 결과면 응답에 `steps`(전체 단계 `{step, parentStep, question, resultCount, askedAt, replayable}`)와 `selectedStep`(이 결과의 단계 번호)이 같이 와요. 단계 번호는 물은 순서이고 `parentStep`은 이어 물은 앞 단계 번호(처음 질문은 null)예요. 다른 탭에서 물은 단계도 들어 있어요. 단계 목록을 못 읽으면 `steps` 없이 `selectedStep`만 와요
   - `SEARCH_HISTORY_REDIS_HOST`(+ `_PORT`, `_PASSWORD`, `_DATABASE`)를 주면 로그인·refresh token Redis와 따로 붙어요. 로그인용 Redis는 noeviction이라 검색 키로 메모리가 차면 로그인도 막혀서요. 비우면 같이 써요. dev는 `k8s/search-history-redis.yaml`(48mb, allkeys-lru, 저장 안 함)을 배포할 때 같이 띄워서 따로 써요
 - 결과 인원: find·top_n은 `total`, count·value(Text2Cypher 인원 질문)는 `rows[0].count`, aggregate는 `rows[0].people`, group_count는 모름(null)
 - `GET /api/v1/search/histories`: 내 기록 `{histories: [{historyId, title, question, pinned, resultCount, askedAt, updatedAt}]}`. 최근 순, 최대 100건
 - `PATCH /api/v1/search/histories/{historyId}`: `{"title": "..."}`, `{"pinned": true}` 처럼 바꿀 칸만. title `""`이면 처음 질문으로 되돌림. 순서는 안 바뀜
 - `DELETE /api/v1/search/histories/{historyId}`: 목록에서 숨김
-- `GET /api/v1/search/histories/{historyId}/result?step=2`: 결과 다시 열기. 1부터 세는 단계 번호를 생략하면 마지막 단계를 열고, 응답의 `steps`에 전체 단계 메타데이터를 포함함. 선택한 단계의 저장 쿼리로 에이전트가 다시 만듦. 저장된 쿼리가 없거나 에이전트가 지금 그래프로 다시 만들 수 없으면(`NOT_REPLAYABLE`) 409 `SEARCH4091`. 409면 자동으로 다시 검색하지 말고 "다시 열 수 없음"을 보여 주고 사용자가 고를 때만 새 검색 (자동이면 열 때마다 새 기록이 쌓임)
+- `GET /api/v1/search/histories/{historyId}/result?step=2`: 결과 다시 열기. 1부터 세는 단계 번호를 생략하면 마지막 단계를 열고, 응답의 `steps`에 전체 단계 메타데이터를 포함함. `questions`는 갈래를 따라 그 단계까지 이어 물은 질문. 어느 단계를 열어도 이어 물을 수 있음(`canFollowUp`은 늘 true). 선택한 단계의 저장 쿼리로 에이전트가 다시 만듦. 저장된 쿼리가 없거나 에이전트가 지금 그래프로 다시 만들 수 없으면(`NOT_REPLAYABLE`) 409 `SEARCH4091`. 409면 자동으로 다시 검색하지 말고 "다시 열 수 없음"을 보여 주고 사용자가 고를 때만 새 검색 (자동이면 열 때마다 새 기록이 쌓임)
 - 없거나 남의 기록이면 404 `SEARCH4043`
 
 ## 마스터 데이터 (ADMIN)

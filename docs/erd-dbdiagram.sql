@@ -31,6 +31,7 @@ CREATE TABLE search.query_history (
   is_pinned boolean NOT NULL DEFAULT false,
   result_count integer,
   archived_steps jsonb NOT NULL DEFAULT '{}',
+  step_parents jsonb NOT NULL DEFAULT '{}',
   PRIMARY KEY (history_id)
 );
 
@@ -445,7 +446,7 @@ ALTER TABLE ops.refresh_target ADD FOREIGN KEY (row_id, expected_source_revision
 -- 설명 (dbdiagram에서 Note로 보임). 값 목록 CHECK는 컬럼 설명, 나머지 CHECK는 테이블 설명에
 COMMENT ON TABLE auth.app_user IS '로그인 계정. 관리자가 발급 (회원가입 없음). 지우지 않고 is_active=false로 막음';
 COMMENT ON COLUMN auth.app_user.user_role IS 'USER | ADMIN';
-COMMENT ON TABLE search.query_history IS 'User1 질문 기록. 꼬리 질문은 followups 배열에, last_step은 단계 번호 겸 낙관적 버전 / 규칙: last_step >= 1; (result_count IS NULL) OR (result_count >= 0)';
+COMMENT ON TABLE search.query_history IS 'User1 질문 기록. 꼬리 질문은 followups 배열에, last_step은 마지막 단계 번호, step_parents는 갈라진 단계의 앞 단계 번호 / 규칙: last_step >= 1; (result_count IS NULL) OR (result_count >= 0)';
 COMMENT ON TABLE identity.person IS '인재. person_name은 실명이라 로그·응답 밖으로 안 냄';
 COMMENT ON TABLE master.change_log IS '마스터 변경 요청·반영 기록. 검토 카드(task)에서 요청될 수 있음 / 규칙: (status <> ''applied'') OR ((entity_key IS NOT NULL) AND (changed_at IS NOT NULL)); (status <> ''requested'') OR (requested_at IS NOT NULL)';
 COMMENT ON COLUMN master.change_log.status IS 'requested | applied | rejected';

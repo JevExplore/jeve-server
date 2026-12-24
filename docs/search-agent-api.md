@@ -426,9 +426,9 @@ jeve-graphdb#68(PR #72, 12/01 머지)에서 되묻기 제거 완료. 서버도 #
 - 요청 `{"questions": ["SOFA 사업 PM", "이 중 AWS"], "cypher": "...", "cypher_params": {...}, "user_id": "..."}`
   - `cypher`, `cypher_params`: 선택한 단계에 저장된 2절 `ready`의 쿼리와 파라미터를 넘김. `cypher_params`에는 에이전트가 넣어 둔 `result`(분해 결과)·`session`(이어 묻기 맥락)·`notes`(처음 안내)가 같이 들어 있음
   - 저장된 조건 블록 쿼리가 10,000자를 넘으면 `cypher: ""`을 전송함. 에이전트는 `cypher_params.result`로 쿼리를 재생성함. 원문이 필요한 Text2Cypher 쿼리가 한도를 넘으면 해당 단계는 409.
-  - `questions`: 선택한 단계까지의 최근 질문 최대 100개. 에이전트는 `cypher_params.session`에서 맥락을 복원하며 질문 목록은 참고용 (jeve-graphdb#116).
-- 응답: 2의 `ready`와 같은 모양에 새 `session_id`. Spring이 이 세션을 선택한 기록 단계에 연결함. Spring은 에이전트가 응답한 뒤 현재 마지막 단계와 비교해 `canFollowUp`을 반환함. 이어 묻기를 저장할 때도 단계 일치 여부를 확인함
-- Spring이 화면에 줄 때는 `questions`(문자열 배열)를 붙임 (#145). 처음 질문부터 선택한 단계까지의 전체 질문 순서, 마지막이 지금 결과의 질문. 화면은 질문 기록 상자를 이걸로 채우고 결과 제목을 마지막 질문으로 씀. `GET /api/v1/search/histories/{historyId}/result?step=2`는 1부터 세는 단계 번호를 받고, 생략하면 마지막 단계를 엶. `questions`는 선택한 단계까지의 질문. `steps`는 전체 단계의 `step`, `question`, `resultCount`, `askedAt`, `replayable` 목록이고 `selectedStep`과 `canFollowUp`도 내려감. 쿼리가 없거나 에이전트가 재현할 수 없는 단계는 409 `SEARCH4091`이며 오류의 `result`에 `steps`와 `selectedStep`을 담아 다른 단계를 찾을 수 있음. `replayable`은 재현 요청 가능 여부다. 현재 화면에서 409가 난 단계는 다른 단계를 열어도 비활성 상태로 유지한다. 번호가 범위를 벗어나면 400. 질문 보내기 응답에는 이 필드들이 없음
+  - `questions`: 갈래를 따라 선택한 단계까지 이어 물은 질문 중 최근 100개까지. 에이전트는 `cypher_params.session`에서 맥락을 복원하며 질문 목록은 참고용 (jeve-graphdb#116).
+- 응답: 2의 `ready`와 같은 모양에 새 `session_id`. Spring이 이 세션을 선택한 기록 단계에 연결함. 여기서 이어 물으면 그 단계 다음으로 저장하고, 마지막 단계가 아니면 갈라진 것으로 저장함 (#184)
+- Spring이 화면에 줄 때는 `questions`(문자열 배열)를 붙임 (#145). 처음 질문부터 갈래를 따라 선택한 단계까지 이어 물은 순서, 마지막이 지금 결과의 질문. 화면은 결과 제목을 마지막 질문으로 씀. `GET /api/v1/search/histories/{historyId}/result?step=2`는 1부터 세는 단계 번호를 받고, 생략하면 마지막 단계를 엶. `steps`는 전체 단계의 `step`, `parentStep`(이어 물은 앞 단계, 처음 질문은 null), `question`, `resultCount`, `askedAt`, `replayable` 목록이고 `selectedStep`과 `canFollowUp`(늘 true)도 내려감. 쿼리가 없거나 에이전트가 재현할 수 없는 단계는 409 `SEARCH4091`이며 오류의 `result`에 `steps`와 `selectedStep`을 담아 다른 단계를 찾을 수 있음. `replayable`은 재현 요청 가능 여부다. 현재 화면에서 409가 난 단계는 다른 단계를 열어도 비활성 상태로 유지한다. 번호가 범위를 벗어나면 400. 질문 보내기와 버튼으로 다시 검색 응답에도 기록에 저장됐으면 `steps`, `selectedStep`, `canFollowUp`이 있고 `questions`만 없음
 - 결과는 지금 그래프 기준 (처음 봤을 때와 다를 수 있음). 기간은 그래프 기준일로 다시 계산
 - 실행 방식 (jeve-graphdb#116)
   - 조건 블록 질문: 저장된 `cypher` 문자열을 실행하지 않고 `cypher_params.result`로 쿼리를 다시 만들어 실행. 전체 건수는 처음 검색처럼 셈
