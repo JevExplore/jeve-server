@@ -470,7 +470,7 @@ jeve-graphdb#68(PR #72, 12/01 머지)에서 되묻기 제거 완료. 서버도 #
 ```
 
 - 5명까지. 지금 결과에 있는 사람(`in_result`)이 먼저. `overlap`은 겹치는 것으로 `kind`는 `role`, `tech`, `client`, `domain`이고 종류마다 이름 세 개까지
-- 비교할 이력이 없거나 에이전트가 이력을 아직 못 읽었으면 빈 배열. 없는 사람이면 404 `NOT_FOUND`
+- 비교할 이력이 없으면 빈 배열. 에이전트가 막 떠서 이력을 읽는 중이면 502 `UPSTREAM_FAILED` (다시 시도하면 됨). 없는 사람이면 404 `NOT_FOUND`
 - Spring API는 `POST /api/v1/people/{personId}/similar` `{"resultPeople": ["V0002"]}`
 
 ## 7. Spring이 화면에 내려줄 때
