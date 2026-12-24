@@ -1,6 +1,7 @@
 package com.jevexplore.server.domain.search.controller;
 
 import com.jevexplore.server.domain.search.dto.GraphQueryRequest;
+import com.jevexplore.server.domain.search.dto.SimilarPeopleRequest;
 import com.jevexplore.server.domain.search.service.SearchGraphService;
 import com.jevexplore.server.domain.search.support.SearchIds;
 import com.jevexplore.server.global.response.ApiResponse;
@@ -73,5 +74,17 @@ public class SearchGraphController {
             Authentication authentication) {
         return ApiResponse.onSuccess(
                 searchGraphService.personProjects(authentication.getName(), personId, sessionId, programCode));
+    }
+
+    @Operation(summary = "비슷한 인재",
+            description = "경력이 비슷한 사람 5명까지. result는 {people: [{personId, name, inResult, busy, overlap}]}. inResult는 요청 resultPeople에 있던 사람인지로 "
+                    + "이 사람들이 먼저 옴. busy는 지금 하는 일(\"2027-03까지 투입 예정\", 없으면 null), overlap은 겹치는 것 [{kind: role | tech | client | domain, names}]. "
+                    + "실패: 400 COMMON400, 404 SEARCH4042(없는 사람), 502 SEARCH5021")
+    @PostMapping("/people/{personId}/similar")
+    public ApiResponse<Map<String, Object>> similarPeople(
+            @PathVariable @Pattern(regexp = SearchIds.PATTERN) String personId,
+            @Valid @RequestBody SimilarPeopleRequest request,
+            Authentication authentication) {
+        return ApiResponse.onSuccess(searchGraphService.similarPeople(authentication.getName(), personId, request));
     }
 }

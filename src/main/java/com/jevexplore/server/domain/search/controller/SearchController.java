@@ -1,5 +1,6 @@
 package com.jevexplore.server.domain.search.controller;
 
+import com.jevexplore.server.domain.search.dto.SearchExamplesResponse;
 import com.jevexplore.server.domain.search.dto.SearchQuestionRequest;
 import com.jevexplore.server.domain.search.dto.SearchRefineRequest;
 import com.jevexplore.server.domain.search.dto.SearchResponse;
@@ -10,6 +11,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -36,10 +38,19 @@ public class SearchController {
         return ApiResponse.onSuccess(searchService.sendQuestion(authentication.getName(), request));
     }
 
-    @Operation(summary = "조건 빼고 다시 검색",
-            description = "결과가 0명인 ready 응답의 conditions에서 하나를 골라 빼고 다시 검색함. LLM을 안 불러서 질문 보내기보다 빠름. "
-                    + "응답은 질문 보내기의 ready와 같고 question(\"Kafka 조건 빼기\")이 더 옴. 질문 기록에는 그 말로 한 단계가 이어짐. "
-                    + "실패: 400 COMMON400(그 검색에 없는 조건), 404 SEARCH4041(없거나 끝난 검색), 502 SEARCH5021")
+    @Operation(summary = "예시 질문",
+            description = "검색 홈과 안내에 보여 줄 질문 0~3개. 그래프에 있는 이름으로, 결과가 나오는 것만 만듦. 누르면 질문 보내기로 보냄. "
+                    + "실패: 502 SEARCH5021")
+    @GetMapping("/examples")
+    public ApiResponse<SearchExamplesResponse> examples() {
+        return ApiResponse.onSuccess(searchService.examples());
+    }
+
+    @Operation(summary = "버튼으로 다시 검색",
+            description = "ready 응답이 준 버튼 하나로 다시 검색함. LLM을 안 불러서 질문 보내기보다 빠름. remove(conditions의 key, 조건 빼기·넓히기), "
+                    + "add(suggestions의 key, 조건 더하기), order(orders의 key, 정렬 바꾸기) 중 하나만 보냄. "
+                    + "응답은 질문 보내기의 ready와 같고 question(\"Kafka 조건 빼기\", \"이름순으로 보기\")이 더 옴. 질문 기록에는 그 말로 한 단계가 이어짐. "
+                    + "실패: 400 COMMON400(그 검색에서 쓸 수 없는 key), 404 SEARCH4041(없거나 끝난 검색), 502 SEARCH5021")
     @PostMapping("/refine")
     public ApiResponse<SearchResponse> refine(@Valid @RequestBody SearchRefineRequest request,
                                               Authentication authentication) {
