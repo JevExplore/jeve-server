@@ -501,4 +501,4 @@ jeve-graphdb#68(PR #72, 12/01 머지)에서 되묻기 제거 완료. 서버도 #
 - `total`이 `null`이면 응답에서 칸이 빠짐. 화면은 `table`, `value`에서 `total`이 없으면 "500건 이상"으로 봄 (위 2절 `total`)
 - 인물 요약, 상세에 RDB 인사 정보를 붙임: RDB(`identity.person`)에 사번, 팀, 등급 칸이 아직 없어서 안 함
 - Spring API 경로 (#53에서 만듦, 에이전트 응답을 키만 바꿔서 넘김): `POST /api/v1/search/questions`, `POST /api/v1/search/refine`(9절), `GET /api/v1/graph/nodes/{id}/neighbors`, `POST /api/v1/graph/query`, `GET /api/v1/people/{personId}?sessionId=&programCode=`, `GET /api/v1/search/histories/{historyId}/result`(8절, #81). people의 두 쿼리는 선택이고 Spring이 내부 API의 `session_id`, `program_code`로 그대로 넘김
-- Spring의 인물 상세는 RDS 프로필 응답을 합친다. `careerYears`는 원천에서 확인된 경력기산일부터 설정 기준일까지 만 연수이고, 확인된 날짜가 없으면 `null`이다. `profileAvailable`이 `false`면 RDS 프로필이 미적재됐거나 조회할 수 없다는 의미다. 이때도 기존 그래프 프로젝트 이력은 반환한다.
+- Spring의 인물 상세는 RDS 프로필 응답을 합친다. `careerYears`는 원천에서 확인된 경력기산일부터 설정 기준일까지 만 연수이고, 확인된 날짜가 없으면 `null`이다. `profileAvailable`이 `false`면 RDS 프로필이 미적재됐거나 조회할 수 없다는 의미다. 이때도 기존 그래프 프로젝트 이력은 반환한다. `summarySource`는 3줄 요약을 만든 방법으로 `ai`나 `rule`(OpenAI 키 없이 이력을 세서 만든 것, jeve-jev#107)이고 요약이 없으면 `null`이다.

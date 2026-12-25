@@ -78,6 +78,7 @@ class LatestErdMigrationTest {
 
         var pending = personProfileRepository.findByPersonId("T9011").orElseThrow();
         assertThat(pending.summary()).isNull();
+        assertThat(pending.summarySource()).isNull();
         assertThat(pending.summaryGeneratedAt()).isNull();
         assertThat(pending.awards()).containsExactly("포상");
         assertThat(pending.startYear()).isEqualTo("2020-01-02");
@@ -89,7 +90,15 @@ class LatestErdMigrationTest {
 
         var done = personProfileRepository.findByPersonId("T9011").orElseThrow();
         assertThat(done.summary()).isEqualTo("요약");
+        assertThat(done.summarySource()).isEqualTo("ai");
         assertThat(done.summaryGeneratedAt()).isNotNull();
+
+        jdbcTemplate.update("UPDATE final.person_profile SET summary_model = 'rule' WHERE person_id = 'T9011'");
+        assertThat(personProfileRepository.findByPersonId("T9011").orElseThrow().summarySource()).isEqualTo("rule");
+
+        // 근거가 없어 요약을 못 만든 사람
+        jdbcTemplate.update("UPDATE final.person_profile SET summary = NULL WHERE person_id = 'T9011'");
+        assertThat(personProfileRepository.findByPersonId("T9011").orElseThrow().summarySource()).isNull();
     }
 
     @Test

@@ -49,6 +49,7 @@ class SearchGraphServiceTest {
                 14,
                 true,
                 "14년 경력의 공공·통신 분야 PM입니다.\n대규모 클라우드 전환 프로젝트를 다수 수행했습니다.\n정보처리기사 및 AWS 자격과 사내 수상 이력을 보유하고 있습니다.",
+                "rule",
                 "2026-12-08T03:00:00Z",
                 List.of(Map.of("name", "정보처리기사", "issuer", "한국산업인력공단", "acquiredDate", "2018-05-01")),
                 List.of("사내 아키텍처 위원회 위원"),
@@ -64,6 +65,7 @@ class SearchGraphServiceTest {
         assertThat(result.get("careerYears")).isEqualTo(14);
         assertThat(result.get("profileAvailable")).isEqualTo(true);
         assertThat(result.get("summary")).asString().contains("공공·통신 분야 PM");
+        assertThat(result.get("summarySource")).isEqualTo("rule");
         assertThat(result.get("summaryGeneratedAt")).isEqualTo("2026-12-08T03:00:00Z");
         assertThat(result.get("certifications")).isEqualTo(
                 List.of(Map.of("name", "정보처리기사", "issuer", "한국산업인력공단", "acquiredDate", "2018-05-01")));
