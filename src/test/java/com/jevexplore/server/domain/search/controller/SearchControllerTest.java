@@ -15,6 +15,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -796,6 +797,45 @@ class SearchControllerTest {
                 .andExpect(jsonPath("$.code").value("SEARCH4042"));
     }
 
+    @Test
+    void 고른_사람들을_비교한다() throws Exception {
+        agent.respond(200, """
+                {"people": [{"person_id": "V0067", "name": "김민수", "busy": null, "projects": 12},
+                            {"person_id": "V0002", "name": "이서연", "busy": "투입 중", "projects": 3}],
+                 "together": [{"people": ["V0067", "V0002"], "months": 6, "total": 1, "projects": ["차세대 구축"]}],
+                 "kinds": [{"kind": "tech", "total": 1, "rows": [{"name": "Java", "cells": [
+                    {"months": 24, "ongoing": false, "last": "2026-03", "level": "상"}, null]}]}]}
+                """);
+        comparePeople("{\"people\": [\"V0067\", \"V0002\"]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.people[1].personId").value("V0002"))
+                .andExpect(jsonPath("$.result.together[0].months").value(6))
+                .andExpect(jsonPath("$.result.kinds[0].rows[0].cells", hasSize(2)))
+                .andExpect(jsonPath("$.result.kinds[0].rows[0].cells[0].last").value("2026-03"))
+                // 안 해 본 것은 칸이 빠지지 않고 null로
+                .andExpect(jsonPath("$.result.kinds[0].rows[0].cells[1]").isEmpty());
+        assertThat(agent.lastPath()).isEqualTo("/graph/people/compare");
+        assertThat(agent.lastBody())
+                .contains("\"people\":[\"V0067\",\"V0002\"]")
+                .contains("\"user_id\":\"" + user.getUserId() + "\"");
+
+        agent.respond(404, "{\"error\": \"NOT_FOUND\"}");
+        comparePeople("{\"people\": [\"V0067\", \"V9999\"]}")
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("SEARCH4042"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "{\"people\": [\"V0001\"]}", "{\"people\": [\"V0001\", \"V0001\"]}",
+            "{\"people\": [\"V0001\", \"V 2\"]}", "{\"people\": [\"V0001\", null]}",
+            "{\"people\": [\"V0001\", \"V0002\", \"V0003\", \"V0004\", \"V0005\", \"V0006\"]}"})
+    void 비교는_서로_다른_두_명에서_다섯_명까지만_받는다(String body) throws Exception {
+        comparePeople(body)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("COMMON400"));
+        assertThat(agent.lastPath()).isNull();
+    }
+
     @ParameterizedTest
     @CsvSource({
             "400, INVALID_CONDITION, 400, COMMON400",
@@ -1338,6 +1378,13 @@ class SearchControllerTest {
 
     private ResultActions refineWith(String body) throws Exception {
         return mockMvc.perform(post("/api/v1/search/refine")
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body));
+    }
+
+    private ResultActions comparePeople(String body) throws Exception {
+        return mockMvc.perform(post("/api/v1/people/compare")
                 .header("Authorization", "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body));

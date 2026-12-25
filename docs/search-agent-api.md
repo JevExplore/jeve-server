@@ -473,6 +473,25 @@ jeve-graphdb#68(PR #72, 12/01 머지)에서 되묻기 제거 완료. 서버도 #
 - 비교할 이력이 없으면 빈 배열. 에이전트가 막 떠서 이력을 읽는 중이면 502 `UPSTREAM_FAILED` (다시 시도하면 됨). 없는 사람이면 404 `NOT_FOUND`
 - Spring API는 `POST /api/v1/people/{personId}/similar` `{"resultPeople": ["V0002"]}`
 
+## 12. 여러 인물 비교 `POST /graph/people/compare` **[추가]** (jeve-graphdb#226, #187)
+
+- 요청 `{"people": ["V0067", "V0002"], "user_id": "..."}`. 서로 다른 2~5명
+- 응답
+
+```json
+{"people": [{"person_id": "V0067", "name": "김민수", "busy": null, "projects": 12},
+            {"person_id": "V0002", "name": "이서연", "busy": "2027-03까지 투입 예정", "projects": 3}],
+ "together": [{"people": ["V0067", "V0002"], "months": 6, "total": 1, "projects": ["차세대 구축"]}],
+ "kinds": [{"kind": "tech", "total": 23, "rows": [
+   {"name": "Java", "cells": [{"months": 24, "ongoing": false, "last": "2026-03", "level": "상"}, null]}]}]}
+```
+
+- `kinds`는 `role`, `tech`, `client`, `domain` 순서로 늘 네 개. 종류마다 8줄까지이고 `total`은 자르기 전 줄 수. 여럿이 한 것부터
+- `cells`는 `people`과 같은 순서. 안 해 본 것은 null. `months`는 겹친 기간을 한 번만 센 개월 수이고 이력 없이 보유로만 등록한 기술이면 null. `last`는 마지막 달이고 지금 하는 중(`ongoing`)이거나 날짜를 모르면 null. `level`은 기술 숙련도(상, 중, 하)이고 다른 종류나 모르는 기술이면 null
+- `together`는 같은 프로젝트에 참여한 적이 있는 두 사람만. `months`는 그 프로젝트에서 기간이 겹친 개월 수이고, 다른 때 참여했으면 0, 날짜를 몰라 알 수 없으면 null. `projects`는 이름 세 개까지, `total`은 전체 개수
+- 없는 사람이 있으면 404 `NOT_FOUND`, 이력을 읽는 중이면 502 `UPSTREAM_FAILED`
+- Spring API는 `POST /api/v1/people/compare` `{"people": ["V0067", "V0002"]}`
+
 ## 7. Spring이 화면에 내려줄 때
 
 - 키를 camelCase로 (`person_id` → `personId`, `in_result` → `inResult`, `not_found` → `notFound`, `edge_ids` → `edgeIds`). `attrs`를 포함해 안쪽 객체, 배열 안 객체 키까지 바꿈 (#53). 값은 안 바꿈

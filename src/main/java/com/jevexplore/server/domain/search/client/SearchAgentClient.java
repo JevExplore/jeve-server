@@ -181,6 +181,16 @@ public class SearchAgentClient {
                 .body(MAP));
     }
 
+    /** 고른 사람 비교 (명세 12절). 그래프에 없는 사람이 있으면 SEARCH4042 */
+    public Map<String, Object> comparePeople(List<String> people, String userId) {
+        return call(() -> restClient.post()
+                .uri("/graph/people/compare")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(new CompareRequest(people, userId))
+                .retrieve()
+                .body(MAP));
+    }
+
     private AgentSearchResponse post(String path, Object body) {
         return call(() -> restClient.post()
                 .uri(path)
@@ -282,6 +292,11 @@ public class SearchAgentClient {
 
     private record SimilarRequest(
             @JsonProperty("result_people") List<String> resultPeople,
+            @JsonProperty("user_id") String userId) {
+    }
+
+    private record CompareRequest(
+            List<String> people,
             @JsonProperty("user_id") String userId) {
     }
 

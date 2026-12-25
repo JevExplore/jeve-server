@@ -1,6 +1,7 @@
 package com.jevexplore.server.domain.search.service;
 
 import com.jevexplore.server.domain.search.client.SearchAgentClient;
+import com.jevexplore.server.domain.search.dto.ComparePeopleRequest;
 import com.jevexplore.server.domain.search.dto.GraphQueryRequest;
 import com.jevexplore.server.domain.search.dto.SimilarPeopleRequest;
 import com.jevexplore.server.domain.search.repository.PersonProfileRepository;
@@ -43,6 +44,10 @@ public class SearchGraphService {
 
     public Map<String, Object> similarPeople(String userId, String personId, SimilarPeopleRequest request) {
         return CamelCaseKeys.convertMap(searchAgentClient.similarPeople(personId, request.resultPeopleOrEmpty(), userId));
+    }
+
+    public Map<String, Object> comparePeople(String userId, ComparePeopleRequest request) {
+        return CamelCaseKeys.convertMap(searchAgentClient.comparePeople(request.people(), userId));
     }
 
     public Map<String, Object> personProjects(String userId, String personId, String sessionId, String programCode) {
