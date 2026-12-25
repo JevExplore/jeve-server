@@ -335,6 +335,27 @@ CREATE TABLE final.person_tech (
   PRIMARY KEY (person_id, tech_id)
 );
 
+CREATE TABLE final.person_profile (
+  person_id varchar(10) NOT NULL,
+  career_started_on date,
+  joined_company_on date,
+  has_source_profile boolean NOT NULL DEFAULT false,
+  certifications jsonb NOT NULL DEFAULT '[]',
+  expert_activities text,
+  awards text,
+  summary text,
+  summary_source_hash varchar(64),
+  summary_model varchar(60),
+  summary_prompt_version varchar(30),
+  summary_generated_at timestamptz,
+  summary_status varchar(20) NOT NULL DEFAULT 'pending',
+  summary_attempt_count integer NOT NULL DEFAULT 0,
+  summary_lease_expires_at timestamptz,
+  summary_last_error text,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (person_id)
+);
+
 CREATE TABLE final.segment_role (
   row_id varchar(20) NOT NULL,
   role_id varchar(10) NOT NULL,
@@ -430,6 +451,7 @@ ALTER TABLE final.participation ADD FOREIGN KEY (program_id) REFERENCES master.p
 ALTER TABLE final.participation ADD FOREIGN KEY (project_id) REFERENCES master.project(project_id);
 ALTER TABLE final.participation_segment ADD FOREIGN KEY (approval_id, row_id) REFERENCES final.approval(approval_id, row_id);
 ALTER TABLE final.participation_segment ADD FOREIGN KEY (participation_id) REFERENCES final.participation(participation_id);
+ALTER TABLE final.person_profile ADD FOREIGN KEY (person_id) REFERENCES identity.person(person_id);
 ALTER TABLE final.person_tech ADD FOREIGN KEY (person_id) REFERENCES identity.person(person_id);
 ALTER TABLE final.person_tech ADD FOREIGN KEY (tech_id) REFERENCES master.tech(tech_id);
 ALTER TABLE final.segment_role ADD FOREIGN KEY (role_id) REFERENCES master.role(role_id);
@@ -495,6 +517,12 @@ COMMENT ON TABLE final.participation_segment IS '참여를 이루는 경력 줄(
 COMMENT ON COLUMN final.participation_segment.period_end_type IS 'recorded | planned';
 COMMENT ON TABLE final.person_tech IS '사람의 기술 숙련도 (상/중/하)';
 COMMENT ON COLUMN final.person_tech.proficiency IS '상 | 중 | 하';
+COMMENT ON TABLE final.person_profile IS '인물 상세용 프로필(자격증, 전문활동, 포상)과 3줄 요약 (V11)';
+COMMENT ON COLUMN final.person_profile.has_source_profile IS '원천 프로필을 옮겨 왔는지';
+COMMENT ON COLUMN final.person_profile.certifications IS '자격증 목록 [{cert_name, issuer, acquired_date}]';
+COMMENT ON COLUMN final.person_profile.summary IS '확정 이력과 프로필로 만든 3줄 요약';
+COMMENT ON COLUMN final.person_profile.summary_model IS '요약을 만든 모델. rule이면 LLM 없이 규칙으로 만든 요약';
+COMMENT ON COLUMN final.person_profile.summary_status IS 'pending | processing | done | failed';
 COMMENT ON TABLE final.segment_role IS '세그먼트의 역할';
 COMMENT ON TABLE final.segment_tech IS '세그먼트의 기술';
 COMMENT ON TABLE ops.outbox IS 'Neo4j 반영 이벤트 큐 (participation, person_tech)';

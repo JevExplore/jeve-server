@@ -381,6 +381,27 @@ Table final.person_tech [headercolor: #8E44AD] {
   Note: '사람의 기술 숙련도 (상/중/하)'
 }
 
+Table final.person_profile [headercolor: #8E44AD] {
+  person_id varchar(10) [pk]
+  career_started_on date
+  joined_company_on date
+  has_source_profile boolean [not null, default: false, note: '원천 프로필을 옮겨 왔는지']
+  certifications jsonb [not null, default: '[]', note: '자격증 목록 [{cert_name, issuer, acquired_date}]']
+  expert_activities text
+  awards text
+  summary text [note: '확정 이력과 프로필로 만든 3줄 요약']
+  summary_source_hash varchar(64)
+  summary_model varchar(60) [note: '요약을 만든 모델. rule이면 LLM 없이 규칙으로 만든 요약']
+  summary_prompt_version varchar(30)
+  summary_generated_at timestamptz
+  summary_status varchar(20) [not null, default: 'pending', note: 'pending | processing | done | failed']
+  summary_attempt_count integer [not null, default: 0]
+  summary_lease_expires_at timestamptz
+  summary_last_error text
+  updated_at timestamptz [not null, default: `now()`]
+  Note: '인물 상세용 프로필(자격증, 전문활동, 포상)과 3줄 요약 (V11)'
+}
+
 Table final.segment_role [headercolor: #8E44AD] {
   row_id varchar(20) [not null]
   role_id varchar(10) [not null]
@@ -439,6 +460,7 @@ Ref: final.participation.program_id > master.program.program_id
 Ref: final.participation.project_id > master.project.project_id
 Ref: final.participation_segment.(approval_id, row_id) > final.approval.(approval_id, row_id)
 Ref: final.participation_segment.participation_id > final.participation.participation_id
+Ref: final.person_profile.person_id > identity.person.person_id
 Ref: final.person_tech.person_id > identity.person.person_id
 Ref: final.person_tech.tech_id > master.tech.tech_id
 Ref: final.segment_role.role_id > master.role.role_id
@@ -515,6 +537,7 @@ TableGroup final_result [color: #8E44AD] {
   final.participation
   final.participation_segment
   final.person_tech
+  final.person_profile
   final.segment_role
   final.segment_tech
 }
