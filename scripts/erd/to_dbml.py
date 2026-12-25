@@ -22,7 +22,7 @@ GROUPS = [
       "ops.refresh_job", "ops.refresh_target"]),
     ("final_result", "⑤ 확정 (정규화 후)", "#8E44AD",
      ["final.approval", "final.participation", "final.participation_segment", "final.person_tech",
-      "final.segment_role", "final.segment_tech"]),
+      "final.person_profile", "final.segment_role", "final.segment_tech"]),
     ("export", "⑥ 내보내기 (Neo4j 반영 대기열)", "#C0392B",
      ["ops.outbox"]),
 ]

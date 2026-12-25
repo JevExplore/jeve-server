@@ -1,6 +1,6 @@
 # ERD (RDS PostgreSQL)
 
-Flyway V1~V11을 빈 DB에 순서대로 적용한 스키마입니다. 테이블 30개, 뷰 2개.
+Flyway V1~V12를 빈 DB에 순서대로 적용한 스키마입니다. 테이블 30개, 뷰 2개.
 
 - 구조의 원본은 Flyway SQL이고 이 문서는 읽기용 정리. 둘이 다르면 SQL이 맞음
 - 그림으로 보려면 `docs/erd.dbml`을 dbdiagram.io 에디터에 그대로 붙여 넣음 (아래 "논리 묶음"별로 묶여 보임). 같은 내용의 SQL(`docs/erd-dbdiagram.sql`)은 에디터에 붙이면 문법 오류가 나고 Import → PostgreSQL로만 들어감. 둘 다 칸·PK·UNIQUE·FK는 마이그레이션 결과와 같고, CHECK는 Note로 옮김. 뷰와 인덱스는 없음. `erd.dbml`은 `scripts/erd/build.sh`가 만듦
@@ -608,26 +608,26 @@ User2 검토 카드. 경력 한 줄 × 갈래 하나
 
 #### `final.person_profile`
 
-인물 상세용 비정규화 프로필(자격증·전문활동·포상) 및 AI 3줄 요약 (V11)
+인물 상세용 프로필(자격증, 전문활동, 포상)과 3줄 요약 (V11). `career_started_on`, `joined_company_on`은 원천에서 확인한 경력기산일과 입사일, `has_source_profile`은 원천 프로필을 옮겨 왔는지. `summary_model`이 `rule`이면 LLM 없이 규칙으로 만든 요약
 
 | 컬럼 | 타입 | NULL 허용 | 기본값 | 키 |
 |---|---|---|---|---|
 | `person_id` | varchar(10) |  |  | PK FK → identity.person(person_id) |
-| `career_started_on` | date | YES |  |  | 원천에서 확인된 경력기산일 |
-| `joined_company_on` | date | YES |  |  | 원천에서 확인된 입사일 |
-| `has_source_profile` | boolean |  |  | false | 원천 프로필 스냅샷 동기화 여부 |
+| `career_started_on` | date | O |  |  |
+| `joined_company_on` | date | O |  |  |
+| `has_source_profile` | boolean |  | `false` |  |
 | `certifications` | jsonb |  | `'[]'::jsonb` |  |
-| `expert_activities` | text | YES |  |  |
-| `awards` | text | YES |  |  |
-| `summary` | text | YES |  |  |
-| `summary_source_hash` | varchar(64) | YES |  |  |
-| `summary_model` | varchar(60) | YES |  |  |
-| `summary_prompt_version` | varchar(30) | YES |  |  |
-| `summary_generated_at` | timestamptz | YES |  |  |
+| `expert_activities` | text | O |  |  |
+| `awards` | text | O |  |  |
+| `summary` | text | O |  |  |
+| `summary_source_hash` | varchar(64) | O |  |  |
+| `summary_model` | varchar(60) | O |  |  |
+| `summary_prompt_version` | varchar(30) | O |  |  |
+| `summary_generated_at` | timestamptz | O |  |  |
 | `summary_status` | varchar(20) |  | `'pending'` |  |
 | `summary_attempt_count` | integer |  | `0` |  |
-| `summary_lease_expires_at` | timestamptz | YES |  |  |
-| `summary_last_error` | text | YES |  |  |
+| `summary_lease_expires_at` | timestamptz | O |  |  |
+| `summary_last_error` | text | O |  |  |
 | `updated_at` | timestamptz |  | `now()` |  |
 
 - CHECK `summary_status IN ('pending', 'processing', 'done', 'failed')`
@@ -781,9 +781,9 @@ Neo4j 반영 이벤트 큐 (participation, person_tech)
 | V2 | #21 | 최신 ERD로 맞춤. 29개 테이블 + 뷰 2개. 빈 DB면 전부 만들고, dev RDS(Flyway 전에 손으로 만든 스키마)는 데이터 그대로 두고 칸만 맞춤 |
 | V3 | #28 | dev와 빈 DB 모양을 같게 맞춤 (아래 "dev와 원본 ERD 차이") |
 | V4 | #47 | `auth.app_user.refresh_version` (막기·비밀번호 초기화 때 +1, 토큰 끊기용) |
-| V5 | #81 (PR #82, 머지 대기) | `search.query_history`에 `title`, `is_pinned`, `result_count` + 목록용 인덱스 |
-| V6 | #106 (PR #107, #82 다음에 머지) | `dictionary.rule_version.alias_text` (별칭 원래 표기) |
-| V7 | #110 (PR #111, #107 다음에 머지) | dev 칼럼 타입 55개를 ERD에 맞춤. 빈 DB에서는 아무것도 안 함. 뷰 2개는 지웠다 같은 정의로 다시 만듦 |
+| V5 | #81 (PR #82) | `search.query_history`에 `title`, `is_pinned`, `result_count` + 목록용 인덱스 |
+| V6 | #106 (PR #107) | `dictionary.rule_version.alias_text` (별칭 원래 표기) |
+| V7 | #110 (PR #111) | dev 칼럼 타입 55개를 ERD에 맞춤. 빈 DB에서는 아무것도 안 함. 뷰 2개는 지웠다 같은 정의로 다시 만듦 |
 | V8 | #114 | 날짜가 있는 기간도 `duration_months`를 채움. 계산 함수 3개, 트리거(세 테이블), 기존 행 채우기 (아래 "기간 개월 수") |
 | V9 | #139 | 참여 중 개월 수 기준일을 접속 설정값 `jeve.as_of`로 받음. `work.as_of_date()` 추가, 트리거·`refresh_planned_durations()`가 이 함수 사용. 기존 줄은 여기서 다시 세지 않음(롤아웃 뒤 `PlannedDurationRefresher`나 SQL). 테이블·칸 변경 없음 |
 | V10 | #146 | 단계가 증가할 때 직전 결과 정보를 `search.query_history.archived_steps`에 저장 |
