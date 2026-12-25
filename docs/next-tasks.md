@@ -15,7 +15,8 @@
 - AWS를 못 쓰게 된 뒤로 클러스터와 RDS가 그대로 남아 있는지는 확인 못 함. 없어졌으면 0절 준비 뒤 2절 "새 클러스터면"과 3절부터
 - 그 뒤에 머지했고 아직 배포 안 한 것
   - 검색: 안내 문구를 사유별로 구분, 0명일 때 조건 빼기, 조건 없는 질문 차단, 추천순 정렬과 추천 이유, 정렬 기준 바꾸기, 질문 추천, 같은 질문의 LLM 답 재사용, 단순한 질문 규칙 분해, 비슷한 인재, 여러 인물 비교
-  - 질문 기록: 지난 질문에서 갈라서 이어 묻기 (server V12)
+  - 검색 오류 수정: 결과가 100명을 넘으면 500이 나던 것, 기간별 결과 인물이 그래프와 카드에서 빠지던 것
+  - 질문 기록: 이전 질문으로 뒤로 가기, 지난 질문에서 갈라서 이어 묻기 (server V12)
   - 인물 상세: 펼친 인물 상세보기, 3줄 요약 구성 변경, 키가 없을 때 규칙 요약
   - 모든 레포: 자동 배포 끔, CI, 버전 고정
 - 키와 클러스터 없이 로컬에서 볼 수 있는 것: 이 레포는 `README.md` 실행 방법, 검색 에이전트는 `jeve-graphdb` README의 가상 데이터 + `LLM_MODE=recorded`(미리 적어 둔 질문만 답함)
@@ -169,7 +170,7 @@ kubectl --context p2-3 -n p2-3 run "$candidate" --image=postgres:18 --restart=Ne
     ```bash
     # 배포할 main 체크아웃에서. DB 계정은 로컬 docker 값(.env). REDIS_PASSWORD=는 비밀번호 없는 로컬 Redis용
     check_url=jdbc:postgresql://127.0.0.1:5432/jeve_v12_check
-    # dev 프로필은 .env를 안 읽고, spring.flyway.url을 주면 Flyway가 계정도 따로 받아서 둘 다 .env 값으로 넘김 (값은 화면에 안 나옴)
+    # spring.flyway.url을 주면 Flyway가 계정도 따로 받아서 DB와 Flyway 계정을 둘 다 .env 값으로 넘김 (값은 화면에 안 나옴)
     JAVA_HOME="${JAVA_HOME:-}" bash -c '
       set -a; . ./.env; set +a
       exec env -i HOME="$HOME" PATH="$PATH" JAVA_HOME="$JAVA_HOME" REDIS_PASSWORD= \
@@ -193,12 +194,13 @@ kubectl --context p2-3 -n p2-3 run "$candidate" --image=postgres:18 --restart=Ne
 - jev가 마지막인 이유: 키가 없을 때 만드는 규칙 요약을 화면이 구분하려면 server(`summarySource`)와 client(안내 문구)가 먼저 나가야 함. jev가 먼저면 규칙 요약이 AI 요약이라고 나옴
 - `jeve-agent`는 따로라 아무 때나 해도 됨. 안 해도 서비스에는 영향 없음
 
-- 배포 확인은 방금 누른 수동 실행으로 봄 (누른 직후엔 목록에 이전 실행이 먼저 보일 수 있음). 배포 job은 시작할 때 main 최신을 받아서, 실행 요약의 `배포 커밋`이 그 머지를 포함하는지까지 봐야 함
+- 배포 확인은 방금 누른 수동 실행으로 봄 (누른 직후엔 목록에 이전 실행이 먼저 보일 수 있음). 각 레포 폴더에서 돌림. 배포 job은 시작할 때 main 최신을 받아서, 실행 요약의 `배포 커밋`이 그 머지를 포함하는지까지 봐야 함
+  - `jeve-graphdb`는 실행 요약에 배포 커밋을 안 남김. `jeve-search-agent` Deployment의 이미지 태그에 든 커밋으로 봄
   - `배포 커밋`은 Actions 실행 요약 화면에만 나와서(`gh run view` 기본 출력엔 없음) 웹에서 읽음. 실행이 아직 목록에 없거나 실패하면 거기서 멈춤
   ```bash
   (
     set -e
-    pr=190   # 이번 배포에 들어가야 하는 마지막 PR 번호
+    pr=190   # 그 레포에서 이번 배포에 들어가야 하는 마지막 PR 번호 (190은 server 것)
     merge_sha=$(gh pr view "$pr" --json mergeCommit -q '.mergeCommit.oid // empty')
     : "${merge_sha:?머지 커밋 확인}"
     run_id=$(gh run list -w deploy -b main -e workflow_dispatch -L 1 \
@@ -214,22 +216,28 @@ kubectl --context p2-3 -n p2-3 run "$candidate" --image=postgres:18 --restart=Ne
 
 ### 키가 있어야 뜨는 것
 
-- 검색 에이전트: `OPENAI_API_KEY`, `JEV_API_KEY`가 없으면 `/ready`가 실패해서 새 파드로 안 넘어감. 녹화 응답 모드는 정답 파일이 `tests/`에 있어서 배포 이미지로는 못 켬
-- jev 워커: `JEV_API_KEY`가 필요함. `OPENAI_API_KEY`는 없어도 되고 그때는 규칙 요약을 만듦. 이미 있는 AI 요약은 안 덮어씀
+- 검색 에이전트: `app-secrets`에 `OPENAI_API_KEY`, `JEV_API_KEY`가 아예 없으면 컨테이너가 안 만들어지고(`CreateContainerConfigError`), 값이 비어 있으면 `/ready`가 503. 둘 다 예전 파드가 그대로 남음. 녹화 응답 모드는 정답 파일이 `tests/`에 있어서 배포 이미지로는 못 켬
+- jev: API와 워커가 한 파드라 `JEV_API_KEY`가 없으면 검토 API까지 새 버전으로 안 넘어감. `OPENAI_API_KEY`는 없어도 되고 그때는 규칙 요약을 만듦. 이미 있는 AI 요약은 안 덮어씀
+- 키가 없는데 먼저 배포해야 하면 server, client만 해도 됨. 새 검색 기능만 빠지고 지금 되는 것은 그대로 됨
 
 ### 배포 뒤 확인
 
 - [ ] graphdb: `/ready` 200, 검색 결과의 `order`가 `recommended`인지. 이력을 아직 못 읽었으면 `name`으로 나오니 잠시 뒤 다시
 - [ ] server: `flyway_schema_history`에 12가 `success = true`, 질문 두 개를 이어 묻고 첫 질문으로 돌아가 다른 질문을 했을 때 기록에 갈래로 남는지
 - [ ] client: 결과에서 두 명을 골라 비교, 인물 상세의 비슷한 인재
-- [ ] jev: 배포해도 이미 있는 요약은 안 바뀜. 이력이 바뀐 사람만 새 프롬프트(v4)나 규칙으로 다시 만듦. 전원을 다시 만들려면 `jeve-jev`의 `POST /normalization/profile-summaries/backfill?force=true`. 키가 있으면 인원만큼 비용이 듦. v4로 만든 AI 요약은 아직 본 적이 없으니 이력이 바뀐 사람 것부터 보고 결정
+- [ ] jev: 배포해도 이미 있는 요약은 안 바뀜. 이력이 바뀐 사람만 새 프롬프트(v4)로 다시 만들고, 키가 없으면 AI 요약이 있는 사람은 이력이 바뀌어도 그대로 둠. 전원을 다시 만들려면 `jeve-jev`의 `POST /normalization/profile-summaries/backfill?force=true`. 키가 있으면 인원만큼 비용이 듦. v4로 만든 AI 요약은 아직 본 적이 없으니 이력이 바뀐 사람 것부터 보고 결정
 - [ ] 되돌릴 때: server를 V12 이전 이미지로 돌려도 뜨지만, 갈라서 물은 기록이 한 줄로 이어진 것처럼 보임
 
 ### 새 클러스터면
 
 배포 역할이 Secret을 못 만들어서 아래를 먼저 만들어 둬야 함. 키 이름은 각 레포 `k8s/`에 있고 값은 이 문서에 안 적음
 
-- [ ] `rds-credentials`, `app-secrets`(server, jev, graphdb가 같이 씀), `jeve-server-bootstrap-admin`(첫 관리자), `jeve-search-agent-redis`, `graph-load-rds`(만드는 법은 `jeve-graphdb/k8s/graph-reload-job.yaml` 맨 위), `rag-openai`(`jeve-agent`를 띄울 때만), ConfigMap `s3-config`
+- [ ] Secret
+  - `rds-credentials`, `app-secrets`(server, jev, graphdb가 같이 씀), `jeve-server-bootstrap-admin`(첫 관리자), `jeve-search-agent-redis`, `team-tls`(server, client ingress 인증서)
+  - `jev-neo4j-auth`(키 `NEO4J_AUTH`). 없으면 `deploy-neo4j`가 적용 전에 멈춤
+  - `graph-load-rds`: RDS 읽기 전용 계정을 먼저 만들어야 함. 계정 SQL은 `jeve-graphdb` `docs/graph_load_standard.md`, Secret 만드는 법은 `k8s/graph-reload-job.yaml` 맨 위
+  - `jeve-agent`를 띄울 때만 `rag-openai`, `rag-rds`
+- [ ] ConfigMap `s3-config`, ServiceAccount `s3-access`(server, jev, agent 파드가 씀)
 - [ ] 검색 기록 Redis Secret 만들기 (없으면 server 배포가 Redis 단계에서 멈춤). 이미 있고 `password` 값이 비어 있지 않으면 건너뜀. 값은 화면에 안 내고 종료 코드로만 봄
   ```bash
   ( set -o pipefail
@@ -248,11 +256,14 @@ kubectl --context p2-3 -n p2-3 run "$candidate" --image=postgres:18 --restart=Ne
   ```
 - [ ] 로그인 Redis는 이 레포 `k8s/`에 없음. 따로 띄우고 접속 값을 `app-secrets`에 넣음
 - [ ] Neo4j: `jeve-graphdb`에서 `deploy-neo4j`를 수동 실행
-- [ ] server를 먼저 띄워서 Flyway로 테이블을 만들고 → 3절 마스터·사전 적재 → jev로 프로필 정규화 → Neo4j 적재(수동 Job으로 건수 확인 뒤 CronJob) → 검색 에이전트 → client
+- [ ] 띄우는 순서: server(Flyway가 테이블을 만듦) → 3절 마스터·사전 적재 → jev로 프로필 정규화 → graphdb `deploy`(검색 에이전트) → Neo4j 적재 → client
+  - 에이전트가 Neo4j 적재보다 먼저인 이유: 적재 Job과 CronJob이 이미지를 `jeve-search-agent` Deployment에서 가져옴
+  - Neo4j 적재는 CronJob을 `suspend: true`로 적용해 두고 수동 Job으로 건수를 확인한 뒤 켬. 그냥 apply하면 바로 켜짐. 명령은 `jeve-graphdb/k8s/graph-reload-cronjob.yaml` 맨 위
+- [ ] server의 `REFRESH_VERSION_ENABLED`, `ADMIN_ACCOUNT_MANAGEMENT_ENABLED`는 `CLAUDE.md` Security에 적힌 순서로 세 번에 나눠 켬
 
 ## 3. 마스터·별칭 사전 RDS 적재
 
-RDS를 새로 만들었을 때만 함. 기존 dev RDS는 이미 차 있어서(12/01 확인: 고객사 60, 프로젝트 1,064, 기술 150, 역할 20, 별칭 781) `seed.sql`을 돌리면 첫 빈 표 검사에서 멈춤. 그 뒤 관리자가 더한 마스터·별칭은 RDS에만 있으니 JSON으로 덮지 않음.
+RDS를 새로 만들었을 때만 함. 기존 dev RDS는 이미 차 있어서(12/01 확인: 고객사 60, 프로젝트 1,064, 기술 150, 역할 20, 별칭 781) `seed.sql`을 돌리면 첫 빈 표 검사에서 멈춤. dev 행 수(12/01): 사람 200, 원천 4,300줄, 참여 3,782, 사람 기술 3,277. RDS가 온전한지 볼 때 비교. 그 뒤 관리자가 더한 마스터·별칭은 RDS에만 있으니 JSON으로 덮지 않음.
 
 원칙은 `api-guide.md` '마스터·별칭 사전 저장 원칙' (#90). RDS가 유일한 원본이고 처음 한 번만 JSON에서 넣음.
 
@@ -356,6 +367,7 @@ RDS를 새로 만들었을 때만 함. 기존 dev RDS는 이미 차 있어서(12
 - [ ] 검색 시간: 같은 질문을 다시 물었을 때와 처음 물었을 때를 재서 LLM 답 재사용이 먹는지
 - [ ] dev Swagger(`/api/swagger-ui.html`)가 교육장 IP에서 열리는지
 - [ ] 배포 OIDC 역할 신뢰 정책의 `sub`가 `main` 브랜치로 한정돼 있는지
+- [ ] dev RDS의 마스터·사전이 원본 `n_data`와 같은지 대조. 사전은 dev가 0.3.1(781개), 지금 `n_data`가 0.4.0(953개)이라 늘어난 172개를 넣을지부터 정함
 
 데이터가 있어야 하는 것
 - [ ] 투입 가능 여부: "투입 가능한 사람 먼저"는 프로젝트 종료일로 계산함. 종료일이 실제와 맞아야 쓸모가 있음
