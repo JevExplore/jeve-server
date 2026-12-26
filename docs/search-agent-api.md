@@ -394,7 +394,10 @@ jeve-graphdb#68(PR #72, 12/01 머지)에서 되묻기 제거 완료. 서버도 #
   "skills": ["프로젝트 계획 수립", "프로젝트 관리 및 통제"],
   "reason": "KEPLA 1·2·3차 PM",
   "program_projects": [ {프로젝트} ],
-  "history": [ {프로젝트} ]
+  "history": [ {프로젝트} ],
+  "busy": "2027-03까지 투입 예정",
+  "current_projects": ["KEPLA 3차"],
+  "next_start": null
 }
 ```
 
@@ -412,6 +415,9 @@ jeve-graphdb#68(PR #72, 12/01 머지)에서 되묻기 제거 완료. 서버도 #
 | `reason` | (화면 미사용, jeve-client#98에서 제거) 그 세션 검색에서 이 사람이 결과에 든 까닭 한 줄. `session_id`가 없거나 그 결과에 이 사람이 없으면 null |
 | `program_projects` | `program_code` 사업의 프로젝트 (최근 순). 없으면 빈 배열 |
 | `history` | 전체 프로젝트 이력 (최근 순). 입사 전 이력 포함 |
+| `busy` | 결과 카드의 `busy`(2절)와 같음. 지금 하는 일이 없으면 null. 에이전트가 이력을 아직 못 읽었으면 칸이 빠짐 (jeve-graphdb#232) |
+| `current_projects` | 지금 하는 사내 프로젝트 이름 (최근 순). 없으면 빈 배열, 이력을 아직 못 읽었으면 칸이 빠짐 |
+| `next_start` | 다음 사내 일이 시작하는 달 (`2027-01`). 잡힌 일이 없으면 null, 이력을 아직 못 읽었으면 칸이 빠짐 |
 | `phase` | 사업 안 단계. 없으면 null |
 | `period` | 기간을 모르는 이력은 null (예: "0년 6개월"만 적힌 이력) |
 | `source_name` | 정규화 전 원천 이력의 프로젝트명 그대로 |

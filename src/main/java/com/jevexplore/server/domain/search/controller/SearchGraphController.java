@@ -65,6 +65,8 @@ public class SearchGraphController {
                     + "programCode를 주면 그 사업 프로젝트를 따로 묶음(programProjects). "
                     + "currentTeam은 현재 부서, topUsedSkills는 사용 프로젝트 수 상위 기술 최대 5개, "
                     + "primaryDomain은 입사 후 프로젝트 수 상위 산업 분야(name, projectCount). "
+                    + "busy는 지금 하는 일(\"2027-03까지 투입 예정\", 없으면 null), currentProjects는 지금 하는 프로젝트 이름, "
+                    + "nextStart는 다음 일이 시작하는 달. 셋 다 검색 에이전트가 이력을 아직 못 읽었으면 빠짐. "
                     + "sessionId는 선택이며 주면 세션 소유자를 확인함. 실패: 400 COMMON400, 404 SEARCH4042(없는 사람), "
                     + "404 SEARCH4041(없거나 남의 세션), 502 SEARCH5021")
     @GetMapping("/people/{personId}")
