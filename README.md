@@ -60,7 +60,7 @@ JevE는 엔티티 정규화 Agent와 관계형 인재 지식 그래프를 결정
 
 </div>
 
-모든 응답은 `{isSuccess, code, message, result}` 한 가지 형식입니다. 요청별 세부 동작과 오류 코드는 [API 가이드](docs/api-guide.md)에, 표 구조는 [ERD](docs/erd.md)에 있습니다.
+모든 응답은 `{isSuccess, code, message, result}` 한 가지 형식입니다. 요청별 세부 동작과 오류 코드는 [API 가이드](docs/api-guide.md)에, 표 구조는 [ERD](docs/erd.md)에 있습니다. 지금까지 만든 것과 다음에 할 일은 [인수인계 문서](docs/handover.md)에 정리했습니다.
 
 ## 인증
 
