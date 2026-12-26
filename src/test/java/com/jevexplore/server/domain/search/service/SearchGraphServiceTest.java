@@ -10,6 +10,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -95,5 +96,17 @@ class SearchGraphServiceTest {
         assertThat(result.get("certifications")).isEqualTo(List.of());
         assertThat(result.get("expertActivities")).isEqualTo(List.of());
         assertThat(result.get("awards")).isEqualTo(List.of());
+    }
+
+    @Test
+    void 투입_중이_아닌_것과_아직_모르는_것을_구분해서_넘긴다() {
+        Map<String, Object> free = new HashMap<>(Map.of("person_id", "V0003", "current_projects", List.of()));
+        free.put("busy", null);
+        when(searchAgentClient.personProjects("V0003", "", "", "u1")).thenReturn(free);
+        when(searchAgentClient.personProjects("V0004", "", "", "u1")).thenReturn(Map.of("person_id", "V0004"));
+
+        assertThat(service.personProjects("u1", "V0003", "", ""))
+                .containsEntry("busy", null).containsEntry("currentProjects", List.of());
+        assertThat(service.personProjects("u1", "V0004", "", "")).doesNotContainKeys("busy", "currentProjects", "nextStart");
     }
 }
