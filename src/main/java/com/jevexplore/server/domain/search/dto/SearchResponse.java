@@ -108,7 +108,7 @@ public record SearchResponse(
         List<Map<String, Object>> conditions,
         @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
                 description = "조건이 하나만 안 맞는 사람 (ready일 때, [{personId, personName, missing, reasons, weak, busy}]). "
-                        + "missing은 안 맞는 조건으로 conditions의 key. 6명까지")
+                        + "missing은 안 맞는 조건으로 conditions의 key. 6명까지. busy는 지금 하는 일로, 없으면 null이고 아직 모르면 칸이 빠짐")
         List<Map<String, Object>> near,
         @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
                 description = "버튼으로 다시 검색한 응답에서만. 질문 기록과 화면 제목에 쓰는 말", example = "Kafka 조건 빼기")
