@@ -36,7 +36,7 @@ PR 번호는 `레포#번호`로 적음 (`client#349` = jeve-client #349).
 | 못 찾은 이유별 안내, 조건 빼고 다시 검색, 조건이 하나만 안 맞는 사람 | graphdb#213, #214, #223, server#181, client#323 | graphdb `query_normalization/notes.py`, `agent/server.py`, client `SearchEndNotice.tsx`, `RelaxConditions.tsx` |
 | 단순한 질문은 LLM 없이 규칙으로 분해 | graphdb#220 | graphdb `query_normalization/simple.py` |
 | 같은 질문의 LLM 답 재사용 | graphdb#218 | graphdb `query_normalization/cache.py` |
-| 조건 없는 질문이 전 직원을 돌려주던 것, 100명 넘으면 500 나던 것, 기간별 결과에서 사람이 빠지던 것 수정 | graphdb#210, #201, #221 | graphdb `agent/` |
+| 조건 없는 질문이 전 직원을 돌려주던 것, 100명 넘으면 500 나던 것, 기간별 결과에서 사람이 빠지던 것 수정 | graphdb#210, #201, #221 | graphdb `query_normalization/pipeline.py`, `cypher_conversion/build.py`, `agent/` |
 
 ### 이어 묻기와 기록
 
@@ -71,7 +71,7 @@ PR 번호는 `레포#번호`로 적음 (`client#349` = jeve-client #349).
 ### 개발 환경
 
 - main에 머지해도 배포가 안 돌게 하고, 다섯 레포에 CI와 버전 고정을 넣음
-- 키 없이 도는 검색 모드 `LLM_MODE=recorded` (graphdb#199). 평가 질문 128개만 답함
+- 키 없이 도는 검색 모드 `LLM_MODE=recorded` (graphdb#199). 적어 둔 질문만 답함
 - 실제 데이터 없이 도는 Neo4j 테스트 (graphdb#197). 가상 데이터는 graphdb `tests/fixtures/synthetic.py`
 - 검색부터 비교까지 이어서 쓰는 흐름 테스트 (graphdb#229, `tests/test_flow.py`)
 
@@ -94,9 +94,16 @@ PR 번호는 `레포#번호`로 적음 (`client#349` = jeve-client #349).
 ## 5. 키와 클러스터 없이 작업하는 법
 
 - server: `docker compose up -d --wait` 뒤 `./gradlew bootRun`. 테스트 계정이 들어 있음 (`README.md` 실행)
-- graphdb: 가상 데이터를 로컬 Neo4j에 넣고 `LLM_MODE=recorded`로 띄움 (`README.md` 실행). `python -m pytest tests`는 Neo4j 없이도 대부분 돎
+- graphdb: 로컬 Neo4j와 Redis(`REDIS_URL`)가 필요함. Redis는 server의 `docker compose` 것을 써도 됨. Neo4j는 CI와 같은 버전으로 띄움
+  ```bash
+  docker run -d --name jeve-neo4j -p 127.0.0.1:7474:7474 -p 127.0.0.1:7687:7687 \
+    -e NEO4J_AUTH=neo4j/<로컬 비밀번호> neo4j:5.26-community
+  ```
+  - 가상 데이터를 넣고 `LLM_MODE=recorded`로 띄우는 명령은 `README.md` 실행에 있음. 적어 둔 질문 128개 중 97개가 검색까지 되고, 그중 10개는 0명으로 나옴
+  - `python -m pytest tests`는 Neo4j 없이도 대부분 돎
 - client: `pnpm dev`. 로그인과 검색은 server와 에이전트가 있어야 함. 서버 없이 화면만 띄우는 방법은 아직 없음 (client#363)
-- jev: `JEVE_API_MODE=demo`. Jev 대신 판단 불가를 돌려줌
+- jev: `JEVE_API_MODE=demo`로 Jev 없이 띄울 수 있지만 팀 공용 `n_data`, PostgreSQL, 따로 띄우는 `python -m app.workers`가 있어야 함. Jev 대신 판단 불가를 돌려줌
+- 포트: 에이전트와 jev README가 둘 다 8000번을 씀. server는 에이전트를 8000, 정규화 API를 8001로 보니 같이 띄울 때 jev는 `--port 8001`로
 - server, 에이전트, client를 로컬에서 한꺼번에 이어 띄워 보진 않음. 따로 확인한 것만 있음
 - 커밋 전 검사 명령은 각 레포 `CLAUDE.md`에 있고 CI가 같은 것을 돌림
 
@@ -113,9 +120,9 @@ PR 번호는 `레포#번호`로 적음 (`client#349` = jeve-client #349).
 | [client#361](https://github.com/JevExplore/jeve-client/issues/361) 그래프 노드 아래 펼치기 버튼 | 시안 확인 |
 | [client#362](https://github.com/JevExplore/jeve-client/issues/362) 관리자 화면 사용성 점검 | 써 볼 사람, Mac |
 | [#200](https://github.com/JevExplore/jeve-server/issues/200) dev 재배포와 배포 뒤 확인 | 클러스터 접속, OpenAI·Jev 키 |
-| [graphdb#236](https://github.com/JevExplore/jeve-graphdb/issues/236) 실제 LLM으로 질문 분해와 검색 시간 확인 | OpenAI·Jev 키 |
-| [graphdb#237](https://github.com/JevExplore/jeve-graphdb/issues/237) 실제 데이터로 추천순 점검 | 실제 데이터를 적재한 Neo4j |
-| [jev#109](https://github.com/JevExplore/jeve-jev/issues/109) 새 3줄 요약 품질 확인 | OpenAI 키 |
+| [graphdb#236](https://github.com/JevExplore/jeve-graphdb/issues/236) 실제 LLM으로 질문 분해와 검색 시간 확인 | OpenAI·Jev 키, 데이터가 든 Neo4j, Redis |
+| [graphdb#237](https://github.com/JevExplore/jeve-graphdb/issues/237) 실제 데이터로 추천순 점검 | 실제 데이터 (Neo4j나 CSV) |
+| [jev#109](https://github.com/JevExplore/jeve-jev/issues/109) 새 3줄 요약 품질 확인 | OpenAI 키, 확정 이력이 든 RDS. #200 먼저 |
 
 아직 이슈로 안 만든 것. 하려면 먼저 상의.
 
